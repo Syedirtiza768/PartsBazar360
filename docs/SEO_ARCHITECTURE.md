@@ -1,6 +1,6 @@
 # SEO Architecture
 
-**Last reviewed:** 2026-10-09
+**Last reviewed:** 2026-12-04
 
 How PartsBazar360 generates SEO. The governing idea: **SEO is a property of the
 domain, not of the page templates.** Nothing about a listing's URL, metadata,
@@ -397,6 +397,11 @@ make every imaged listing match every query.
   is proxied and answers 200 at the root.
 - `/collections/*` (legacy storefront URLs) returns **410** and is deliberately
   not in robots.txt - a blocked URL can never show Google its 410.
+- Old Shopify `/products/<slug>` URLs are internally routed through the buyer
+  proxy. It searches the slug's identifier-shaped suffixes, requires an exact
+  MPN/OE-number match to one result with an in-stock offer, and 301s directly to
+  that part's current `/buyer/parts/<slug>/` URL. Ambiguous, unavailable, or
+  unmatched products remain 404s; title similarity alone never redirects.
 - `/buyer/part/<uuid>/` 301 is intentional and permanent (see section 3); those
   rows in "Page with redirect" are expected and will age out.
 

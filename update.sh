@@ -1,5 +1,7 @@
 #!/bin/bash
 # Quick update script - pull latest changes and rebuild
+# Usage: ./update.sh [service...]
+# Omit service names to rebuild the full stack.
 set -e
 cd /home/ubuntu/PartsBazar360
 
@@ -14,8 +16,13 @@ if [[ ! -r "$AWS_SHARED_CREDENTIALS_HOST_PATH" ]]; then
   exit 1
 fi
 
-echo "Rebuilding and restarting services..."
-docker compose -f docker-compose.yml -f docker-compose.private-images.yml up -d --build
+if (( $# > 0 )); then
+  echo "Rebuilding and restarting selected services: $*"
+  docker compose -f docker-compose.yml -f docker-compose.private-images.yml up -d --build "$@"
+else
+  echo "Rebuilding and restarting all services..."
+  docker compose -f docker-compose.yml -f docker-compose.private-images.yml up -d --build
+fi
 
 # nginx.conf is bind-mounted, and app containers get new IPs on every
 # recreate above. Reload so nginx (a) picks up any nginx.conf change and
