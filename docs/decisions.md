@@ -2,6 +2,21 @@
 
 **Last reviewed:** 2026-12-05
 
+## 2026-12-05 — Edit listing photos in admin, locked against feed syncs
+
+**Decision:** admin Listings edits the part's whole gallery (`CanonicalPart.imageUrls`) through
+`PATCH /admin/listings/:offerId`, and an edit adds `imageUrls` to `feedLockedFields`. Both feed
+writers already spread `preserveFeedLockedFields(part)` last, so neither RealTrack ingestion nor
+Trading enrichment can replace a staff-edited gallery. Photos that were already on the part are
+accepted as stored. Only added photos must be uploads or https links, because feeds left
+`http://` and internal paths that would otherwise block every save.
+
+**Why:** staff needed to fix and add photos on existing listings. Without the lock, a push replaces
+the gallery and a pull merges feed photos back in, so removed photos would return.
+
+**Trade-off:** while locked, photos that the seller adds in RealTrack don't arrive. The gallery is
+per part, not per offer, so an edit shows on every seller's listing of that part.
+
 ## 2026-12-05 — Lock staff-set listing prices against feed syncs
 
 **Decision:** `SellerOffer.priceLockedAt` is set whenever staff change a price

@@ -26,6 +26,9 @@ export const LISTING_STATUSES = [
 export const LISTING_CONDITIONS = ['NEW', 'USED', 'REFURBISHED'] as const;
 export const LISTING_CURRENCIES = ['AED', 'USD'] as const;
 
+/** Gallery size cap for edits; some feed parts already carry several hundred photos. */
+export const LISTING_EDIT_MAX_IMAGES = 1000;
+
 /** Uploaded photos are served from this API route (see ListingImagesController). */
 export const LISTING_IMAGE_URL_RE =
   /^(?:\/api\/listing-images\/[0-9a-f-]{36}\.(?:jpg|png|webp)|https:\/\/\S+)$/i;
@@ -87,6 +90,27 @@ export class UpdateAdminListingDto {
   @IsOptional()
   @IsBoolean()
   priceLocked?: boolean;
+
+  /**
+   * The part's full photo gallery, in display order (first = main image).
+   * Photos already on the part may be kept as stored; added ones must be an
+   * uploaded photo or an https URL (checked in the service). The gallery
+   * belongs to the part, so every listing of the part shows it.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(LISTING_EDIT_MAX_IMAGES)
+  @IsString({ each: true })
+  @MaxLength(2048, { each: true })
+  imageUrls?: string[];
+
+  /**
+   * Keep feed syncs from replacing the gallery. Defaults to true whenever
+   * `imageUrls` is sent; send false to let the feed manage photos again.
+   */
+  @IsOptional()
+  @IsBoolean()
+  imagesLocked?: boolean;
 
   @IsOptional()
   @IsIn(LISTING_STATUSES)

@@ -33,6 +33,11 @@ type Listing = {
     manufacturerPartNumber: string | null;
     category: string | null;
     imageUrl: string | null;
+    /** Full gallery in display order; shared by every listing of this part. */
+    imageUrls: string[];
+    /** RealTrack syncs keep this gallery (staff edited it). */
+    imagesLocked: boolean;
+    listingCount: number;
     weightKg: number | null;
   };
 };
@@ -134,6 +139,7 @@ function ListingRow({
   );
   const [status, setStatus] = useState(listing.status);
   const [locked, setLocked] = useState(listing.priceLockedAt != null);
+  const [showPhotos, setShowPhotos] = useState(false);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -223,6 +229,19 @@ function ListingRow({
                 Price locked
               </Badge>
             )}
+            {listing.part.imagesLocked && (
+              <Badge tone="info" size="sm">
+                Photos locked
+              </Badge>
+            )}
+            <button
+              type="button"
+              className="font-medium text-brand-700 underline-offset-2 hover:underline"
+              onClick={() => setShowPhotos((open) => !open)}
+              aria-expanded={showPhotos}
+            >
+              {showPhotos ? "Hide photos" : `Photos (${listing.part.imageUrls.length})`}
+            </button>
             <span>{listing.seller.name}</span>
             <span>Qty {listing.quantity}</span>
             {listing.part.slug && (
@@ -302,7 +321,313 @@ function ListingRow({
         Lock price — RealTrack syncs and bulk reprices won&apos;t change it
       </label>
       </div>
+      {showPhotos && (
+        <ListingPhotos
+          listing={listing}
+          token={token}
+          onSaved={onSaved}
+          onClose={() => setShowPhotos(false)}
+        />
+      )}
     </li>
+  );
+}
+
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Ordered photo list editor: upload (JPEG/PNG/WebP via the API), add by https
+ * link, reorder and remove. The first photo is the main image.
+ */
+function PhotoGallery({
+  urls,
+  onChange,
+  token,
+  max,
+  onError,
+  onBusyChange,
+}: {
+  urls: string[];
+  onChange: (urls: string[]) => void;
+  token: string;
+  max: number;
+  onError: (message: string | null) => void;
+  onBusyChange?: (busy: boolean) => void;
+}) {
+  const [uploading, setUploading] = useState(false);
+  const [link, setLink] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+  const room = max - urls.length;
+
+  async function upload(files: FileList | null) {
+    if (!files?.length) return;
+    const chosen = Array.from(files).slice(0, Math.min(8, room));
+    if (chosen.length === 0) return onError(`A listing can have up to ${max} photos.`);
+    const tooBig = chosen.find((file) => file.size > MAX_UPLOAD_BYTES);
+    if (tooBig) return onError(`${tooBig.name} is larger than 8 MB.`);
+    const data = new FormData();
+    chosen.forEach((file) => data.append("files", file));
+    setUploading(true);
+    onBusyChange?.(true);
+    onError(null);
+    try {
+      const response = await apiFetch(token, `${API_BASE_URL}/admin/listings/images`, {
+        method: "POST",
+        body: data,
+      });
+      if (!response.ok) {
+        throw new Error(await errorMessage(response, "Could not upload photos."));
+      }
+      const body = (await response.json()) as { urls: string[] };
+      onChange([...urls, ...body.urls].slice(0, max));
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not upload photos.");
+    } finally {
+      setUploading(false);
+      onBusyChange?.(false);
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  }
+
+  function addLink() {
+    const url = link.trim();
+    if (!/^https:\/\/\S+$/i.test(url)) return onError("Photo links must start with https://");
+    if (urls.includes(url)) return onError("That photo is already in the list.");
+    if (room <= 0) return onError(`A listing can have up to ${max} photos.`);
+    onError(null);
+    onChange([...urls, url]);
+    setLink("");
+  }
+
+  function move(index: number, target: number) {
+    if (target < 0 || target >= urls.length) return;
+    const next = [...urls];
+    const [photo] = next.splice(index, 1);
+    next.splice(target, 0, photo!);
+    onChange(next);
+  }
+
+  return (
+    <div>
+      <div className="mt-3 flex flex-wrap gap-3">
+        {urls.length === 0 && (
+          <p className="text-xs text-graphite-600">No photos yet.</p>
+        )}
+        {urls.map((url, index) => (
+          <div
+            key={url}
+            className={
+              "relative h-24 w-24 overflow-hidden rounded-lg border bg-slate-50 " +
+              (index === 0 ? "border-brand-500 ring-1 ring-brand-500" : "border-slate-200")
+            }
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={imageSrc(url)}
+              alt={`Photo ${index + 1}`}
+              className="h-full w-full object-contain"
+              loading="lazy"
+            />
+            {index === 0 ? (
+              <span className="absolute left-0 top-0 rounded-br bg-brand-600 px-1.5 text-[10px] font-semibold text-white">
+                Main
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="absolute left-0 top-0 rounded-br bg-white/90 px-1.5 text-[10px] font-medium text-brand-700"
+                onClick={() => move(index, 0)}
+                aria-label={`Make photo ${index + 1} the main image`}
+              >
+                Make main
+              </button>
+            )}
+            <div className="absolute inset-x-0 bottom-0 flex justify-between bg-white/90 text-xs">
+              <button
+                type="button"
+                className="px-1.5 py-0.5 disabled:opacity-30"
+                onClick={() => move(index, index - 1)}
+                disabled={index === 0}
+                aria-label={`Move photo ${index + 1} earlier`}
+              >
+                ←
+              </button>
+              <button
+                type="button"
+                className="px-1.5 py-0.5 font-medium text-red-700"
+                onClick={() => onChange(urls.filter((_, i) => i !== index))}
+                aria-label={`Remove photo ${index + 1}`}
+              >
+                Remove
+              </button>
+              <button
+                type="button"
+                className="px-1.5 py-0.5 disabled:opacity-30"
+                onClick={() => move(index, index + 1)}
+                disabled={index === urls.length - 1}
+                aria-label={`Move photo ${index + 1} later`}
+              >
+                →
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <input
+        ref={fileInput}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        multiple
+        className="sr-only"
+        aria-label="Choose photos to upload"
+        onChange={(event) => void upload(event.target.files)}
+      />
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          loading={uploading}
+          disabled={uploading || room <= 0}
+          onClick={() => fileInput.current?.click()}
+        >
+          Upload photos
+        </Button>
+        <div className="w-72 max-w-full">
+          <Input
+            label="Or add a photo link"
+            type="url"
+            placeholder="https://…"
+            value={link}
+            onChange={(event) => setLink(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                addLink();
+              }
+            }}
+          />
+        </div>
+        <Button type="button" variant="outline" onClick={addLink} disabled={!link.trim()}>
+          Add link
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Photo editor for an existing listing; saves the whole gallery at once. */
+function ListingPhotos({
+  listing,
+  token,
+  onSaved,
+  onClose,
+}: {
+  listing: Listing;
+  token: string;
+  onSaved: (listing: Listing) => void;
+  onClose: () => void;
+}) {
+  const [urls, setUrls] = useState(listing.part.imageUrls);
+  const [locked, setLocked] = useState(listing.part.imagesLocked);
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const changed =
+    urls.length !== listing.part.imageUrls.length ||
+    urls.some((url, index) => url !== listing.part.imageUrls[index]);
+  const dirty = changed || locked !== listing.part.imagesLocked;
+
+  function edit(next: string[]) {
+    setUrls(next);
+    // Hand-edited photos should survive the next RealTrack sync.
+    setLocked(true);
+  }
+
+  async function save() {
+    const body: Record<string, unknown> = { imagesLocked: locked };
+    if (changed) body.imageUrls = urls;
+    setSaving(true);
+    setNote(null);
+    try {
+      const response = await apiFetch(
+        token,
+        `${API_BASE_URL}/admin/listings/${encodeURIComponent(listing.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
+      if (!response.ok) throw new Error(await errorMessage(response, "Could not save photos."));
+      onSaved((await response.json()) as Listing);
+      setNote({ ok: true, text: "Photos saved" });
+    } catch (err) {
+      setNote({ ok: false, text: err instanceof Error ? err.message : "Could not save photos." });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-4 lg:col-span-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="text-sm font-semibold text-slate-900">
+          Photos <span className="font-normal text-graphite-600">({urls.length})</span>
+        </p>
+        <p className="text-xs text-graphite-600">
+          JPEG, PNG or WebP up to 8 MB, or an https link. The first photo is the main image.
+        </p>
+      </div>
+      {listing.part.listingCount > 1 && (
+        <p className="mt-2 text-xs font-medium text-amber-800">
+          These photos belong to the part, so all {listing.part.listingCount} listings of it
+          show the change.
+        </p>
+      )}
+      <PhotoGallery
+        urls={urls}
+        onChange={edit}
+        token={token}
+        max={1000}
+        onError={(text) => setNote(text ? { ok: false, text } : null)}
+        onBusyChange={setBusy}
+      />
+      <label className="mt-3 flex items-center gap-2 text-xs text-graphite-700">
+        <input
+          type="checkbox"
+          className="h-4 w-4 rounded border-slate-300"
+          checked={locked}
+          onChange={(event) => setLocked(event.target.checked)}
+        />
+        Lock photos — RealTrack syncs won&apos;t replace them
+      </label>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button onClick={save} loading={saving} disabled={!dirty || saving || busy}>
+          Save photos
+        </Button>
+        <Button
+          variant="outline"
+          disabled={saving}
+          onClick={() => {
+            setUrls(listing.part.imageUrls);
+            setLocked(listing.part.imagesLocked);
+            setNote(null);
+            onClose();
+          }}
+        >
+          {dirty ? "Discard" : "Close"}
+        </Button>
+        {note && (
+          <span
+            role={note.ok ? "status" : "alert"}
+            className={"text-xs font-medium " + (note.ok ? "text-emerald-700" : "text-red-700")}
+          >
+            {note.text}
+          </span>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -321,58 +646,9 @@ function NewListingPanel({
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
 
   const set = <K extends keyof NewListingForm>(key: K, value: NewListingForm[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
-
-  async function uploadPhotos(files: FileList | null) {
-    if (!files?.length) return;
-    const room = 12 - form.imageUrls.length;
-    const chosen = Array.from(files).slice(0, Math.min(8, room));
-    if (chosen.length === 0) {
-      setError("A listing can have up to 12 photos.");
-      return;
-    }
-    const tooBig = chosen.find((file) => file.size > 8 * 1024 * 1024);
-    if (tooBig) {
-      setError(`${tooBig.name} is larger than 8 MB.`);
-      return;
-    }
-    const data = new FormData();
-    chosen.forEach((file) => data.append("files", file));
-    setUploading(true);
-    setError(null);
-    try {
-      const response = await apiFetch(token, `${API_BASE_URL}/admin/listings/images`, {
-        method: "POST",
-        body: data,
-      });
-      if (!response.ok) {
-        throw new Error(await errorMessage(response, "Could not upload photos."));
-      }
-      const body = (await response.json()) as { urls: string[] };
-      setForm((current) => ({
-        ...current,
-        imageUrls: [...current.imageUrls, ...body.urls].slice(0, 12),
-      }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not upload photos.");
-    } finally {
-      setUploading(false);
-      if (fileInput.current) fileInput.current.value = "";
-    }
-  }
-
-  function movePhoto(index: number, delta: number) {
-    setForm((current) => {
-      const next = [...current.imageUrls];
-      const target = index + delta;
-      if (target < 0 || target >= next.length) return current;
-      [next[index], next[target]] = [next[target]!, next[index]!];
-      return { ...current, imageUrls: next };
-    });
-  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -607,69 +883,14 @@ function NewListingPanel({
         <p className="mt-1 text-xs text-graphite-600">
           JPEG, PNG or WebP, up to 8 MB each and 12 per listing. The first photo is the main image.
         </p>
-        <div className="mt-3 flex flex-wrap gap-3">
-          {form.imageUrls.map((url, index) => (
-            <div
-              key={url}
-              className="relative h-24 w-24 overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={imageSrc(url)} alt={`Photo ${index + 1}`} className="h-full w-full object-contain" />
-              <div className="absolute inset-x-0 bottom-0 flex justify-between bg-white/90 text-xs">
-                <button
-                  type="button"
-                  className="px-1.5 py-0.5 disabled:opacity-30"
-                  onClick={() => movePhoto(index, -1)}
-                  disabled={index === 0}
-                  aria-label={`Move photo ${index + 1} earlier`}
-                >
-                  ←
-                </button>
-                <button
-                  type="button"
-                  className="px-1.5 py-0.5 font-medium text-red-700"
-                  onClick={() =>
-                    set(
-                      "imageUrls",
-                      form.imageUrls.filter((_, i) => i !== index),
-                    )
-                  }
-                  aria-label={`Remove photo ${index + 1}`}
-                >
-                  Remove
-                </button>
-                <button
-                  type="button"
-                  className="px-1.5 py-0.5 disabled:opacity-30"
-                  onClick={() => movePhoto(index, 1)}
-                  disabled={index === form.imageUrls.length - 1}
-                  aria-label={`Move photo ${index + 1} later`}
-                >
-                  →
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-        <input
-          ref={fileInput}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          multiple
-          className="sr-only"
-          id="listing-photos"
-          onChange={(event) => void uploadPhotos(event.target.files)}
+        <PhotoGallery
+          urls={form.imageUrls}
+          onChange={(urls) => set("imageUrls", urls)}
+          token={token}
+          max={12}
+          onError={setError}
+          onBusyChange={setUploading}
         />
-        <Button
-          type="button"
-          variant="outline"
-          className="mt-3"
-          loading={uploading}
-          disabled={uploading || form.imageUrls.length >= 12}
-          onClick={() => fileInput.current?.click()}
-        >
-          Add photos
-        </Button>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-5">

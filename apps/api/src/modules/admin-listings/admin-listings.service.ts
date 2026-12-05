@@ -17,10 +17,12 @@ import {
   normalizeMasterName,
   normalizePartNumber,
 } from '../catalog-import/part-normalization.util';
-import type {
-  AdminListingQueryDto,
-  CreateAdminListingDto,
-  UpdateAdminListingDto,
+import { activeFeedLocks } from '../ingestion/feed-locks.util';
+import {
+  LISTING_IMAGE_URL_RE,
+  type AdminListingQueryDto,
+  type CreateAdminListingDto,
+  type UpdateAdminListingDto,
 } from './admin-listings.dto';
 
 const OEM_PART_TYPES = new Set([
@@ -43,6 +45,8 @@ const LISTING_INCLUDE = {
       category: true,
       imageUrls: true,
       weight: true,
+      feedLockedFields: true,
+      _count: { select: { offers: true } },
     },
   },
   inventory: { select: { quantity: true, status: true } },
@@ -83,6 +87,11 @@ function toListing(offer: ListingRecord) {
       manufacturerPartNumber: offer.canonicalPart.manufacturerPartNumber,
       category: offer.canonicalPart.category,
       imageUrl: offer.canonicalPart.imageUrls[0] ?? null,
+      imageUrls: offer.canonicalPart.imageUrls,
+      /** Feed syncs keep this gallery (staff edited it). */
+      imagesLocked: offer.canonicalPart.feedLockedFields.includes('imageUrls'),
+      /** Listings (any seller) that share this part and so its photos. */
+      listingCount: offer.canonicalPart._count.offers,
       weightKg: offer.canonicalPart.weight,
     },
   };
@@ -131,9 +140,13 @@ export class AdminListingsService {
   ) {
     const offer = await this.prisma.sellerOffer.findUnique({
       where: { id: offerId },
+      include: {
+        canonicalPart: { select: { imageUrls: true, feedLockedFields: true } },
+      },
     });
     if (!offer) throw new NotFoundException('Listing not found');
 
+    const partData = this.galleryUpdate(offer.canonicalPart, input);
     const data: Prisma.SellerOfferUpdateInput = {};
     if (input.price !== undefined) {
       const price = round2(input.price);
@@ -157,15 +170,30 @@ export class AdminListingsService {
     }
     if (input.status !== undefined) data.status = input.status;
 
-    if (Object.keys(data).length === 0) {
+    if (Object.keys(data).length === 0 && !partData) {
       throw new BadRequestException('Nothing to update');
     }
 
-    const updated = await this.prisma.sellerOffer.update({
-      where: { id: offerId },
-      data,
-      include: LISTING_INCLUDE,
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (partData) {
+        await tx.canonicalPart.update({
+          where: { id: offer.canonicalPartId },
+          data: partData,
+        });
+      }
+      return Object.keys(data).length > 0
+        ? tx.sellerOffer.update({
+            where: { id: offerId },
+            data,
+            include: LISTING_INCLUDE,
+          })
+        : tx.sellerOffer.findUniqueOrThrow({
+            where: { id: offerId },
+            include: LISTING_INCLUDE,
+          });
     });
+    const before = offer.canonicalPart;
+    const after = updated.canonicalPart;
 
     await this.audit.record({
       action: 'LISTING_UPDATED',
@@ -178,12 +206,24 @@ export class AdminListingsService {
         shippingCost: offer.shippingCost,
         priceLockedAt: offer.priceLockedAt,
         status: offer.status,
+        ...(partData
+          ? {
+              imageUrls: before.imageUrls,
+              imagesLocked: before.feedLockedFields.includes('imageUrls'),
+            }
+          : {}),
       },
       normalizedValue: {
         price: updated.price,
         shippingCost: updated.shippingCost,
         priceLockedAt: updated.priceLockedAt,
         status: updated.status,
+        ...(partData
+          ? {
+              imageUrls: after.imageUrls,
+              imagesLocked: after.feedLockedFields.includes('imageUrls'),
+            }
+          : {}),
       },
     });
 
@@ -345,6 +385,48 @@ export class AdminListingsService {
       include: LISTING_INCLUDE,
     });
     return toListing(created);
+  }
+
+  /**
+   * Part-level changes for a gallery edit, or null when there are none. Photos
+   * already on the part pass as stored (feeds left http:// and internal paths);
+   * a photo being added must be an uploaded photo or an https URL. An edited
+   * gallery is feed-locked unless `imagesLocked: false` is sent.
+   */
+  private galleryUpdate(
+    part: { imageUrls: string[]; feedLockedFields: string[] },
+    input: UpdateAdminListingDto,
+  ): Prisma.CanonicalPartUpdateInput | null {
+    const data: Prisma.CanonicalPartUpdateInput = {};
+    if (input.imageUrls !== undefined) {
+      const existing = new Set(part.imageUrls);
+      const urls = [
+        ...new Set(input.imageUrls.map((url) => url.trim()).filter(Boolean)),
+      ];
+      const invalid = urls.find(
+        (url) => !existing.has(url) && !LISTING_IMAGE_URL_RE.test(url),
+      );
+      if (invalid) {
+        throw new BadRequestException(
+          `Photo must be an uploaded photo or an https:// link: ${invalid.slice(0, 120)}`,
+        );
+      }
+      data.imageUrls = urls;
+    }
+
+    const lock =
+      input.imagesLocked ?? (input.imageUrls !== undefined ? true : undefined);
+    const locks = activeFeedLocks(part.feedLockedFields);
+    const isLocked = locks.includes('imageUrls');
+    if (lock === true && !isLocked) {
+      data.feedLockedFields = [...part.feedLockedFields, 'imageUrls'];
+    }
+    if (lock === false && isLocked) {
+      data.feedLockedFields = part.feedLockedFields.filter(
+        (field) => field !== 'imageUrls',
+      );
+    }
+    return Object.keys(data).length > 0 ? data : null;
   }
 
   private listingWhere(

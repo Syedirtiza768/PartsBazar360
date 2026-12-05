@@ -29,6 +29,8 @@ function listingRecord(overrides: Record<string, unknown> = {}) {
       category: 'Brakes',
       imageUrls: [],
       weight: 1,
+      feedLockedFields: [],
+      _count: { offers: 1 },
     },
     ...overrides,
   };
@@ -43,10 +45,13 @@ function setup() {
       count: jest.fn(),
       findMany: jest.fn(),
     },
-    canonicalPart: { findUnique: jest.fn().mockResolvedValue(null) },
+    canonicalPart: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      update: jest.fn(),
+    },
     seller: { findUnique: jest.fn() },
     brandMaster: { findFirst: jest.fn().mockResolvedValue(null) },
-    $transaction: jest.fn(),
+    $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
   };
   const audit = { record: jest.fn() };
   const search = { indexPart: jest.fn() };
@@ -63,6 +68,79 @@ function setup() {
   );
   return { service, prisma, audit, outbox, cache };
 }
+
+describe('AdminListingsService.update photos', () => {
+  const stored = [
+    'https://i.ebayimg.com/images/g/a/s-l1600.jpg',
+    'http://legacy.example/b.jpg',
+  ];
+  const uploaded =
+    '/api/listing-images/123e4567-e89b-42d3-a456-426614174000.webp';
+
+  function withGallery(feedLockedFields: string[] = []) {
+    return listingRecord({
+      canonicalPart: {
+        ...listingRecord().canonicalPart,
+        imageUrls: stored,
+        feedLockedFields,
+      },
+    });
+  }
+
+  it('reorders, adds and removes photos and locks the gallery', async () => {
+    const { service, prisma, audit, outbox } = setup();
+    prisma.sellerOffer.findUnique.mockResolvedValue(withGallery(['title']));
+    prisma.sellerOffer.findUniqueOrThrow.mockResolvedValue(withGallery());
+
+    await service.update('offer-1', {
+      imageUrls: [uploaded, stored[1]!, ` ${uploaded} `],
+    });
+
+    expect(prisma.canonicalPart.update).toHaveBeenCalledWith({
+      where: { id: 'part-1' },
+      data: {
+        imageUrls: [uploaded, stored[1]],
+        feedLockedFields: ['title', 'imageUrls'],
+      },
+    });
+    // Photos only: the offer row itself is not written.
+    expect(prisma.sellerOffer.update).not.toHaveBeenCalled();
+    expect(audit.record.mock.calls[0][0].originalValue.imageUrls).toEqual(
+      stored,
+    );
+    expect(outbox.enqueue).toHaveBeenCalledWith(
+      'part-1',
+      'UPSERT',
+      'ADMIN_LISTING_UPDATE',
+    );
+  });
+
+  it('rejects added photos that are not uploads or https links', async () => {
+    const { service, prisma } = setup();
+    prisma.sellerOffer.findUnique.mockResolvedValue(withGallery());
+
+    await expect(
+      service.update('offer-1', {
+        imageUrls: [...stored, 'http://evil.example/x.jpg'],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.canonicalPart.update).not.toHaveBeenCalled();
+  });
+
+  it('can hand the gallery back to the feed', async () => {
+    const { service, prisma } = setup();
+    prisma.sellerOffer.findUnique.mockResolvedValue(
+      withGallery(['title', 'imageUrls']),
+    );
+    prisma.sellerOffer.findUniqueOrThrow.mockResolvedValue(withGallery());
+
+    await service.update('offer-1', { imagesLocked: false });
+
+    expect(prisma.canonicalPart.update.mock.calls[0][0].data).toEqual({
+      feedLockedFields: ['title'],
+    });
+  });
+});
 
 describe('AdminListingsService.update', () => {
   it('sets the buyer price and recomputes the marketplace share', async () => {

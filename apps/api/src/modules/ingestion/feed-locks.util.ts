@@ -2,7 +2,8 @@
  * Feed locks: per-part protection for listing text that staff repaired.
  *
  * RealTrack pull/push ingestion and RealTrack Trading enrichment rewrite a
- * part's title, brand, category and description from the feed on every run.
+ * part's title, brand, category, description and photo gallery from the feed
+ * on every run.
  * A bulk repair of those fields would be undone within hours. A part lists the
  * fields it protects in `CanonicalPart.feedLockedFields`. Feed writers spread
  * `preserveFeedLockedFields(part)` last in their update payload, which writes
@@ -17,6 +18,8 @@ export const FEED_LOCKABLE_FIELDS = [
   'brand',
   'category',
   'description',
+  // Set when staff edit a listing's photos in admin Listings.
+  'imageUrls',
 ] as const;
 
 export type FeedLockableField = (typeof FEED_LOCKABLE_FIELDS)[number];

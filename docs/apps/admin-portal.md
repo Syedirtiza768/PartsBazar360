@@ -48,6 +48,13 @@ Typing a new price ticks **Lock price**, so RealTrack syncs and bulk reprices
 keep it; locked rows show a "Price locked" badge. Untick and save to let the
 feed price the listing again.
 
+**Photos (N)** on a row opens the part's gallery: upload JPEG/PNG/WebP files,
+add https links, reorder ("Make main", arrows) and remove, then **Save photos**.
+Editing ticks **Lock photos**, which stops RealTrack syncs replacing the
+gallery (rows show "Photos locked"). The gallery belongs to the part, so the
+panel warns when several listings share it. The **New listing** form uses the
+same photo editor.
+
 **New listing** creates a custom listing for a chosen seller: title, brand,
 part number, OE numbers, category, part type, condition, price and currency,
 optional shipping, stock quantity, weight, description and up to 12 photos.

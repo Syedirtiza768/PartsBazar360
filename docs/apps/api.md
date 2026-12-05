@@ -65,11 +65,13 @@ override the salvage-OEM defaults so a new aftermarket part is not stored as use
 
 **Feed locks (`CanonicalPart.feedLockedFields`, 2026-11-18).** Pull and push ingestion
 (`processListing`) and RealTrack Trading enrichment (`EnrichmentProcessor`) rewrite a part's
-`title`, `brand`, `category` and `description` from the feed on every run. A part can list any of
-those four names in `feedLockedFields`. The feed writers spread `preserveFeedLockedFields(part)`
+`title`, `brand`, `category`, `description` and `imageUrls` from the feed on every run. A part can
+list any of those five names in `feedLockedFields` (`imageUrls` since 2026-12-05, set by admin
+Listings photo edits). The feed writers spread `preserveFeedLockedFields(part)`
 (`ingestion/feed-locks.util.ts`) last in their update, so locked columns keep their stored value.
 A title lock also keeps `normalizedTitle`. Unknown names are ignored. Everything else
-(images, price, stock, offers, weights, compatibility) still syncs. Staff paths (admin listings,
+(price, stock, offers, weights, compatibility) still syncs; offer prices have their own lock,
+`SellerOffer.priceLockedAt`. Staff paths (admin listings,
 merchant uploads) do not read the locks. To let the feed own a field again, remove it from the
 array. The repaired Superior Auto Parts listings are the first users of these locks (see
 [[decisions]] 2026-11-18).
@@ -205,7 +207,13 @@ deactivated rather than deleted so order history remains intact.
   `priceLocked` and status. A price edit keeps seller cost/proceeds and
   recomputes `marketplaceFee`. It also sets `SellerOffer.priceLockedAt`
   (unless the body sends `priceLocked: false`); `priceLocked: false` on its
-  own hands pricing back to the feed.
+  own hands pricing back to the feed. `imageUrls` replaces the part's whole
+  gallery in display order (≤1000). URLs already on the part pass as stored;
+  added ones must match `LISTING_IMAGE_URL_RE` (an uploaded photo or https).
+  A gallery edit adds `imageUrls` to `CanonicalPart.feedLockedFields` unless
+  `imagesLocked: false` is sent; `imagesLocked` alone toggles that lock. The
+  gallery belongs to the part, so every offer of the part shows it (the list
+  response carries `part.listingCount`).
 - `POST /admin/listings` — creates a `CanonicalPart` (with a `BRAND_MPN` part
   number, slug and `READY` classification), a `SellerOffer`
   (`sourceKey` `ADMIN_MANUAL:<uuid>`) and one `Inventory` row on the seller's

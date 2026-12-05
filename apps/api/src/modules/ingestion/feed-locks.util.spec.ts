@@ -35,9 +35,22 @@ describe('preserveFeedLockedFields', () => {
       brand: 'FEBI BILSTEIN',
       category: 'Tie Rods',
       description: repairedPart.description,
-      imageUrls: feedUpdate.imageUrls,
+      imageUrls: repairedPart.imageUrls,
       partType: 'AFTERMARKET',
     });
+  });
+
+  it('keeps feed photos flowing for parts locked only on text', () => {
+    const data = {
+      ...feedUpdate,
+      ...preserveFeedLockedFields({
+        ...repairedPart,
+        // The 2026-11-18 Superior repair lock.
+        feedLockedFields: ['title', 'brand', 'category', 'description'],
+      }),
+    };
+    expect(data.imageUrls).toEqual(feedUpdate.imageUrls);
+    expect(data.title).toBe(repairedPart.title);
   });
 
   it('adds nothing when the part has no locks', () => {
@@ -87,7 +100,7 @@ describe('preserveFeedLockedFields', () => {
     expect(
       preserveFeedLockedFields({
         ...repairedPart,
-        feedLockedFields: ['imageUrls', 'partType', 'Title'],
+        feedLockedFields: ['weight', 'partType', 'Title'],
       }),
     ).toEqual({});
   });
