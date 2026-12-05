@@ -10,6 +10,7 @@ function listingRecord(overrides: Record<string, unknown> = {}) {
     sellerBasePrice: 70,
     currency: 'USD',
     shippingCost: null,
+    priceLockedAt: null,
     condition: 'NEW',
     partType: 'AFTERMARKET',
     sellerSku: 'SKU-1',
@@ -103,6 +104,55 @@ describe('AdminListingsService.update', () => {
     expect(prisma.sellerOffer.update.mock.calls[0][0].data).toEqual({
       shippingCost: null,
     });
+  });
+
+  it('locks a hand-set price so feed syncs keep it', async () => {
+    const { service, prisma, audit } = setup();
+    prisma.sellerOffer.findUnique.mockResolvedValue(listingRecord());
+    const lockedAt = new Date('2026-12-05T00:00:00Z');
+    prisma.sellerOffer.update.mockResolvedValue(
+      listingRecord({ price: 120, priceLockedAt: lockedAt }),
+    );
+
+    const result = await service.update('offer-1', { price: 120 });
+
+    expect(
+      prisma.sellerOffer.update.mock.calls[0][0].data.priceLockedAt,
+    ).toBeInstanceOf(Date);
+    expect(result.priceLockedAt).toBe(lockedAt);
+    expect(audit.record.mock.calls[0][0].normalizedValue.priceLockedAt).toBe(
+      lockedAt,
+    );
+  });
+
+  it('can set a price without locking it, and unlock on its own', async () => {
+    const { service, prisma } = setup();
+    prisma.sellerOffer.findUnique.mockResolvedValue(listingRecord());
+    prisma.sellerOffer.update.mockResolvedValue(listingRecord());
+    await service.update('offer-1', { price: 90, priceLocked: false });
+    expect(prisma.sellerOffer.update.mock.calls[0][0].data).not.toHaveProperty(
+      'priceLockedAt',
+    );
+
+    prisma.sellerOffer.findUnique.mockResolvedValue(
+      listingRecord({ priceLockedAt: new Date() }),
+    );
+    await service.update('offer-1', { priceLocked: false });
+    expect(prisma.sellerOffer.update.mock.calls[1][0].data).toEqual({
+      priceLockedAt: null,
+    });
+  });
+
+  it('keeps the original lock time when an already-locked price is edited', async () => {
+    const { service, prisma } = setup();
+    prisma.sellerOffer.findUnique.mockResolvedValue(
+      listingRecord({ priceLockedAt: new Date('2026-12-01T00:00:00Z') }),
+    );
+    prisma.sellerOffer.update.mockResolvedValue(listingRecord());
+    await service.update('offer-1', { price: 130 });
+    expect(prisma.sellerOffer.update.mock.calls[0][0].data).not.toHaveProperty(
+      'priceLockedAt',
+    );
   });
 
   it('rejects an empty update and unknown listings', async () => {

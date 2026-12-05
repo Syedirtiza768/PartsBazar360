@@ -1,6 +1,6 @@
 # api
 
-**Last reviewed:** 2026-11-18
+**Last reviewed:** 2026-12-05
 
 NestJS backend for the whole marketplace. Lives at `apps/api`.
 
@@ -201,10 +201,11 @@ deactivated rather than deleted so order history remains intact.
 
 - `GET /admin/listings` — paged offer search (title, MPN, SKU, offer or part
   ID; seller and status filters).
-- `PATCH /admin/listings/:offerId` — buyer price, `shippingCost` override and
-  status. A price edit keeps seller cost/proceeds and recomputes
-  `marketplaceFee`; a later seller-wide reprice (`PricingService.repriceSeller`)
-  recomputes price from `sellerBasePrice` and will overwrite it.
+- `PATCH /admin/listings/:offerId` — buyer price, `shippingCost` override,
+  `priceLocked` and status. A price edit keeps seller cost/proceeds and
+  recomputes `marketplaceFee`. It also sets `SellerOffer.priceLockedAt`
+  (unless the body sends `priceLocked: false`); `priceLocked: false` on its
+  own hands pricing back to the feed.
 - `POST /admin/listings` — creates a `CanonicalPart` (with a `BRAND_MPN` part
   number, slug and `READY` classification), a `SellerOffer`
   (`sourceKey` `ADMIN_MANUAL:<uuid>`) and one `Inventory` row on the seller's
@@ -217,6 +218,22 @@ deactivated rather than deleted so order history remains intact.
 
 Every write records `LISTING_CREATED` / `LISTING_UPDATED` audit events and
 re-syncs search (outbox + live index) and the buyer cache.
+
+### Staff price lock
+
+`SellerOffer.priceLockedAt` (migration `20261205120000_add_offer_price_lock`)
+marks a price staff set by hand. While it is set, these automated writers leave
+`price`, `sellerBasePrice`, `marketplaceFee`, `sellerProceeds`, the pricing
+policy fields, `pricedAt` and `currency` alone:
+
+- RealTrack pull/push ingestion (`IngestionProcessor.processListing` spreads
+  `feedOfferPriceFields(offer, quote, currency)` from `feed-locks.util.ts`).
+  The rest of the offer, including stock and `status: 'ACTIVE'`, still syncs.
+- `PricingService.repriceSeller` (operations pricing-policy apply).
+- `UploadsService.repriceFromFilePrices`.
+
+Deliberate single-offer edits (admin Listings, merchant
+`PricingService.repriceOffer` with an explicit price) still write through.
 
 ### Per-listing shipping override
 

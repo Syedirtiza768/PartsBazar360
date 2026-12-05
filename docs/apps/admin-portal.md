@@ -1,6 +1,6 @@
 # admin-portal
 
-**Last reviewed:** 2026-11-13
+**Last reviewed:** 2026-12-05
 
 Internal admin console. Lives at `apps/admin-portal`, Next.js, dev port 3000 (same caveat as [[seller-portal]] re: port conflicts when running multiple apps locally).
 
@@ -43,6 +43,10 @@ title, part number, SKU or listing ID and filter by seller and status. Each
 row edits the buyer price (in the listing's currency), a fixed shipping charge
 per item in AED (blank = calculated at checkout from weight and destination,
 0 = free) and the status, then saves through `PATCH /admin/listings/:offerId`.
+
+Typing a new price ticks **Lock price**, so RealTrack syncs and bulk reprices
+keep it; locked rows show a "Price locked" badge. Untick and save to let the
+feed price the listing again.
 
 **New listing** creates a custom listing for a chosen seller: title, brand,
 part number, OE numbers, category, part type, condition, price and currency,

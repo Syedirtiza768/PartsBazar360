@@ -17,6 +17,8 @@ type Listing = {
   sellerBasePrice: number | null;
   currency: string;
   shippingCost: number | null;
+  /** Set when staff fixed the price; RealTrack syncs and bulk reprices then keep it. */
+  priceLockedAt: string | null;
   condition: string;
   partType: string;
   sellerSku: string | null;
@@ -131,6 +133,7 @@ function ListingRow({
     listing.shippingCost == null ? "" : String(listing.shippingCost),
   );
   const [status, setStatus] = useState(listing.status);
+  const [locked, setLocked] = useState(listing.priceLockedAt != null);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -139,7 +142,8 @@ function ListingRow({
   const dirty =
     priceNum !== listing.price ||
     shippingValue !== listing.shippingCost ||
-    status !== listing.status;
+    status !== listing.status ||
+    locked !== (listing.priceLockedAt != null);
 
   async function save() {
     if (!Number.isFinite(priceNum) || priceNum <= 0) {
@@ -152,6 +156,9 @@ function ListingRow({
     }
     const body: Record<string, unknown> = {};
     if (priceNum !== listing.price) body.price = priceNum;
+    if (body.price !== undefined || locked !== (listing.priceLockedAt != null)) {
+      body.priceLocked = locked;
+    }
     if (shippingValue !== listing.shippingCost) body.shippingCost = shippingValue;
     if (status !== listing.status) body.status = status;
 
@@ -211,6 +218,11 @@ function ListingRow({
             <Badge tone={STATUS_TONES[listing.status] ?? "neutral"} size="sm">
               {STATUS_LABELS[listing.status] ?? listing.status}
             </Badge>
+            {listing.priceLockedAt && (
+              <Badge tone="info" size="sm">
+                Price locked
+              </Badge>
+            )}
             <span>{listing.seller.name}</span>
             <span>Qty {listing.quantity}</span>
             {listing.part.slug && (
@@ -227,6 +239,7 @@ function ListingRow({
         </div>
       </div>
 
+      <div className="flex flex-col gap-2">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-[8.5rem_8.5rem_9rem_auto] sm:items-end">
         <Input
           label={`Price (${listing.currency})`}
@@ -235,7 +248,11 @@ function ListingRow({
           step="0.01"
           inputMode="decimal"
           value={price}
-          onChange={(event) => setPrice(event.target.value)}
+          onChange={(event) => {
+            setPrice(event.target.value);
+            // A hand-typed price should survive the next RealTrack sync.
+            setLocked(true);
+          }}
         />
         <Input
           label="Shipping (AED)"
@@ -274,6 +291,16 @@ function ListingRow({
             </span>
           )}
         </div>
+      </div>
+      <label className="flex items-center gap-2 text-xs text-graphite-700">
+        <input
+          type="checkbox"
+          className="h-4 w-4 rounded border-slate-300"
+          checked={locked}
+          onChange={(event) => setLocked(event.target.checked)}
+        />
+        Lock price — RealTrack syncs and bulk reprices won&apos;t change it
+      </label>
       </div>
     </li>
   );

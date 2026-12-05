@@ -187,9 +187,10 @@ export class PricingService {
     });
   }
 
+  /** Bulk policy reprice. Offers whose price staff locked by hand are skipped. */
   async repriceSeller(sellerId: string) {
     const offers = await this.prisma.sellerOffer.findMany({
-      where: { sellerId },
+      where: { sellerId, priceLockedAt: null },
       select: { id: true },
     });
     let repricedOffers = 0;

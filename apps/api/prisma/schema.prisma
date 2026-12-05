@@ -380,6 +380,8 @@ model SellerOffer {
   deliveryMethod       String?
   /// Fixed per-unit shipping charge in AED set by staff; null = weight/destination quote, 0 = free shipping.
   shippingCost         Float?
+  /// Set when staff fix the price by hand. Feed syncs and bulk reprices leave price/fee fields alone while set; null = feed-managed.
+  priceLockedAt        DateTime?
   warranty             String?
   returnPolicy         String?
   sellerNotes          String?

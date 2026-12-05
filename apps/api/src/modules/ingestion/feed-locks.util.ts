@@ -62,3 +62,36 @@ export function preserveFeedLockedFields<P extends FeedLockedPart>(
   }
   return kept as Partial<Pick<P, Extract<keyof P, PreservedKey>>>;
 }
+
+type FeedPriceQuote = {
+  customerPrice: number;
+  sellerBasePrice: number;
+  marketplaceFee: number;
+  sellerProceeds: number;
+  pricingPolicyId: string | null;
+  pricingPolicyVersion: number | null;
+};
+
+/**
+ * Price columns a feed update may write to an existing offer. Empty when staff
+ * locked the price (SellerOffer.priceLockedAt, set from admin Listings): the
+ * feed then refreshes everything else but price, fee, proceeds and currency.
+ */
+export function feedOfferPriceFields(
+  offer: { priceLockedAt: Date | null },
+  quote: FeedPriceQuote,
+  currency: string,
+  now: Date = new Date(),
+) {
+  if (offer.priceLockedAt) return {};
+  return {
+    price: quote.customerPrice,
+    sellerBasePrice: quote.sellerBasePrice,
+    marketplaceFee: quote.marketplaceFee,
+    sellerProceeds: quote.sellerProceeds,
+    pricingPolicyId: quote.pricingPolicyId,
+    pricingPolicyVersion: quote.pricingPolicyVersion,
+    pricedAt: now,
+    currency,
+  };
+}

@@ -1,6 +1,7 @@
 import {
   activeFeedLocks,
   FEED_LOCKABLE_FIELDS,
+  feedOfferPriceFields,
   preserveFeedLockedFields,
 } from './feed-locks.util';
 
@@ -98,5 +99,38 @@ describe('activeFeedLocks', () => {
       'brand',
       'title',
     ]);
+  });
+});
+
+describe('feedOfferPriceFields', () => {
+  const quote = {
+    customerPrice: 142.86,
+    sellerBasePrice: 100,
+    marketplaceFee: 42.86,
+    sellerProceeds: 100,
+    pricingPolicyId: 'policy-1',
+    pricingPolicyVersion: 3,
+  };
+  const now = new Date('2026-12-05T00:00:00Z');
+
+  it('writes the feed quote when the price is not locked', () => {
+    expect(
+      feedOfferPriceFields({ priceLockedAt: null }, quote, 'AED', now),
+    ).toEqual({
+      price: 142.86,
+      sellerBasePrice: 100,
+      marketplaceFee: 42.86,
+      sellerProceeds: 100,
+      pricingPolicyId: 'policy-1',
+      pricingPolicyVersion: 3,
+      pricedAt: now,
+      currency: 'AED',
+    });
+  });
+
+  it('writes no price columns when staff locked the price', () => {
+    expect(
+      feedOfferPriceFields({ priceLockedAt: new Date() }, quote, 'AED', now),
+    ).toEqual({});
   });
 });

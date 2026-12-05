@@ -2,6 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -78,6 +79,14 @@ export class UpdateAdminListingDto {
   @Min(0)
   @Max(100_000)
   shippingCost?: number | null;
+
+  /**
+   * Keep feed syncs and bulk reprices from overwriting the price. Defaults to
+   * true whenever `price` is sent; send false to hand pricing back to the feed.
+   */
+  @IsOptional()
+  @IsBoolean()
+  priceLocked?: boolean;
 
   @IsOptional()
   @IsIn(LISTING_STATUSES)

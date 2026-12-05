@@ -64,6 +64,7 @@ function toListing(offer: ListingRecord) {
     sellerBasePrice: offer.sellerBasePrice,
     currency: offer.currency,
     shippingCost: offer.shippingCost,
+    priceLockedAt: offer.priceLockedAt,
     condition: offer.condition,
     partType: offer.partType,
     sellerSku: offer.sellerSku,
@@ -144,6 +145,12 @@ export class AdminListingsService {
         data.marketplaceFee = round2(price - offer.sellerBasePrice);
       }
     }
+    // A hand-set price is locked unless the caller says otherwise, so the next
+    // RealTrack sync or bulk reprice does not silently undo it.
+    const lock =
+      input.priceLocked ?? (input.price !== undefined ? true : undefined);
+    if (lock === true && !offer.priceLockedAt) data.priceLockedAt = new Date();
+    if (lock === false && offer.priceLockedAt) data.priceLockedAt = null;
     if (input.shippingCost !== undefined) {
       data.shippingCost =
         input.shippingCost === null ? null : round2(input.shippingCost);
@@ -169,11 +176,13 @@ export class AdminListingsService {
       originalValue: {
         price: offer.price,
         shippingCost: offer.shippingCost,
+        priceLockedAt: offer.priceLockedAt,
         status: offer.status,
       },
       normalizedValue: {
         price: updated.price,
         shippingCost: updated.shippingCost,
+        priceLockedAt: updated.priceLockedAt,
         status: updated.status,
       },
     });

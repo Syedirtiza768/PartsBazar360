@@ -42,7 +42,10 @@ import {
   looksLikeEnglishTitle,
 } from './listing-title.util';
 import { MvlFitmentService } from './mvl-fitment.service';
-import { preserveFeedLockedFields } from './feed-locks.util';
+import {
+  feedOfferPriceFields,
+  preserveFeedLockedFields,
+} from './feed-locks.util';
 import { Prisma } from '@prisma/client';
 import { PricingService } from '../pricing/pricing.service';
 import {
@@ -945,14 +948,8 @@ export class IngestionProcessor extends WorkerHost {
       offer = await this.prisma.sellerOffer.update({
         where: { id: offer.id },
         data: {
-          price: priceQuote.customerPrice,
-          sellerBasePrice: priceQuote.sellerBasePrice,
-          marketplaceFee: priceQuote.marketplaceFee,
-          sellerProceeds: priceQuote.sellerProceeds,
-          pricingPolicyId: priceQuote.pricingPolicyId,
-          pricingPolicyVersion: priceQuote.pricingPolicyVersion,
-          pricedAt: new Date(),
-          currency: MARKETPLACE_CURRENCY,
+          // Empty when staff locked the price in admin Listings.
+          ...feedOfferPriceFields(offer, priceQuote, MARKETPLACE_CURRENCY),
           status: 'ACTIVE',
           canonicalPartId: canonicalPart.id,
           externalOfferId: listing.id,

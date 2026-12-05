@@ -1,6 +1,24 @@
 # Decision log
 
-**Last reviewed:** 2026-12-04
+**Last reviewed:** 2026-12-05
+
+## 2026-12-05 — Lock staff-set listing prices against feed syncs
+
+**Decision:** `SellerOffer.priceLockedAt` is set whenever staff change a price
+in admin Listings. While it is set, RealTrack ingestion and the bulk reprices
+(`repriceSeller`, `repriceFromFilePrices`) do not write the offer's price,
+fee, proceeds or currency. Everything else about the offer keeps syncing.
+Staff clear the lock from the same row.
+
+**Why:** Every RealTrack sync or push re-quoted the offer from the feed price,
+so a hand-set price on a RealTrack listing was undone by the next sync. The lock
+sits on the offer, not in `CanonicalPart.feedLockedFields`, because price is
+per seller offer.
+
+**Trade-off:** while locked, a price change that the seller makes in RealTrack
+does not reach PartsBazar360. The sync still sets the offer back to `ACTIVE`,
+so a pause set in admin Listings on a RealTrack listing lasts only until the
+next sync.
 
 ## 2026-12-04 — Resolve legacy Shopify product URLs only by exact part number
 
