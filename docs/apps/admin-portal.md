@@ -39,7 +39,10 @@ validation and audit logging, so the UI cannot bypass the workflow.
 ## Listings
 
 `/listings` is an admin-only workspace for any seller's offers. Search by
-title, part number, SKU or listing ID and filter by seller and status. Each
+title, part number, SKU or listing ID and filter by seller and status. The
+status filter includes **Ended** (`INACTIVE`: ended in RealTrack or dropped by a
+sync). Staff can't set Ended from a row, but an ended row shows it as its
+current status, and picking Active and saving puts the listing back on sale. Each
 row edits the buyer price (in the listing's currency), a fixed shipping charge
 per item in AED (blank = calculated at checkout from weight and destination,
 0 = free) and the status, then saves through `PATCH /admin/listings/:offerId`.

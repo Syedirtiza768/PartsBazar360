@@ -48,7 +48,7 @@ export class AdminListingQueryDto {
 
   @IsOptional()
   @Transform(emptyToUndefined)
-  @IsIn([...LISTING_STATUSES, 'ALL'])
+  @IsIn([...LISTING_STATUSES, 'INACTIVE', 'ALL'])
   status?: string;
 
   @IsOptional()

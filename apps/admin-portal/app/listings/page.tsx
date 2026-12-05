@@ -52,18 +52,26 @@ type ListingPage = {
 
 type Seller = { id: string; name: string };
 
+/** Statuses staff can set from a row. */
 const STATUSES = ["ACTIVE", "PAUSED", "OUT_OF_STOCK", "REVIEW"] as const;
+/**
+ * Statuses the list can filter by. INACTIVE ("Ended") is set when the seller
+ * ends the listing in RealTrack or a sync drops it; staff can't pick it.
+ */
+const FILTER_STATUSES = [...STATUSES, "INACTIVE"] as const;
 const STATUS_LABELS: Record<string, string> = {
   ACTIVE: "Active",
   PAUSED: "Paused",
   OUT_OF_STOCK: "Out of stock",
   REVIEW: "In review",
+  INACTIVE: "Ended",
 };
 const STATUS_TONES: Record<string, BadgeTone> = {
   ACTIVE: "success",
   PAUSED: "warning",
   OUT_OF_STOCK: "danger",
   REVIEW: "info",
+  INACTIVE: "neutral",
 };
 const PAGE_SIZE = 25;
 
@@ -142,6 +150,23 @@ function ListingRow({
   const [showPhotos, setShowPhotos] = useState(false);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Show the saved values after a save (or a reload of this row) without
+  // remounting the row, so an open Photos panel and its edits stay put.
+  useEffect(() => {
+    setPrice(String(listing.price));
+    setShipping(listing.shippingCost == null ? "" : String(listing.shippingCost));
+    setStatus(listing.status);
+    setLocked(listing.priceLockedAt != null);
+  }, [listing.price, listing.shippingCost, listing.status, listing.priceLockedAt]);
+
+  // A status staff can't set (e.g. INACTIVE) is still shown as the current
+  // choice, rather than the select silently displaying its first option.
+  const statusOptions: readonly string[] = (STATUSES as readonly string[]).includes(
+    listing.status,
+  )
+    ? STATUSES
+    : [...STATUSES, listing.status];
 
   const priceNum = Number(price);
   const shippingValue = shipping.trim() === "" ? null : Number(shipping);
@@ -288,9 +313,9 @@ function ListingRow({
           value={status}
           onChange={(event) => setStatus(event.target.value)}
         >
-          {STATUSES.map((value) => (
+          {statusOptions.map((value) => (
             <option key={value} value={value}>
-              {STATUS_LABELS[value]}
+              {STATUS_LABELS[value] ?? value}
             </option>
           ))}
         </Select>
@@ -1067,7 +1092,7 @@ export default function ListingsPage() {
         </Select>
         <Select label="Status" value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="ALL">All statuses</option>
-          {STATUSES.map((value) => (
+          {FILTER_STATUSES.map((value) => (
             <option key={value} value={value}>
               {STATUS_LABELS[value]}
             </option>
@@ -1104,7 +1129,7 @@ export default function ListingsPage() {
           <ul className="divide-y divide-slate-200">
             {data.items.map((listing) => (
               <ListingRow
-                key={`${listing.id}:${listing.updatedAt}`}
+                key={listing.id}
                 listing={listing}
                 token={token}
                 onSaved={replaceListing}
