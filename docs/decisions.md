@@ -1,6 +1,49 @@
 # Decision log
 
-**Last reviewed:** 2026-11-18
+**Last reviewed:** 2026-12-05
+
+## 2026-12-05 — Publish the return policy in structured data; keep shipping unstated
+
+**Decision:** Product offers and the site Organization carry a
+`MerchantReturnPolicy` built from the published 14-day policy. `shippingDetails`
+is still emitted only from a real per-offer rate, which no offer carries today.
+
+**Why:** Search Console's Merchant listings report flagged both fields on every
+product. The return policy is a fixed, published marketplace term, so stating it
+is accurate. Shipping is quoted live from destination, weight and class at
+checkout, and `SellerOffer.shippingCost` is a surcharge on top of that quote, so
+any single figure in markup would be a guess.
+
+**Revisit when:** a default-destination shipping quote can be computed for the
+PDP from the same rate engine checkout uses.
+
+## 2026-12-04 — Resolve legacy Shopify product URLs only by exact part number
+
+**Decision:** Old `/products/<slug>` paths are internally routed through the
+buyer proxy. The proxy extracts identifier-shaped suffixes, checks them against
+the live search API's exact MPN/OE-number fields, and returns a 301 only when
+there is one current result with an in-stock offer. Unknown, ambiguous, or
+unavailable URLs remain 404s.
+
+**Why:** Search Console listed legacy Shopify product paths even when the same
+part was active under a new canonical slug. A text-only redirect could send a
+buyer or crawler to an unrelated part, while redirecting withdrawn listings
+would create chains to 404 pages. Exact identifiers plus live availability
+provide a safe migration path.
+
+## 2026-12-04 — Allow targeted service rebuilds in the deployment script
+
+**Decision:** `update.sh` accepts optional Compose service names. Without them,
+it keeps rebuilding the full stack. With them, it passes the requested services
+to Compose, then still validates and reloads nginx.
+
+**Why:** The production host's Compose build started five concurrent `npm ci`
+steps and drove system load above 50 while a buyer-only fix waited to deploy.
+Its Buildx v0.35 does not support reliable build concurrency limits, so a
+targeted update is safer than rebuilding every app.
+
+**Consequences:** Use `./update.sh buyer-marketplace` for buyer-only changes;
+the no-argument command retains its existing full-stack behavior.
 
 ## 2026-11-18 — RealTrack shipping-policy weights and freight cost for heavy international parcels
 

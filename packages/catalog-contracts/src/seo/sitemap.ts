@@ -145,9 +145,16 @@ export function renderRobotsTxt(sitemapUrl: string): string {
     ...disallow,
     // Faceted and sorted views are crawlable (they carry noindex,follow so
     // their links are still followed) but not worth crawl budget at scale.
-    `Disallow: ${basePath}/search?*sort=price_asc*`,
-    `Disallow: ${basePath}/search?*sort=price_desc*`,
-    `Disallow: ${basePath}/search?*pageSize=*`,
+    // `*` after `/search` matches both `/search?` and the `/search/?` form
+    // the app actually links to (`trailingSlash: true`). The old
+    // `/search?*` patterns never matched a real link.
+    `Disallow: ${basePath}/search*sort=price_asc`,
+    `Disallow: ${basePath}/search*sort=price_desc`,
+    `Disallow: ${basePath}/search*pageSize=`,
+    // Every PDP links three prefilled support forms (`?partId=...`). They
+    // are noindex, but ~48K of them were being crawled (Search Console,
+    // 2026-12). The plain `/support/` page stays crawlable.
+    `Disallow: ${basePath}/support*partId=`,
     `Disallow: ${basePath}/*?*utm_`,
     // Explicitly re-allow the render-critical assets that a broad Disallow
     // could otherwise catch.

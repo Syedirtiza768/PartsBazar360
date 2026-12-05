@@ -37,10 +37,168 @@ interface ResolvedPart {
   redirectToSlug?: string;
 }
 
+interface SearchPart {
+  id?: string;
+  slug?: string | null;
+  manufacturerPartNumber?: string | null;
+  genuineOemPartNumber?: string | null;
+  oeNumbers?: string[];
+  offers?: Array<{ price?: number | string; inStock?: boolean }>;
+}
+
+interface SearchPartsResponse {
+  items?: SearchPart[];
+  total?: number;
+}
+
+const MODEL_YEAR_TOKEN = /^(?:19[5-9]\d|20[0-4]\d)$/;
+
+function normalizePartNumber(value: unknown): string {
+  return String(value ?? "")
+    .normalize("NFKC")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+/**
+ * Old Shopify product slugs often end with an MPN, OE number, or supplier
+ * code. Consider only short identifier-shaped suffixes; matching them against
+ * the API's exact number fields below prevents title words from becoming a
+ * redirect rule.
+ */
+function legacyProductNumberCandidates(legacySlug: string): string[] {
+  const tokens = legacySlug
+    .normalize("NFKC")
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean);
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+
+  for (let end = tokens.length - 1; end >= 0 && candidates.length < 6; end--) {
+    for (let start = end; start >= Math.max(0, end - 2); start--) {
+      const parts = tokens.slice(start, end + 1);
+      if (parts.some((part) => MODEL_YEAR_TOKEN.test(part))) continue;
+      if (parts.some((part) => !/\d/.test(part) && part.length > 3)) continue;
+
+      const normalized = normalizePartNumber(parts.join(""));
+      if (
+        normalized.length < 5 ||
+        normalized.length > 20 ||
+        !/\d/.test(normalized)
+      ) {
+        continue;
+      }
+      // Pure numeric MPNs are valid, but short numbers are commonly years or
+      // model codes rather than identifiers.
+      if (!/[A-Z]/.test(normalized) && normalized.length < 6) continue;
+      if (seen.has(normalized)) continue;
+
+      seen.add(normalized);
+      candidates.push(parts.join("-").toUpperCase());
+    }
+  }
+
+  return candidates;
+}
+
+function hasExactNumberMatch(part: SearchPart, candidate: string): boolean {
+  const wanted = normalizePartNumber(candidate);
+  const identifiers = [
+    part.manufacturerPartNumber,
+    part.genuineOemPartNumber,
+    ...(Array.isArray(part.oeNumbers) ? part.oeNumbers : []),
+  ];
+  return identifiers.some(
+    (identifier) => normalizePartNumber(identifier) === wanted,
+  );
+}
+
+function hasPurchasableOffer(part: SearchPart): boolean {
+  return (
+    Array.isArray(part.offers) &&
+    part.offers.some(
+      (offer) => Number(offer.price) > 0 && offer.inStock === true,
+    )
+  );
+}
+
+/**
+ * Resolve an old `/products/<slug>` URL only when the live search API returns
+ * one exact, purchasable match. Ambiguous and unavailable products stay 404s.
+ */
+async function resolveLegacyProductSlug(
+  legacySlug: string,
+): Promise<string | null> {
+  const candidates = legacyProductNumberCandidates(legacySlug);
+  if (!candidates.length) return null;
+
+  const groups = await Promise.all(
+    candidates.map(async (candidate) => {
+      try {
+        const searchUrl = new URL(`${INTERNAL_API_URL}/search/parts`);
+        searchUrl.searchParams.set("q", candidate);
+        searchUrl.searchParams.set("pageSize", "20");
+        searchUrl.searchParams.set("includeInterchange", "false");
+        const res = await fetch(
+          searchUrl,
+          { signal: AbortSignal.timeout(5_000) },
+        );
+        if (!res.ok) return [] as SearchPart[];
+
+        const data = (await res.json()) as SearchPartsResponse;
+        const items = Array.isArray(data.items) ? data.items : [];
+        // Do not redirect from a truncated search result: another exact match
+        // may exist on a later page.
+        if (typeof data.total === "number" && data.total > items.length) {
+          return [] as SearchPart[];
+        }
+
+        return items.filter(
+          (part) =>
+            part.id &&
+            part.slug &&
+            hasPurchasableOffer(part) &&
+            hasExactNumberMatch(part, candidate),
+        );
+      } catch {
+        return [] as SearchPart[];
+      }
+    }),
+  );
+
+  const matches = new Map<string, SearchPart>();
+  for (const part of groups.flat()) {
+    if (part.id && part.slug) matches.set(part.id, part);
+  }
+  if (matches.size !== 1) return null;
+
+  return [...matches.values()][0]?.slug ?? null;
+}
+
 export default async function proxy(request: NextRequest) {
-  // `nextUrl.pathname` excludes basePath, so this is `/part/<id>`.
+  // `nextUrl.pathname` excludes basePath, so `/buyer/part/<id>` is
+  // `/part/<id>` here. Nginx routes legacy `/products/<slug>` into the same
+  // buyer basePath before this proxy runs.
   const segments = request.nextUrl.pathname.split("/").filter(Boolean);
   const id = segments[1];
+
+  if (segments[0] === "products") {
+    if (
+      (request.method !== "GET" && request.method !== "HEAD") ||
+      segments.length !== 2 ||
+      !id
+    ) {
+      return NextResponse.next();
+    }
+
+    const slug = await resolveLegacyProductSlug(id);
+    if (!slug) return NextResponse.next();
+
+    const target = request.nextUrl.clone();
+    target.pathname = `/parts/${slug}/`;
+    target.search = request.nextUrl.search;
+    return NextResponse.redirect(target, 301);
+  }
 
   // Anything that is not a bare `/part/<uuid>` falls through to the route,
   // which 404s it. Redirecting unknown shapes would be a soft 404.
@@ -79,5 +237,5 @@ export default async function proxy(request: NextRequest) {
 export const config = {
   // Scoped tightly: this must not add latency to canonical PDPs, listing
   // pages, or static assets. `/part/:path*` does not match `/parts/...`.
-  matcher: ["/part/:path*"],
+  matcher: ["/part/:path*", "/products/:path*"],
 };
