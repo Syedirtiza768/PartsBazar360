@@ -38,7 +38,7 @@ export default function TermsPage() {
           Terms and Conditions
         </h1>
         <p className="mt-2 text-sm text-graphite-600">
-          Effective date: August 2026 � PartsBazar360 is operated by Superior
+          Effective date: August 2026 &middot; PartsBazar360 is operated by Superior
           New &amp; Used Auto Spare Parts LLC.
         </p>
       </header>

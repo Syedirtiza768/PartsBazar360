@@ -97,6 +97,18 @@ export interface SeoConfigShape {
   privatePathPrefixes: readonly string[];
   /** True when this deployment may be indexed at all (production only). */
   indexingEnabled: boolean;
+  /**
+   * The published marketplace return policy, mirrored into
+   * `MerchantReturnPolicy` JSON-LD. Keep in step with `/return-policy/`.
+   */
+  returnPolicy: {
+    /** Return window in days; 0 disables the markup. */
+    days: number;
+    /** ISO-3166 alpha-2 countries the policy is published for. */
+    countries: readonly string[];
+    /** Path of the policy page, relative to `siteUrl`. */
+    path: string;
+  };
 }
 
 /** Resolved at call time, never at module load — env arrives late in Next. */
@@ -186,6 +198,19 @@ export function seoConfig(): SeoConfigShape {
       '/api/',
     ],
     indexingEnabled,
+    returnPolicy: {
+      days: envInt('SEO_RETURN_POLICY_DAYS', 14),
+      // The checkout's quick-pick destinations. The policy page is
+      // marketplace-wide, so it applies to all of them.
+      countries: envString(
+        'SEO_RETURN_POLICY_COUNTRIES',
+        'AE,SA,BH,KW,QA,OM,GB,US,CA,AU,DE,FR,NL,IN,PK',
+      )
+        .split(',')
+        .map((code) => code.trim().toUpperCase())
+        .filter((code) => /^[A-Z]{2}$/.test(code)),
+      path: '/return-policy/',
+    },
   };
 }
 

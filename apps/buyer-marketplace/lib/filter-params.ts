@@ -63,7 +63,12 @@ export function buildHref(
     if (value) qs.set(key, value);
   });
   const str = qs.toString();
-  return `${path}${str ? `?${str}` : ""}`;
+  // `trailingSlash: true`: `<Link>` adds the slash itself, but `redirect()`
+  // (the search page's out-of-range recovery) does not, so a slashless href
+  // became a 307 -> 308 chain that Search Console reported.
+  const slashed =
+    path.includes("?") || path.endsWith("/") ? path : `${path}/`;
+  return `${slashed}${str ? `?${str}` : ""}`;
 }
 
 /** Parse a csv filter param into a de-duplicated value set. */

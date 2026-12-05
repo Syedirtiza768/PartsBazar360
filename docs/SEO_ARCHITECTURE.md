@@ -1,6 +1,6 @@
 # SEO Architecture
 
-**Last reviewed:** 2026-12-04
+**Last reviewed:** 2026-12-05
 
 How PartsBazar360 generates SEO. The governing idea: **SEO is a property of the
 domain, not of the page templates.** Nothing about a listing's URL, metadata,
@@ -233,7 +233,14 @@ as `null`.
   SKU), brand, category, condition, alternate identifiers, `additionalProperty`
   from real catalog specifics, and `isAccessoryOrSparePartFor` vehicles.
 - `Offer` / `AggregateOffer` — real prices, currency, availability, condition,
-  seller. Shipping only when the seller publishes a rate.
+  seller. Shipping only when the seller publishes a rate (an empty rate is not
+  "free"; the ship-from country is `shippingOrigin`, never
+  `shippingDestination`). Every priced offer carries `hasMerchantReturnPolicy`.
+- `MerchantReturnPolicy` — mirrors `/return-policy/`: 14-day finite window,
+  return by mail, no `returnFees` (the policy says fees depend on the reason).
+  Configured in `seoConfig().returnPolicy` (`SEO_RETURN_POLICY_DAYS`,
+  `SEO_RETURN_POLICY_COUNTRIES`); change it together with the page. Also set
+  on the site `Organization` node.
 - `BreadcrumbList` — from the same array that renders the visible trail, which
   is how the "markup must match the page" requirement is guaranteed rather than
   hoped for.
@@ -404,6 +411,30 @@ make every imaged listing match every query.
   unmatched products remain 404s; title similarity alone never redirects.
 - `/buyer/part/<uuid>/` 301 is intentional and permanent (see section 3); those
   rows in "Page with redirect" are expected and will age out.
+
+## 11f. Search Console cleanup (2026-12-05)
+
+- **robots.txt search rules now match real links.** The app links
+  `/buyer/search/?...` (trailing slash), which the old `/search?*sort=...`
+  patterns never matched. Rules are `/buyer/search*sort=price_asc` etc.
+- **Prefilled support forms are disallowed.** Each PDP links three
+  `/buyer/support/?partId=...` forms; ~48K of these noindex URLs were being
+  crawled. `Disallow: /buyer/support*partId=`. Plain `/buyer/support/` stays
+  crawlable.
+- **`buildHref` always emits the trailing slash.** `<Link>` added it, but the
+  search page's out-of-range `redirect()` did not, so a deep page went
+  307 -> 308. The WebSite `SearchAction` template also uses `/search/?q=`.
+- `/search/suggest` (Shopify predictive search) returns **410**.
+- **`www.partsbazar360.com` still resolves to Shopify** (CNAME
+  `shops.myshopify.com`): HTTP 409, HTTPS handshake fails, so Search Console
+  logs 403/4xx for it. nginx's port-80 block now accepts `www` and 301s to the
+  apex; a commented 443 block is ready. Both need the DNS record changed to
+  this host first, then a `www` certificate.
+- Expected and left alone: 404s for delisted parts, `noindex` on `/search` and
+  deep pages, "Alternate page with proper canonical" for `?page=1` views,
+  `/buyer/part/<uuid>/` redirects. `aggregateRating`/`review` stay absent (no
+  reviews are collected). `shippingDetails` stays absent until offers carry a
+  real published rate.
 
 ## 12. Admin overrides
 

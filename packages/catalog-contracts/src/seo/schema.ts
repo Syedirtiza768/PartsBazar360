@@ -84,6 +84,29 @@ export function conditionUrl(value: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * `MerchantReturnPolicy` built from the published marketplace return policy
+ * (`/return-policy/`): a finite window, returns sent back by mail after the
+ * buyer contacts support. `returnFees` is deliberately absent - the policy
+ * says return shipping depends on the reason and seller terms, and none of
+ * schema.org's fee values states that truthfully.
+ */
+export function merchantReturnPolicyJsonLd(): Record<string, unknown> | undefined {
+  const { returnPolicy } = seoConfig();
+  if (!returnPolicy.days || !returnPolicy.countries.length) return undefined;
+  return {
+    '@type': 'MerchantReturnPolicy',
+    applicableCountry:
+      returnPolicy.countries.length === 1
+        ? returnPolicy.countries[0]
+        : [...returnPolicy.countries],
+    returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
+    merchantReturnDays: returnPolicy.days,
+    returnMethod: 'https://schema.org/ReturnByMail',
+    merchantReturnLink: absoluteUrl(returnPolicy.path),
+  };
+}
+
 function priceOf(offer: SeoOfferInput): number | undefined {
   const price = Number(offer?.price);
   return Number.isFinite(price) && price > 0 ? price : undefined;
@@ -118,9 +141,18 @@ export function offersJsonLd(
   const currency =
     text(offers.find((offer) => text(offer.currency))?.currency) || defaultCurrency;
 
+  const returnPolicy = merchantReturnPolicyJsonLd();
+
   const buildOffer = (offer: SeoOfferInput): Record<string, unknown> => {
     const price = priceOf(offer);
-    const shipping = Number(offer.shippingPrice);
+    // `Number(null)` is 0, which would publish "free shipping" for every
+    // offer without a rate. Only a real value counts.
+    const shipping =
+      offer.shippingPrice === null ||
+      offer.shippingPrice === undefined ||
+      offer.shippingPrice === ''
+        ? Number.NaN
+        : Number(offer.shippingPrice);
     return omitEmpty({
       '@type': 'Offer',
       url: canonical,
@@ -146,7 +178,10 @@ export function offersJsonLd(
                 value: shipping.toFixed(2),
                 currency: text(offer.shippingCurrency) || text(offer.currency) || currency,
               },
-              shippingDestination: text(offer.shipsFromCountry)
+              // The country the offer ships FROM. It used to be emitted as
+              // `shippingDestination`, which told Google the parcel ships to
+              // the seller's own country.
+              shippingOrigin: text(offer.shipsFromCountry)
                 ? {
                     '@type': 'DefinedRegion',
                     addressCountry: text(offer.shipsFromCountry),
@@ -154,6 +189,7 @@ export function offersJsonLd(
                 : undefined,
             })
           : undefined,
+      hasMerchantReturnPolicy: price !== undefined ? returnPolicy : undefined,
     });
   };
 
@@ -357,6 +393,7 @@ export function siteJsonLd(): Record<string, unknown> {
         logo: absoluteUrl(seoConfig().fallbackOgImage),
         description:
           'Motor parts marketplace focused on fitment evidence, condition disclosure, and seller-visible terms.',
+        hasMerchantReturnPolicy: merchantReturnPolicyJsonLd(),
       }),
       omitEmpty({
         '@type': 'WebSite',
@@ -368,7 +405,9 @@ export function siteJsonLd(): Record<string, unknown> {
           '@type': 'SearchAction',
           target: {
             '@type': 'EntryPoint',
-            urlTemplate: `${siteUrl}/search?q={search_term_string}`,
+            // Trailing slash: the buyer app uses `trailingSlash: true`, so the
+            // slashless form costs every sitelinks-search hit a 308.
+            urlTemplate: `${siteUrl}/search/?q={search_term_string}`,
           },
           'query-input': 'required name=search_term_string',
         },

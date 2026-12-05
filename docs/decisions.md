@@ -2,6 +2,21 @@
 
 **Last reviewed:** 2026-12-05
 
+## 2026-12-05 — Publish the return policy in structured data; keep shipping unstated
+
+**Decision:** Product offers and the site Organization carry a
+`MerchantReturnPolicy` built from the published 14-day policy. `shippingDetails`
+is still emitted only from a real per-offer rate, which no offer carries today.
+
+**Why:** Search Console's Merchant listings report flagged both fields on every
+product. The return policy is a fixed, published marketplace term, so stating it
+is accurate. Shipping is quoted live from destination, weight and class at
+checkout, and `SellerOffer.shippingCost` is a surcharge on top of that quote, so
+any single figure in markup would be a guess.
+
+**Revisit when:** a default-destination shipping quote can be computed for the
+PDP from the same rate engine checkout uses.
+
 ## 2026-12-05 — Edit listing photos in admin, locked against feed syncs
 
 **Decision:** admin Listings edits the part's whole gallery (`CanonicalPart.imageUrls`) through

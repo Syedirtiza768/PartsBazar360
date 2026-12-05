@@ -39,7 +39,7 @@ export default function ReturnPolicyPage() {
           Return Policy
         </h1>
         <p className="mt-2 text-sm text-graphite-600">
-          Effective date: August 2026 � Operated by Superior New &amp; Used Auto
+          Effective date: August 2026 &middot; Operated by Superior New &amp; Used Auto
           Spare Parts LLC
         </p>
       </header>
