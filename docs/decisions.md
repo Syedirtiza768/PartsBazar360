@@ -4,8 +4,10 @@
 
 ## 2026-12-06 — Offer cash on delivery in the UAE; confirm the order without payment
 
-**Decision:** UAE orders in AED can choose cash on delivery, up to
-`CHECKOUT_COD_MAX_AED` (default AED 5,000). The order is committed at checkout
+**Decision:** UAE orders in AED can choose cash on delivery, up to a cap
+(default AED 5,000). COD is off by default; an admin switches it and sets the
+cap in admin > Payment settings, stored in a new `AppSetting` table so it
+changes without a deploy. The order is committed at checkout
 (stock taken, sellers start, cart closed, Purchase conversion queued) and the
 payment stays `PENDING` until staff mark the cash collected or the parcel
 refused. No new order status was added. `PENDING_PAYMENT` plus

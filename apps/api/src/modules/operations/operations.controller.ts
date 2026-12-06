@@ -8,12 +8,17 @@ import {
   Logger,
   Get,
   Patch,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import {
+  IsBoolean,
   IsEnum,
+  IsNumber,
   IsOptional,
+  Max,
+  Min,
   IsString,
   IsUrl,
   MaxLength,
@@ -36,6 +41,7 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import { OrderNotificationService } from '../order/order-notification.service';
 import { OrderStatusService } from '../order/order-status.service';
 import { StripeService } from '../checkout/stripe.service';
+import { PaymentSettingsService } from '../checkout/payment-settings.service';
 import { TamaraService, type TamaraCurrency } from '../checkout/tamara.service';
 import { AuditService } from '../audit/audit.service';
 import {
@@ -67,6 +73,17 @@ class UpdateSellerOrderFulfillmentDto {
   trackingUrl?: string;
 }
 
+class UpdateCashOnDeliveryDto {
+  @IsBoolean()
+  enabled!: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  @Max(100000)
+  maxOrderAed?: number;
+}
+
 @Controller('operations')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('ADMIN')
@@ -82,6 +99,7 @@ export class OperationsController {
     private readonly stripeService: StripeService,
     private readonly tamaraService: TamaraService,
     private readonly audit: AuditService,
+    private readonly paymentSettings: PaymentSettingsService,
   ) {
     this.redis = new Redis({
       host: process.env.REDIS_HOST || 'localhost',
@@ -141,6 +159,40 @@ export class OperationsController {
       recentUploads,
       recentTickets,
     };
+  }
+
+  /** Cash on delivery switch for UAE checkout; off until an admin turns it on. */
+  @Get('settings/cash-on-delivery')
+  getCashOnDeliverySettings() {
+    return this.paymentSettings.getCodSettings();
+  }
+
+  @Put('settings/cash-on-delivery')
+  async updateCashOnDeliverySettings(
+    @Body() body: UpdateCashOnDeliveryDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    const before = await this.paymentSettings.getCodSettings();
+    const after = await this.paymentSettings.setCodSettings(
+      { enabled: body.enabled, maxOrderAed: body.maxOrderAed },
+      user.userId,
+    );
+    await this.audit.record({
+      action: 'COD_SETTINGS_UPDATED',
+      entityType: 'AppSetting',
+      entityId: 'checkout.cod',
+      actorType: user.role,
+      actorId: user.userId,
+      originalValue: {
+        enabled: before.enabled,
+        maxOrderAed: before.maxOrderAed,
+      },
+      normalizedValue: {
+        enabled: after.enabled,
+        maxOrderAed: after.maxOrderAed,
+      },
+    });
+    return after;
   }
 
   @Get('orders')

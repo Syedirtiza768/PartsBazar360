@@ -98,12 +98,20 @@ submitted a card.
 
 ## Cash on delivery (UAE)
 
-`paymentProvider: "cod"` is offered only when `CHECKOUT_COD_ENABLED=1`, the
-delivery country is the UAE and the order is charged in AED, and the payable
-total is at most `CHECKOUT_COD_MAX_AED` (default 5,000). The API checks all
-three at review (`/checkout/:cartId/validate`) and again when the order is
-placed; the storefront reads `GET /checkout/payment-options` at runtime to
-decide whether to show the option, so toggling COD needs no rebuild.
+COD is **off by default**. An admin switches it on or off, and sets the
+largest order allowed, in admin > **Payment settings**
+(`PUT /operations/settings/cash-on-delivery`, ADMIN only, audited as
+`COD_SETTINGS_UPDATED`). The value lives in the `AppSetting` row
+`checkout.cod`; with no row, or if it cannot be read, COD is off. The cap
+defaults to `CHECKOUT_COD_MAX_AED` (5,000) until an admin saves one. Changes
+reach checkout within about 15 seconds (the API caches the row briefly).
+
+`paymentProvider: "cod"` is accepted only when COD is on, the delivery country
+is the UAE and the order is charged in AED, and the payable total is within
+the cap. The API checks all three at review (`/checkout/:cartId/validate`) and
+again when the order is placed; the storefront reads
+`GET /checkout/payment-options` at runtime to decide whether to show the
+option. Turning COD off does not touch COD orders already placed.
 
 There is no hosted page. Placing a COD order commits it at once, in one
 transaction that claims the seller orders (`AWAITING_PAYMENT` → `PROCESSING`),

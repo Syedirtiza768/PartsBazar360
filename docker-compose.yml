@@ -97,9 +97,8 @@ services:
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-partsbazar-prod-change-me}
       OTP_HASH_SECRET: ${OTP_HASH_SECRET:-}
       CHECKOUT_OTP_BYPASS: ${CHECKOUT_OTP_BYPASS:-0}
-      # Cash on delivery for UAE orders in AED (docs/CHECKOUT_GUEST_FIRST.md).
-      # Off unless 1; the storefront reads it at runtime, no rebuild needed.
-      CHECKOUT_COD_ENABLED: ${CHECKOUT_COD_ENABLED:-0}
+      # Cash on delivery is switched on/off in admin > Payment settings and is
+      # off by default; this only seeds the default order cap (AED).
       CHECKOUT_COD_MAX_AED: ${CHECKOUT_COD_MAX_AED:-5000}
       BUYER_APP_URL: ${BUYER_APP_URL:-https://partsbazar360.com/buyer}
       BUYER_INTERNAL_URL: http://buyer-marketplace:3000/buyer

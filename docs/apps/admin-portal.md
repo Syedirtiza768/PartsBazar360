@@ -41,6 +41,10 @@ actions while it is open: **Cash collected** (order paid, shipments delivered)
 and **Refused at door** (stock returned, order cancelled). Refund is hidden for
 COD; cash is refunded by hand. See [[CHECKOUT_GUEST_FIRST]].
 
+**Payment settings** (`/settings`, platform ADMIN only) turns cash on delivery
+on or off for the storefront and sets the largest order it is offered for.
+It is off until an admin turns it on, and every change is audited.
+
 ## Listings
 
 `/listings` is an admin-only workspace for any seller's offers. Search by

@@ -48,9 +48,10 @@ import {
 } from './purchase-tracking.util';
 import {
   codIneligibilityReason,
-  codSettings,
+  defaultCodSettings,
   type CheckoutPaymentProvider,
 } from './cash-on-delivery.util';
+import { PaymentSettingsService } from './payment-settings.service';
 import { AdvertisingService } from '../advertising/advertising.service';
 import { withCustomer } from '../advertising/advertising-payload';
 import type { Request } from 'express';
@@ -82,6 +83,7 @@ export class CheckoutService {
     private orderNotifications: OrderNotificationService,
     private checkoutIdentity: CheckoutIdentityService,
     @Optional() private readonly advertising?: AdvertisingService,
+    @Optional() private readonly paymentSettings?: PaymentSettingsService,
   ) {
     this.buyerAppUrl = process.env.BUYER_APP_URL || 'http://localhost:3000';
   }
@@ -265,7 +267,7 @@ export class CheckoutService {
           ? tamaraMarket.currency
           : resolveChargeCurrency(chargeCurrencyInput);
     if (paymentProvider === 'cod') {
-      this.assertCodAllowed(destinationCountry, chargeCurrency);
+      await this.assertCodAllowed(destinationCountry, chargeCurrency);
     }
     if (paymentProvider === 'tamara' && !buyer.phone?.trim()) {
       throw new BadRequestException('Phone number is required for Tamara');
@@ -365,7 +367,7 @@ export class CheckoutService {
         0,
       );
       const discount = Math.min(coupon?.discountAmount ?? 0, itemSubtotal);
-      this.assertCodAllowed(
+      await this.assertCodAllowed(
         destinationCountry,
         chargeCurrency,
         roundMoney(Math.max(0, itemSubtotal - discount) + shippingTotal),
@@ -740,7 +742,7 @@ export class CheckoutService {
     const address = (order.shippingAddress || {}) as Record<string, unknown>;
     const destinationCountry = this.getDestinationCountry(address);
     if (paymentProvider === 'cod') {
-      this.assertCodAllowed(
+      await this.assertCodAllowed(
         destinationCountry,
         order.currency,
         Number(order.totalAmount),
@@ -1205,7 +1207,7 @@ export class CheckoutService {
           ? tamaraMarket.currency
           : resolveChargeCurrency(chargeCurrencyInput);
     if (paymentProvider === 'cod') {
-      this.assertCodAllowed(destinationCountry, chargeCurrency);
+      await this.assertCodAllowed(destinationCountry, chargeCurrency);
     }
     const coupon = couponCodeInput?.trim()
       ? await this.resolveCouponForItems(
@@ -1232,7 +1234,7 @@ export class CheckoutService {
         0,
       );
       const discount = Math.min(coupon?.discountAmount ?? 0, itemSubtotal);
-      this.assertCodAllowed(
+      await this.assertCodAllowed(
         destinationCountry,
         chargeCurrency,
         roundMoney(Math.max(0, itemSubtotal - discount) + shippingTotal),
@@ -2319,7 +2321,7 @@ export class CheckoutService {
     }
   }
 
-  private assertCodAllowed(
+  private async assertCodAllowed(
     destinationCountry: string,
     chargeCurrency: string,
     totalAed?: number,
@@ -2328,7 +2330,10 @@ export class CheckoutService {
       destinationCountry,
       chargeCurrency,
       totalAed,
-      settings: codSettings(),
+      // Without the settings service (some tests) COD stays off.
+      settings: this.paymentSettings
+        ? await this.paymentSettings.getCodSettings()
+        : defaultCodSettings(),
     });
     if (reason) throw new BadRequestException(reason);
   }

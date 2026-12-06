@@ -1,7 +1,7 @@
 import {
   codIneligibilityReason,
-  codSettings,
   DEFAULT_COD_MAX_ORDER_AED,
+  defaultCodSettings,
   isUaeDestination,
   publicCodOptions,
 } from './cash-on-delivery.util';
@@ -9,20 +9,19 @@ import {
 const on = { enabled: true, maxOrderAed: 3000 };
 
 describe('cash on delivery rules', () => {
-  it('reads settings from env with a safe default cap', () => {
-    expect(codSettings({} as NodeJS.ProcessEnv)).toEqual({
+  it('is off by default; env only seeds the order cap', () => {
+    expect(defaultCodSettings({} as NodeJS.ProcessEnv)).toEqual({
       enabled: false,
       maxOrderAed: DEFAULT_COD_MAX_ORDER_AED,
     });
     expect(
-      codSettings({
+      defaultCodSettings({
         CHECKOUT_COD_ENABLED: '1',
         CHECKOUT_COD_MAX_AED: '2500',
       } as NodeJS.ProcessEnv),
-    ).toEqual({ enabled: true, maxOrderAed: 2500 });
+    ).toEqual({ enabled: false, maxOrderAed: 2500 });
     expect(
-      codSettings({
-        CHECKOUT_COD_ENABLED: '1',
+      defaultCodSettings({
         CHECKOUT_COD_MAX_AED: 'abc',
       } as NodeJS.ProcessEnv).maxOrderAed,
     ).toBe(DEFAULT_COD_MAX_ORDER_AED);

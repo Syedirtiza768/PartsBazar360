@@ -1335,3 +1335,14 @@ model AdvertisingDelivery {
   @@unique([vendor, eventId])
   @@index([finishedAt, nextAttemptAt])
 }
+
+/// Runtime switches staff change from the admin portal without a deploy, keyed
+/// by a dotted name such as "checkout.cod". Code supplies the default when a
+/// key has no row, so a missing row never turns a feature on.
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+}

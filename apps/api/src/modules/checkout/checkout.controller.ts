@@ -43,6 +43,7 @@ import {
   type CheckoutPaymentProvider,
 } from './cash-on-delivery.util';
 import type { TamaraWebhookPayload } from './tamara.service';
+import { PaymentSettingsService } from './payment-settings.service';
 import {
   CheckoutIdentityService,
   isAutomatedUserAgent,
@@ -212,6 +213,7 @@ export class CheckoutController {
     private readonly checkoutService: CheckoutService,
     private readonly identity: CheckoutIdentityService,
     private readonly auth: AuthService,
+    private readonly paymentSettings: PaymentSettingsService,
     @Optional() private readonly advertising?: AdvertisingService,
   ) {}
 
@@ -284,8 +286,12 @@ export class CheckoutController {
 
   /** Which payment methods the storefront may offer; read at runtime so ops can toggle COD without a rebuild. */
   @Get('payment-options')
-  paymentOptions() {
-    return { cashOnDelivery: publicCodOptions() };
+  async paymentOptions() {
+    return {
+      cashOnDelivery: publicCodOptions(
+        await this.paymentSettings.getCodSettings(),
+      ),
+    };
   }
 
   @Get('orders')

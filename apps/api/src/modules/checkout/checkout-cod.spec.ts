@@ -10,17 +10,9 @@ describe('CheckoutService cash on delivery', () => {
     phone: '+971501234567',
   };
   const uae = { country: 'UAE', line1: '1 Test Street', city: 'Sharjah' };
-  const env = { ...process.env };
-
-  beforeEach(() => {
-    process.env.CHECKOUT_COD_ENABLED = '1';
-    process.env.CHECKOUT_COD_MAX_AED = '1000';
-  });
-  afterEach(() => {
-    process.env = { ...env };
-  });
-
-  function build(opts: { price?: number; shipping?: number } = {}) {
+  function build(
+    opts: { price?: number; shipping?: number; codEnabled?: boolean } = {},
+  ) {
     const price = opts.price ?? 300;
     const shipping = opts.shipping ?? 20;
     const cart = {
@@ -145,13 +137,18 @@ describe('CheckoutService cash on delivery', () => {
       prisma,
       { notifyOrderUpdated } as any,
       { authorize: jest.fn(), trackEvent } as any,
+      undefined,
+      {
+        getCodSettings: jest.fn().mockResolvedValue({
+          enabled: opts.codEnabled ?? true,
+          maxOrderAed: 1000,
+        }),
+      } as any,
     );
-    jest
-      .spyOn(service as any, 'requireCheckoutValidation')
-      .mockResolvedValue({
-        id: 'validation-1',
-        snapshot: { fingerprint: 'f' },
-      });
+    jest.spyOn(service as any, 'requireCheckoutValidation').mockResolvedValue({
+      id: 'validation-1',
+      snapshot: { fingerprint: 'f' },
+    });
 
     return {
       service,
@@ -229,9 +226,8 @@ describe('CheckoutService cash on delivery', () => {
     expect(createOrder).not.toHaveBeenCalled();
   });
 
-  it('is off unless enabled', async () => {
-    delete process.env.CHECKOUT_COD_ENABLED;
-    const { service, createOrder } = build();
+  it('is off unless staff switch it on', async () => {
+    const { service, createOrder } = build({ codEnabled: false });
 
     await expect(checkout(service)).rejects.toBeInstanceOf(BadRequestException);
     expect(createOrder).not.toHaveBeenCalled();

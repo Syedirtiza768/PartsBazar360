@@ -277,8 +277,9 @@ these payments in Stripe unless a separate order-linked payment flow is added.
 
 ## Orders, fulfillment, and confirmations
 
-Cash on delivery (`paymentProvider: cod`, UAE and AED only, switched by
-`CHECKOUT_COD_ENABLED` and capped by `CHECKOUT_COD_MAX_AED`) commits the
+Cash on delivery (`paymentProvider: cod`, UAE and AED only, off by default,
+switched and capped from admin via `PaymentSettingsService` and the
+`AppSetting` table, the home for future runtime switches) commits the
 order at checkout through the same `commitConfirmedOrder` step a paid webhook
 uses, then leaves it `PENDING_PAYMENT` until staff record the collection.
 `GET /checkout/payment-options` tells the storefront whether to offer it.
