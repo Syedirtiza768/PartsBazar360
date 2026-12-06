@@ -1,6 +1,6 @@
 # buyer-marketplace
 
-**Last reviewed:** 2026-11-18
+**Last reviewed:** 2026-12-06
 
 Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-marketplace`, Next.js, dev port 3000.
 
@@ -10,6 +10,9 @@ Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-mar
 - [[../packages/catalog-contracts]] — shared types
 - [[api]] — all data (search, cart, checkout, orders) comes from here
 - `libphonenumber-js` — phone input/validation (checkout, WhatsApp contact)
+- `lib/payment-options.ts` — payment provider type and the runtime cash on
+  delivery switch (`GET /api/checkout/payment-options`); COD shows only for
+  UAE deliveries and skips the hosted payment page ([[CHECKOUT_GUEST_FIRST]])
 
 ## Ecommerce dataLayer contract
 

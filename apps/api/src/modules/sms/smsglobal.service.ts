@@ -168,11 +168,15 @@ export class SmsGlobalService {
       orderId: string;
       totalAmount: number;
       currency: string;
+      cashOnDelivery?: boolean;
     },
   ): Promise<void> {
+    const total = `${order.currency} ${order.totalAmount.toFixed(2)}`;
     await this.sendMessage(
       phone,
-      `PartsBazar360: Order ${order.orderId} is confirmed. Total ${order.currency} ${order.totalAmount.toFixed(2)}. We will notify you when it ships.`,
+      order.cashOnDelivery
+        ? `PartsBazar360: Order ${order.orderId} is confirmed. Pay ${total} in cash on delivery. We will notify you when it ships.`
+        : `PartsBazar360: Order ${order.orderId} is confirmed. Total ${total}. We will notify you when it ships.`,
       'Order confirmation SMS is temporarily unavailable',
       'Failed to send order confirmation SMS',
     );

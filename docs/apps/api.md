@@ -1,6 +1,6 @@
 # api
 
-**Last reviewed:** 2026-12-05
+**Last reviewed:** 2026-12-06
 
 NestJS backend for the whole marketplace. Lives at `apps/api`.
 
@@ -276,6 +276,13 @@ manual link payment does not create, fulfill, or mark an `Order` paid. Reconcile
 these payments in Stripe unless a separate order-linked payment flow is added.
 
 ## Orders, fulfillment, and confirmations
+
+Cash on delivery (`paymentProvider: cod`, UAE and AED only, switched by
+`CHECKOUT_COD_ENABLED` and capped by `CHECKOUT_COD_MAX_AED`) commits the
+order at checkout through the same `commitConfirmedOrder` step a paid webhook
+uses, then leaves it `PENDING_PAYMENT` until staff record the collection.
+`GET /checkout/payment-options` tells the storefront whether to offer it.
+Details and the admin settle endpoints are in [[CHECKOUT_GUEST_FIRST]].
 
 The parent `Order.status` is the payment lifecycle (`PENDING_PAYMENT`,
 `PAID`, `PAYMENT_FAILED`, `CANCELLED`, `REFUNDED`). Delivery is tracked

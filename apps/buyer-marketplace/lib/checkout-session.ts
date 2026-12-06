@@ -1,5 +1,6 @@
 import type { AdvertisingEvent } from "./advertising";
 import { API_BASE_URL } from "./api";
+import type { PaymentProvider } from "./payment-options";
 
 const STATE_PREFIX = "pb360_checkout_state_v2:";
 const TOKEN_PREFIX = "pb360_checkout_token_v2:";
@@ -15,7 +16,7 @@ export type CheckoutDraft = {
   region: string;
   country: string;
   postalCode: string;
-  paymentProvider: "stripe" | "tamara";
+  paymentProvider: PaymentProvider;
   couponCode?: string;
   checkoutValidationFingerprint?: string;
   acknowledgedCartItemIds?: string[];
@@ -73,7 +74,7 @@ export async function validateCheckout(
   input: {
     shippingAddress: Record<string, string | undefined>;
     chargeCurrency: string;
-    paymentProvider: "stripe" | "tamara";
+    paymentProvider: PaymentProvider;
     couponCode?: string;
   },
 ) {

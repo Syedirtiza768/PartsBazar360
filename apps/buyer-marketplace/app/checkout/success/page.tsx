@@ -28,7 +28,9 @@ import {
 function SuccessContent() {
   const params = useSearchParams();
   const orderId = params.get("orderId");
-  const provider = params.get("provider") === "tamara" ? "Tamara" : "Stripe";
+  const providerParam = params.get("provider");
+  const isCod = providerParam === "cod";
+  const provider = providerParam === "tamara" ? "Tamara" : "Stripe";
   const checkoutSessionId = params.get("checkoutSessionId");
   const [order, setOrder] = useState<StoredOrder | null>(null);
   const [accountStatus, setAccountStatus] = useState<string | null>(null);
@@ -95,9 +97,12 @@ function SuccessContent() {
                 }
               : previous,
           );
-          if (current.status === "PAID") {
+          // A cash on delivery order is confirmed without being paid; the
+          // API only returns a purchase payload once it is confirmed.
+          if (current.status === "PAID" || (isCod && current.ecommerce)) {
             setPaymentState("paid");
-            if (current.advertising) trackAdvertising(current.advertising, { once: true });
+            if (current.advertising)
+              trackAdvertising(current.advertising, { once: true });
             if (current.ecommerce) {
               pushPurchaseOnce(current.ecommerce);
               return;
@@ -121,7 +126,7 @@ function SuccessContent() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [authHeaders, checkoutSessionId, orderId]);
+  }, [authHeaders, checkoutSessionId, isCod, orderId]);
 
   useEffect(() => {
     if (
@@ -175,18 +180,28 @@ function SuccessContent() {
           <CheckCircleIcon className="h-8 w-8" />
         </span>
         <h1 className="mt-5 text-balance text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-          {paymentState === "paid" ? "Order confirmed" : "Payment submitted"}
+          {paymentState === "paid"
+            ? "Order confirmed"
+            : isCod
+              ? "Confirming your order"
+              : "Payment submitted"}
         </h1>
         <p className="mt-2 text-graphite-600">
-          {paymentState === "paid"
-            ? `${provider} confirmed your payment. Sellers can now prepare your order.`
-            : paymentState === "failed"
-              ? `${provider} could not confirm this payment. Your cart and checkout details are still saved.`
-              : `${provider} handled your payment securely. We are confirming it now; this usually takes only a moment.`}
+          {isCod && paymentState === "paid"
+            ? `Pay ${order ? formatPrice(order.totalAmount, order.currency) : "the total"} in cash when your parts are delivered. We will contact you to arrange delivery.`
+            : isCod && paymentState === "failed"
+              ? "We could not confirm this order. Your cart and checkout details are still saved."
+              : isCod
+                ? "We are confirming your order now; this usually takes only a moment."
+                : paymentState === "paid"
+                  ? `${provider} confirmed your payment. Sellers can now prepare your order.`
+                  : paymentState === "failed"
+                    ? `${provider} could not confirm this payment. Your cart and checkout details are still saved.`
+                    : `${provider} handled your payment securely. We are confirming it now; this usually takes only a moment.`}
         </p>
         {paymentState === "checking" && (
           <p className="mt-2 text-sm font-medium text-brand-700" role="status">
-            Confirming payment…
+            {isCod ? "Confirming order…" : "Confirming payment…"}
           </p>
         )}
       </div>

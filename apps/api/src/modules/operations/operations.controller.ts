@@ -304,24 +304,40 @@ export class OperationsController {
       refunded = true;
     }
 
-    const [updatedOrder] = await this.prisma.$transaction([
-      this.prisma.order.update({
+    // A confirmed cash on delivery order already took its stock; give it
+    // back and close the unpaid payment record.
+    const openCodPayment =
+      order.paymentIntent?.provider === 'cod' &&
+      order.paymentIntent.status === PaymentStatus.PENDING
+        ? order.paymentIntent
+        : null;
+    const updatedOrder = await this.prisma.$transaction(async (tx) => {
+      const cancelled = await tx.order.update({
         where: { id: orderId },
         data: { status: OrderStatus.CANCELLED },
-      }),
-      this.prisma.sellerOrder.updateMany({
+      });
+      const confirmedSellerOrders = await tx.sellerOrder.updateMany({
         where: {
           parentOrderId: orderId,
-          status: {
-            in: [
-              SellerOrderStatus.AWAITING_PAYMENT,
-              SellerOrderStatus.PROCESSING,
-            ],
-          },
+          status: SellerOrderStatus.PROCESSING,
         },
         data: { status: SellerOrderStatus.CANCELLED },
-      }),
-    ]);
+      });
+      await tx.sellerOrder.updateMany({
+        where: {
+          parentOrderId: orderId,
+          status: SellerOrderStatus.AWAITING_PAYMENT,
+        },
+        data: { status: SellerOrderStatus.CANCELLED },
+      });
+      if (openCodPayment) {
+        if (confirmedSellerOrders.count > 0) {
+          await this.restockOrder(tx, orderId);
+        }
+        await this.closeCodPayment(tx, openCodPayment.id, 'cod_cancelled');
+      }
+      return cancelled;
+    });
 
     await this.audit.record({
       action: 'ORDER_CANCELLED',
@@ -346,6 +362,192 @@ export class OperationsController {
       );
 
     return { ...updatedOrder, refunded };
+  }
+
+  /** The courier handed over the cash: the COD payment is complete and the parcel delivered. */
+  @Post('orders/:orderId/cod/collected')
+  @Roles('ADMIN', 'FULFILLMENT_OPERATOR')
+  async markCodCollected(
+    @Param('orderId') orderId: string,
+    @Body() body: { note?: string },
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    const order = await this.requireOpenCodOrder(orderId, true);
+    const payment = order.paymentIntent!;
+    if (payment.status === PaymentStatus.SUCCEEDED) return order;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.paymentIntent.update({
+        where: { id: payment.id },
+        data: { status: PaymentStatus.SUCCEEDED },
+      });
+      await tx.paymentAttempt.updateMany({
+        where: { paymentIntentId: payment.id, status: PaymentStatus.PENDING },
+        data: { status: PaymentStatus.SUCCEEDED },
+      });
+      await tx.sellerOrder.updateMany({
+        where: {
+          parentOrderId: orderId,
+          status: {
+            in: [SellerOrderStatus.PROCESSING, SellerOrderStatus.SHIPPED],
+          },
+        },
+        data: { status: SellerOrderStatus.DELIVERED },
+      });
+      return tx.order.update({
+        where: { id: orderId },
+        data: { status: OrderStatus.PAID },
+        include: { paymentIntent: true, sellerOrders: true },
+      });
+    });
+
+    await this.audit.record({
+      action: 'COD_PAYMENT_COLLECTED',
+      entityType: 'Order',
+      entityId: orderId,
+      actorType: user.role,
+      actorId: user.userId,
+      originalValue: { status: order.status },
+      normalizedValue: { status: OrderStatus.PAID },
+      metadata: { amount: order.totalAmount, note: body?.note },
+    });
+    void this.orderNotifications
+      .notifyOrderUpdated(orderId, {
+        type: 'ORDER_STATUS_CHANGED',
+        previousStatus: order.status,
+        status: OrderStatus.PAID,
+        reason: 'Cash collected on delivery',
+      })
+      .catch((err) =>
+        this.logger.error(`COD collection notification failed: ${err}`),
+      );
+    return updated;
+  }
+
+  /** The buyer refused the parcel or could not be reached: return the stock and cancel. */
+  @Post('orders/:orderId/cod/refused')
+  @Roles('ADMIN', 'FULFILLMENT_OPERATOR')
+  async markCodRefused(
+    @Param('orderId') orderId: string,
+    @Body() body: { reason?: string },
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    const order = await this.requireOpenCodOrder(orderId, false);
+    const payment = order.paymentIntent!;
+    const reason = body?.reason?.trim().slice(0, 500) || 'Refused on delivery';
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const sellerOrders = await tx.sellerOrder.updateMany({
+        where: {
+          parentOrderId: orderId,
+          status: {
+            in: [SellerOrderStatus.PROCESSING, SellerOrderStatus.SHIPPED],
+          },
+        },
+        data: { status: SellerOrderStatus.CANCELLED },
+      });
+      if (sellerOrders.count > 0) await this.restockOrder(tx, orderId);
+      await this.closeCodPayment(tx, payment.id, 'cod_refused');
+      return tx.order.update({
+        where: { id: orderId },
+        data: { status: OrderStatus.CANCELLED },
+        include: { paymentIntent: true, sellerOrders: true },
+      });
+    });
+
+    await this.audit.record({
+      action: 'COD_ORDER_REFUSED',
+      entityType: 'Order',
+      entityId: orderId,
+      actorType: user.role,
+      actorId: user.userId,
+      originalValue: { status: order.status },
+      normalizedValue: { status: OrderStatus.CANCELLED },
+      metadata: { reason },
+    });
+    void this.orderNotifications
+      .notifyOrderUpdated(orderId, {
+        type: 'ORDER_STATUS_CHANGED',
+        previousStatus: order.status,
+        status: OrderStatus.CANCELLED,
+        reason,
+      })
+      .catch((err) =>
+        this.logger.error(`COD refusal notification failed: ${err}`),
+      );
+    return updated;
+  }
+
+  private async requireOpenCodOrder(orderId: string, allowCollected: boolean) {
+    const order = await this.prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+      include: { paymentIntent: true, sellerOrders: true },
+    });
+    const payment = order.paymentIntent;
+    if (payment?.provider !== 'cod') {
+      throw new BadRequestException('This is not a cash on delivery order');
+    }
+    if (allowCollected && payment.status === PaymentStatus.SUCCEEDED) {
+      return order;
+    }
+    if (
+      order.status !== OrderStatus.PENDING_PAYMENT ||
+      payment.status !== PaymentStatus.PENDING
+    ) {
+      throw new BadRequestException(
+        `This cash on delivery order is already ${order.status.toLowerCase().replace(/_/g, ' ')}`,
+      );
+    }
+    if (
+      order.sellerOrders.some(
+        (sellerOrder) =>
+          sellerOrder.status === SellerOrderStatus.AWAITING_PAYMENT,
+      )
+    ) {
+      throw new BadRequestException(
+        'This cash on delivery order was never confirmed at checkout',
+      );
+    }
+    return order;
+  }
+
+  /** Puts the ordered quantities back on each offer's most recently used stock row. */
+  private async restockOrder(tx: Prisma.TransactionClient, orderId: string) {
+    const items = await tx.orderItem.findMany({
+      where: { sellerOrder: { parentOrderId: orderId } },
+      select: { sellerOfferId: true, quantity: true },
+    });
+    for (const item of items) {
+      const row = await tx.inventory.findFirst({
+        where: { offerId: item.sellerOfferId },
+        orderBy: { updatedAt: 'desc' },
+      });
+      if (!row) {
+        this.logger.warn(
+          `No inventory row to restock offer ${item.sellerOfferId} for order ${orderId}`,
+        );
+        continue;
+      }
+      await tx.inventory.update({
+        where: { id: row.id },
+        data: { quantity: { increment: item.quantity } },
+      });
+    }
+  }
+
+  private async closeCodPayment(
+    tx: Prisma.TransactionClient,
+    paymentIntentId: string,
+    failureCode: 'cod_refused' | 'cod_cancelled',
+  ) {
+    await tx.paymentIntent.update({
+      where: { id: paymentIntentId },
+      data: { status: PaymentStatus.FAILED },
+    });
+    await tx.paymentAttempt.updateMany({
+      where: { paymentIntentId, status: PaymentStatus.PENDING },
+      data: { status: PaymentStatus.FAILED, failureCode },
+    });
   }
 
   @Post('orders/:orderId/refund')

@@ -36,12 +36,21 @@ import {
   type ChargeCurrency,
 } from './currency.util';
 import { CheckoutIdentityService } from './checkout-identity.service';
-import { OrderNotificationService } from '../order/order-notification.service';
+import type { Prisma } from '@prisma/client';
+import {
+  OrderNotificationService,
+  type OrderUpdateEvent,
+} from '../order/order-notification.service';
 import { normalizePhone, normalizeUnvalidatedPhone } from '../auth/phone.util';
 import {
   buildPurchaseConversion,
   buildPurchaseTrackingPayload,
 } from './purchase-tracking.util';
+import {
+  codIneligibilityReason,
+  codSettings,
+  type CheckoutPaymentProvider,
+} from './cash-on-delivery.util';
 import { AdvertisingService } from '../advertising/advertising.service';
 import { withCustomer } from '../advertising/advertising-payload';
 import type { Request } from 'express';
@@ -53,6 +62,9 @@ import {
   publicCheckoutValidation,
   type CheckoutLineDecision,
 } from './checkout-validation.util';
+
+type PaymentFailureCode =
+  'provider_declined' | 'provider_session_expired' | 'buyer_canceled';
 
 @Injectable()
 export class CheckoutService {
@@ -84,7 +96,7 @@ export class CheckoutService {
     },
     shippingAddress: Record<string, unknown>,
     chargeCurrencyInput?: string | null,
-    paymentProviderInput?: 'stripe' | 'tamara',
+    paymentProviderInput?: CheckoutPaymentProvider,
     checkoutAuth?: {
       checkoutSessionId?: string;
       checkoutToken?: string;
@@ -183,6 +195,14 @@ export class CheckoutService {
           'Checkout identity does not match this order',
         );
       }
+      // A confirmed COD order closed its cart and has nothing to pay online:
+      // a repeated submit just returns the confirmation again.
+      if (
+        existingOrder.paymentIntent?.provider === 'cod' &&
+        existingOrder.status === 'PENDING_PAYMENT'
+      ) {
+        return this.resumeExistingOrder(existingOrder);
+      }
       if (
         existingOrder.status === 'PAYMENT_FAILED' &&
         existingOrder.paymentIntent
@@ -238,9 +258,15 @@ export class CheckoutService {
       paymentProvider === 'tamara'
         ? this.resolveTamaraMarket(destinationCountry)
         : null;
-    const chargeCurrency = tamaraMarket
-      ? tamaraMarket.currency
-      : resolveChargeCurrency(chargeCurrencyInput);
+    const chargeCurrency: ChargeCurrency =
+      paymentProvider === 'cod'
+        ? 'AED'
+        : tamaraMarket
+          ? tamaraMarket.currency
+          : resolveChargeCurrency(chargeCurrencyInput);
+    if (paymentProvider === 'cod') {
+      this.assertCodAllowed(destinationCountry, chargeCurrency);
+    }
     if (paymentProvider === 'tamara' && !buyer.phone?.trim()) {
       throw new BadRequestException('Phone number is required for Tamara');
     }
@@ -328,6 +354,23 @@ export class CheckoutService {
       [...quotesBySeller.values()],
       destinationCountry,
     );
+    if (paymentProvider === 'cod') {
+      // Same arithmetic as OrderService.createMultiSellerOrder, in AED.
+      const itemSubtotal = this.toChargeCurrencyItems(cart.items, 'AED').reduce(
+        (sum, item) => sum + item.quantity * item.sellerOffer.price,
+        0,
+      );
+      const shippingTotal = [...quotesBySeller.values()].reduce(
+        (sum, quote) => sum + quote.amount,
+        0,
+      );
+      const discount = Math.min(coupon?.discountAmount ?? 0, itemSubtotal);
+      this.assertCodAllowed(
+        destinationCountry,
+        chargeCurrency,
+        roundMoney(Math.max(0, itemSubtotal - discount) + shippingTotal),
+      );
+    }
 
     // 1. Lock stock for all items
     const reservedOffers: string[] = [];
@@ -457,6 +500,18 @@ export class CheckoutService {
     const buyerAppUrl = (
       process.env.BUYER_APP_URL || 'http://localhost:3000'
     ).replace(/\/$/, '');
+
+    if (paymentProvider === 'cod') {
+      return this.confirmCashOnDeliveryOrder({
+        order,
+        paymentIntentId: paymentIntent.id,
+        paymentAttemptId: paymentAttempt.id,
+        cartId,
+        cartItems: cart.items,
+        reservedOffers,
+        checkoutSessionId,
+      });
+    }
 
     let checkoutSession: { externalId: string; url: string | null };
     try {
@@ -637,8 +692,12 @@ export class CheckoutService {
       acknowledgedCartItemIds?: string[];
     },
   ) {
-    const paymentProvider: 'stripe' | 'tamara' =
-      providerInput === 'tamara' ? 'tamara' : 'stripe';
+    const paymentProvider: CheckoutPaymentProvider =
+      providerInput === 'tamara'
+        ? 'tamara'
+        : providerInput === 'cod'
+          ? 'cod'
+          : 'stripe';
     if (paymentProvider === 'stripe' && !this.stripeService.isConfigured()) {
       throw new ServiceUnavailableException(
         'Stripe is not configured. Set STRIPE_SECRET_KEY (sandbox) on the API.',
@@ -680,6 +739,13 @@ export class CheckoutService {
 
     const address = (order.shippingAddress || {}) as Record<string, unknown>;
     const destinationCountry = this.getDestinationCountry(address);
+    if (paymentProvider === 'cod') {
+      this.assertCodAllowed(
+        destinationCountry,
+        order.currency,
+        Number(order.totalAmount),
+      );
+    }
     const checkoutValidation = await this.requireCheckoutValidation({
       cart,
       cartId,
@@ -816,6 +882,18 @@ export class CheckoutService {
         validationSnapshot: checkoutValidation.snapshot,
       },
     });
+    if (paymentProvider === 'cod') {
+      return this.confirmCashOnDeliveryOrder({
+        order,
+        paymentIntentId: paymentIntent.id,
+        paymentAttemptId: attempt.id,
+        cartId,
+        cartItems: cart.items,
+        reservedOffers,
+        checkoutSessionId,
+        retried: true,
+      });
+    }
     const buyerAppUrl = this.buyerAppUrl.replace(/\/$/, '');
     let externalId: string;
     let checkoutUrl: string | null;
@@ -1094,7 +1172,7 @@ export class CheckoutService {
     cartId: string,
     shippingAddress: Record<string, unknown>,
     chargeCurrencyInput?: string | null,
-    paymentProviderInput?: 'stripe' | 'tamara',
+    paymentProviderInput?: CheckoutPaymentProvider,
     couponCodeInput?: string | null,
     checkoutAuth?: {
       checkoutSessionId?: string;
@@ -1120,9 +1198,15 @@ export class CheckoutService {
       paymentProvider === 'tamara'
         ? this.resolveTamaraMarket(destinationCountry)
         : null;
-    const chargeCurrency = tamaraMarket
-      ? tamaraMarket.currency
-      : resolveChargeCurrency(chargeCurrencyInput);
+    const chargeCurrency: ChargeCurrency =
+      paymentProvider === 'cod'
+        ? 'AED'
+        : tamaraMarket
+          ? tamaraMarket.currency
+          : resolveChargeCurrency(chargeCurrencyInput);
+    if (paymentProvider === 'cod') {
+      this.assertCodAllowed(destinationCountry, chargeCurrency);
+    }
     const coupon = couponCodeInput?.trim()
       ? await this.resolveCouponForItems(
           cart.items,
@@ -1138,6 +1222,22 @@ export class CheckoutService {
       paymentProvider,
       couponCode: coupon?.code ?? null,
     });
+    if (paymentProvider === 'cod') {
+      const itemSubtotal = this.toChargeCurrencyItems(cart.items, 'AED').reduce(
+        (sum, item) => sum + item.quantity * item.sellerOffer.price,
+        0,
+      );
+      const shippingTotal = evaluation.snapshot.shippingQuotes.reduce(
+        (sum, quote) => sum + Number(quote.amountAed || 0),
+        0,
+      );
+      const discount = Math.min(coupon?.discountAmount ?? 0, itemSubtotal);
+      this.assertCodAllowed(
+        destinationCountry,
+        chargeCurrency,
+        roundMoney(Math.max(0, itemSubtotal - discount) + shippingTotal),
+      );
+    }
     const validationId = randomUUID();
     const expiresAt = new Date(Date.now() + CHECKOUT_VALIDATION_TTL_MS);
     const snapshot = {
@@ -1166,7 +1266,7 @@ export class CheckoutService {
     shippingAddress: Record<string, unknown>;
     destinationCountry: string;
     chargeCurrency: ChargeCurrency;
-    paymentProvider: 'stripe' | 'tamara';
+    paymentProvider: CheckoutPaymentProvider;
     couponCode: string | null;
   }) {
     const items = [...input.cart.items].sort((a, b) =>
@@ -1397,7 +1497,7 @@ export class CheckoutService {
     shippingAddress: Record<string, unknown>;
     destinationCountry: string;
     chargeCurrency: ChargeCurrency;
-    paymentProvider: 'stripe' | 'tamara';
+    paymentProvider: CheckoutPaymentProvider;
     couponCode: string | null;
   }) {
     if (!input.validationId) {
@@ -1515,7 +1615,7 @@ export class CheckoutService {
     cartId: string;
     shippingAddress: Record<string, unknown>;
     chargeCurrencyInput?: string | null;
-    paymentProviderInput?: 'stripe' | 'tamara';
+    paymentProviderInput?: CheckoutPaymentProvider;
     checkoutSessionId?: string;
     validationInput?: {
       validationId?: string;
@@ -1873,7 +1973,12 @@ export class CheckoutService {
       };
       const paymentIntentId = session.metadata?.paymentIntentId;
       if (paymentIntentId) {
-        await this.applyPaymentStatus(paymentIntentId, 'FAILED', session.id);
+        await this.applyPaymentStatus(
+          paymentIntentId,
+          'FAILED',
+          session.id,
+          'provider_session_expired',
+        );
       }
       return { received: true };
     }
@@ -1929,41 +2034,36 @@ export class CheckoutService {
       body.event_type === 'order_expired' ||
       body.event_type === 'order_canceled'
     ) {
-      await this.applyPaymentStatus(payment.id, 'FAILED', body.order_id);
+      await this.applyPaymentStatus(
+        payment.id,
+        'FAILED',
+        body.order_id,
+        body.event_type === 'order_declined'
+          ? 'provider_declined'
+          : body.event_type === 'order_expired'
+            ? 'provider_session_expired'
+            : 'buyer_canceled',
+      );
       return { received: true };
     }
 
     return { received: true, ignored: true };
   }
 
+  /**
+   * `failureCode` says what actually happened, so reports don't mistake a
+   * buyer who left the hosted page for a bank decline:
+   * provider_session_expired (hosted page timed out unpaid),
+   * provider_declined (the provider refused the payment),
+   * buyer_canceled (the buyer cancelled at the provider).
+   */
   private async applyPaymentStatus(
     paymentIntentId: string,
     status: 'SUCCEEDED' | 'FAILED',
     externalId?: string,
+    failureCode: PaymentFailureCode = 'provider_declined',
   ) {
-    const payment = await this.prisma.paymentIntent.findUnique({
-      where: { id: paymentIntentId },
-      include: {
-        order: {
-          include: {
-            sellerOrders: {
-              include: {
-                items: {
-                  include: {
-                    sellerOffer: {
-                      select: {
-                        canonicalPart: { select: { id: true, title: true } },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-            checkoutSession: { select: { cartId: true } },
-          },
-        },
-      },
-    });
+    const payment = await this.loadPaymentForSettlement(paymentIntentId);
     if (!payment) throw new BadRequestException('Payment intent not found');
     if (payment.status === 'SUCCEEDED') return payment;
     if (
@@ -1974,7 +2074,7 @@ export class CheckoutService {
     ) {
       await this.prisma.paymentAttempt.updateMany({
         where: { paymentIntentId: payment.id, externalId },
-        data: { status: 'FAILED', failureCode: 'provider_declined' },
+        data: { status: 'FAILED', failureCode },
       });
       return payment;
     }
@@ -2004,9 +2104,7 @@ export class CheckoutService {
           where: { paymentIntentId: payment.id, externalId },
           data: {
             status,
-            ...(status === 'FAILED'
-              ? { failureCode: 'provider_declined' }
-              : {}),
+            ...(status === 'FAILED' ? { failureCode } : {}),
           },
         });
       }
@@ -2015,130 +2113,21 @@ export class CheckoutService {
         data: { status: status === 'SUCCEEDED' ? 'PAID' : 'PAYMENT_FAILED' },
       });
       if (status === 'SUCCEEDED') {
-        const quantityByOffer = new Map<string, number>();
-        for (const sellerOrder of payment.order.sellerOrders) {
-          for (const item of sellerOrder.items) {
-            quantityByOffer.set(
-              item.sellerOfferId,
-              (quantityByOffer.get(item.sellerOfferId) ?? 0) + item.quantity,
-            );
-          }
-        }
-        for (const [offerId, requiredQuantity] of quantityByOffer) {
-          let remaining = requiredQuantity;
-          const inventoryRows = await tx.inventory.findMany({
-            where: { offerId, quantity: { gt: 0 } },
-            orderBy: { updatedAt: 'asc' },
-          });
-          for (const inventory of inventoryRows) {
-            if (remaining <= 0) break;
-            const decrement = Math.min(remaining, inventory.quantity);
-            const result = await tx.inventory.updateMany({
-              where: { id: inventory.id, quantity: { gte: decrement } },
-              data: { quantity: { decrement } },
-            });
-            if (result.count === 1) remaining -= decrement;
-          }
-          if (remaining > 0) {
-            throw new ServiceUnavailableException(
-              `Inventory changed while payment was processing for offer ${offerId}`,
-            );
-          }
-        }
         await tx.sellerOrder.updateMany({
           where: { parentOrderId: payment.orderId, status: 'AWAITING_PAYMENT' },
           data: { status: 'PROCESSING' },
         });
-        if (payment.order.checkoutSession?.cartId) {
-          const account = payment.order.customerId
-            ? await tx.user.findUnique({
-                where: { customerId: payment.order.customerId },
-                select: { id: true },
-              })
-            : null;
-          await tx.cart.update({
-            where: { id: payment.order.checkoutSession.cartId },
-            data: {
-              status: 'CHECKED_OUT',
-              sessionId: null,
-              userId: account?.id,
-            },
-          });
-        }
-        const advertising = this.advertising;
-        const checkoutId = payment.order.checkoutSessionId;
-        if (advertising?.enabled() && checkoutId) {
-          await advertising.capture(tx, async () => {
-            const context = await advertising.checkoutContext(tx, checkoutId);
-            const conversion = buildPurchaseConversion({
-              ...payment.order,
-              status: 'PAID',
-              paymentIntent: current,
-            });
-            if (context && conversion) {
-              const address = (payment.order.shippingAddress ?? {}) as Record<
-                string,
-                unknown
-              >;
-              const text = (key: string) =>
-                typeof address[key] === 'string'
-                  ? (address[key] as string)
-                  : undefined;
-              const account = payment.order.customerId
-                ? await tx.user.findUnique({
-                    where: { customerId: payment.order.customerId },
-                    select: { id: true },
-                  })
-                : null;
-              await advertising.enqueue(
-                tx,
-                conversion,
-                withCustomer(context, {
-                  email: text('email'),
-                  phone: text('phone') ?? payment.order.verifiedPhone,
-                  name: text('name'),
-                  city: text('city'),
-                  postalCode: text('postalCode'),
-                  country: text('country'),
-                  externalId: account?.id ?? payment.order.customerId,
-                }),
-              );
-            }
-          });
-        }
+        await this.commitConfirmedOrder(tx, payment, current);
       }
       return current;
     });
 
     if (status === 'SUCCEEDED' && paymentStatusClaimed) {
-      if (payment.order.checkoutSession?.cartId) {
-        for (const sellerOrder of payment.order.sellerOrders) {
-          for (const item of sellerOrder.items) {
-            await this.reservationService
-              .releaseStock(
-                payment.order.checkoutSession.cartId,
-                item.sellerOfferId,
-              )
-              .catch(() => undefined);
-          }
-        }
-      }
-      void this.orderNotifications
-        .notifyOrderUpdated(payment.orderId, {
-          type: 'PAYMENT_STATUS_CHANGED',
-          previousStatus: previousOrderStatus,
-          status: 'PAID',
-        })
-        .catch((err) =>
-          this.logger.error(`Order payment notification failed: ${err}`),
-        );
-      if (payment.order.checkoutSessionId) {
-        await this.checkoutIdentity.trackEvent(
-          payment.order.checkoutSessionId,
-          'order_completed',
-          { provider: payment.provider },
-        );
-      }
+      await this.afterOrderConfirmed(payment, {
+        type: 'PAYMENT_STATUS_CHANGED',
+        previousStatus: previousOrderStatus,
+        status: 'PAID',
+      });
     } else {
       if (status === 'FAILED' && paymentStatusClaimed) {
         void this.orderNotifications
@@ -2153,27 +2142,338 @@ export class CheckoutService {
             ),
           );
       }
-      if (payment.order.checkoutSession?.cartId) {
-        for (const sellerOrder of payment.order.sellerOrders) {
-          for (const item of sellerOrder.items) {
-            await this.reservationService
-              .releaseStock(
-                payment.order.checkoutSession.cartId,
-                item.sellerOfferId,
-              )
-              .catch(() => undefined);
-          }
-        }
-      }
+      await this.releaseOrderReservations(payment.order);
       if (payment.order.checkoutSessionId) {
         await this.checkoutIdentity.trackEvent(
           payment.order.checkoutSessionId,
           'payment_failed',
-          { provider: payment.provider },
+          { provider: payment.provider, failureCode },
         );
       }
     }
     return updated;
+  }
+
+  private loadPaymentForSettlement(paymentIntentId: string) {
+    return this.prisma.paymentIntent.findUnique({
+      where: { id: paymentIntentId },
+      include: {
+        order: {
+          include: {
+            sellerOrders: {
+              include: {
+                items: {
+                  include: {
+                    sellerOffer: {
+                      select: {
+                        canonicalPart: { select: { id: true, title: true } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            checkoutSession: { select: { cartId: true } },
+          },
+        },
+      },
+    });
+  }
+
+  /**
+   * Runs inside the transaction that commits an order the buyer has paid for
+   * or (cash on delivery) committed to: takes the stock, closes the cart and
+   * queues the ad Purchase conversion. Seller orders are moved to PROCESSING
+   * by the caller, which also owns the idempotency claim.
+   */
+  private async commitConfirmedOrder(
+    tx: Prisma.TransactionClient,
+    payment: NonNullable<
+      Awaited<ReturnType<CheckoutService['loadPaymentForSettlement']>>
+    >,
+    current: { status: string; provider: string },
+  ) {
+    const quantityByOffer = new Map<string, number>();
+    for (const sellerOrder of payment.order.sellerOrders) {
+      for (const item of sellerOrder.items) {
+        quantityByOffer.set(
+          item.sellerOfferId,
+          (quantityByOffer.get(item.sellerOfferId) ?? 0) + item.quantity,
+        );
+      }
+    }
+    for (const [offerId, requiredQuantity] of quantityByOffer) {
+      let remaining = requiredQuantity;
+      const inventoryRows = await tx.inventory.findMany({
+        where: { offerId, quantity: { gt: 0 } },
+        orderBy: { updatedAt: 'asc' },
+      });
+      for (const inventory of inventoryRows) {
+        if (remaining <= 0) break;
+        const decrement = Math.min(remaining, inventory.quantity);
+        const result = await tx.inventory.updateMany({
+          where: { id: inventory.id, quantity: { gte: decrement } },
+          data: { quantity: { decrement } },
+        });
+        if (result.count === 1) remaining -= decrement;
+      }
+      if (remaining > 0) {
+        throw new ServiceUnavailableException(
+          `Inventory changed while payment was processing for offer ${offerId}`,
+        );
+      }
+    }
+    if (payment.order.checkoutSession?.cartId) {
+      const account = payment.order.customerId
+        ? await tx.user.findUnique({
+            where: { customerId: payment.order.customerId },
+            select: { id: true },
+          })
+        : null;
+      await tx.cart.update({
+        where: { id: payment.order.checkoutSession.cartId },
+        data: {
+          status: 'CHECKED_OUT',
+          sessionId: null,
+          userId: account?.id,
+        },
+      });
+    }
+    const advertising = this.advertising;
+    const checkoutId = payment.order.checkoutSessionId;
+    if (advertising?.enabled() && checkoutId) {
+      await advertising.capture(tx, async () => {
+        const context = await advertising.checkoutContext(tx, checkoutId);
+        const conversion = buildPurchaseConversion({
+          ...payment.order,
+          status: 'PAID',
+          paymentIntent: current,
+        });
+        if (context && conversion) {
+          const address = (payment.order.shippingAddress ?? {}) as Record<
+            string,
+            unknown
+          >;
+          const text = (key: string) =>
+            typeof address[key] === 'string'
+              ? (address[key] as string)
+              : undefined;
+          const account = payment.order.customerId
+            ? await tx.user.findUnique({
+                where: { customerId: payment.order.customerId },
+                select: { id: true },
+              })
+            : null;
+          await advertising.enqueue(
+            tx,
+            conversion,
+            withCustomer(context, {
+              email: text('email'),
+              phone: text('phone') ?? payment.order.verifiedPhone,
+              name: text('name'),
+              city: text('city'),
+              postalCode: text('postalCode'),
+              country: text('country'),
+              externalId: account?.id ?? payment.order.customerId,
+            }),
+          );
+        }
+      });
+    }
+  }
+
+  private async releaseOrderReservations(order: {
+    checkoutSession?: { cartId: string } | null;
+    sellerOrders: Array<{ items: Array<{ sellerOfferId: string }> }>;
+  }) {
+    const cartId = order.checkoutSession?.cartId;
+    if (!cartId) return;
+    for (const sellerOrder of order.sellerOrders) {
+      for (const item of sellerOrder.items) {
+        await this.reservationService
+          .releaseStock(cartId, item.sellerOfferId)
+          .catch(() => undefined);
+      }
+    }
+  }
+
+  /** After an order is committed: free Redis holds, tell the buyer and staff, log the funnel step. */
+  private async afterOrderConfirmed(
+    payment: NonNullable<
+      Awaited<ReturnType<CheckoutService['loadPaymentForSettlement']>>
+    >,
+    notification: OrderUpdateEvent,
+  ) {
+    await this.releaseOrderReservations(payment.order);
+    void this.orderNotifications
+      .notifyOrderUpdated(payment.orderId, notification)
+      .catch((err) =>
+        this.logger.error(`Order confirmation notification failed: ${err}`),
+      );
+    if (payment.order.checkoutSessionId) {
+      await this.checkoutIdentity.trackEvent(
+        payment.order.checkoutSessionId,
+        'order_completed',
+        { provider: payment.provider },
+      );
+    }
+  }
+
+  private assertCodAllowed(
+    destinationCountry: string,
+    chargeCurrency: string,
+    totalAed?: number,
+  ) {
+    const reason = codIneligibilityReason({
+      destinationCountry,
+      chargeCurrency,
+      totalAed,
+      settings: codSettings(),
+    });
+    if (reason) throw new BadRequestException(reason);
+  }
+
+  /**
+   * Cash on delivery has no hosted payment page. The order is committed now
+   * (stock taken, sellers start fulfilment, cart closed, buyer notified) and
+   * the payment stays PENDING until staff record that the courier collected
+   * the cash, or that the buyer refused the parcel.
+   */
+  private async confirmCashOnDeliveryOrder(input: {
+    order: any;
+    paymentIntentId: string;
+    paymentAttemptId: string;
+    cartId: string;
+    cartItems: any[];
+    reservedOffers: string[];
+    checkoutSessionId?: string;
+    retried?: boolean;
+  }) {
+    const { order, checkoutSessionId } = input;
+    const successUrl = `${this.buyerAppUrl.replace(/\/$/, '')}/checkout/success?orderId=${encodeURIComponent(order.id)}&displayOrderNumber=${encodeURIComponent(order.orderNumber || order.id)}&provider=cod${checkoutSessionId ? `&checkoutSessionId=${encodeURIComponent(checkoutSessionId)}` : ''}`;
+    const payment = await this.loadPaymentForSettlement(input.paymentIntentId);
+    if (!payment) throw new BadRequestException('Payment intent not found');
+
+    let confirmed = false;
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        // Claim: only the first request moves the seller orders on.
+        const claim = await tx.sellerOrder.updateMany({
+          where: { parentOrderId: order.id, status: 'AWAITING_PAYMENT' },
+          data: { status: 'PROCESSING' },
+        });
+        if (claim.count === 0) return;
+        confirmed = true;
+        await tx.order.updateMany({
+          where: {
+            id: order.id,
+            status: { in: ['PENDING_PAYMENT', 'PAYMENT_FAILED'] },
+          },
+          data: { status: 'PENDING_PAYMENT' },
+        });
+        await tx.paymentIntent.update({
+          where: { id: payment.id },
+          data: {
+            provider: 'cod',
+            status: 'PENDING',
+            externalId: `cod_${order.id}`,
+          },
+        });
+        await tx.paymentAttempt.update({
+          where: { id: input.paymentAttemptId },
+          data: {
+            externalId: `cod_${input.paymentAttemptId}`,
+            checkoutUrl: successUrl,
+          },
+        });
+        await this.commitConfirmedOrder(tx, payment, {
+          status: 'PENDING',
+          provider: 'cod',
+        });
+      });
+    } catch (error) {
+      this.logger.error(
+        `Cash on delivery confirmation failed for order ${order.id}`,
+        error,
+      );
+      await this.prisma.$transaction([
+        this.prisma.paymentIntent.update({
+          where: { id: payment.id },
+          data: { status: 'FAILED' },
+        }),
+        this.prisma.paymentAttempt.update({
+          where: { id: input.paymentAttemptId },
+          data: { status: 'FAILED', failureCode: 'cod_confirmation_failed' },
+        }),
+        this.prisma.order.update({
+          where: { id: order.id },
+          data: { status: 'PAYMENT_FAILED' },
+        }),
+      ]);
+      for (const offerId of input.reservedOffers) {
+        await this.reservationService
+          .releaseStock(input.cartId, offerId)
+          .catch(() => undefined);
+      }
+      if (checkoutSessionId) {
+        await this.checkoutIdentity.trackEvent(
+          checkoutSessionId,
+          'payment_failed',
+          { reason: 'cod_confirmation_failed', provider: 'cod' },
+        );
+      }
+      throw new ConflictException(
+        error instanceof ServiceUnavailableException
+          ? 'An item in your order just sold out. Review your cart and try again.'
+          : 'We could not confirm your cash on delivery order. Please try again.',
+      );
+    }
+
+    if (checkoutSessionId) {
+      await this.prisma.checkoutSession.update({
+        where: { id: checkoutSessionId },
+        data: { status: 'ORDERED' },
+      });
+      await this.checkoutIdentity.trackEvent(
+        checkoutSessionId,
+        'payment_started',
+        { provider: 'cod', ...(input.retried ? { retry: true } : {}) },
+      );
+    }
+    if (confirmed) {
+      await this.afterOrderConfirmed(payment, {
+        type: 'COD_ORDER_CONFIRMED',
+        previousStatus: order.status,
+        status: 'PENDING_PAYMENT',
+      });
+      this.logger.log(
+        `Cash on delivery order ${order.id} confirmed for ${order.currency} ${order.totalAmount}`,
+      );
+    }
+    const finalIntent = await this.prisma.paymentIntent.findUniqueOrThrow({
+      where: { id: payment.id },
+    });
+    return {
+      order: this.toBuyerOrder(
+        {
+          ...order,
+          status: 'PENDING_PAYMENT',
+          sellerOrders: (order.sellerOrders || []).map((sellerOrder: any) => ({
+            ...sellerOrder,
+            status: 'PROCESSING',
+          })),
+        },
+        input.cartItems,
+      ),
+      paymentIntent: this.toBuyerPaymentIntent(finalIntent),
+      checkoutUrl: successUrl,
+      paymentProvider: 'cod' as const,
+      chargeCurrency: order.currency,
+      settlementCurrency: SETTLEMENT_CURRENCY,
+      cashOnDelivery: true,
+      ...(input.retried ? { retried: true } : {}),
+      message: `Order confirmed. Pay ${order.currency} ${Number(order.totalAmount).toFixed(2)} in cash when it is delivered.`,
+    };
   }
 
   async listCustomerOrders(userId: string) {

@@ -8,7 +8,10 @@ type PurchaseTrackingOrder = {
   totalAmount: number;
   discountAmount?: number | null;
   currency: string;
-  paymentIntent?: { status?: string | null } | null;
+  paymentIntent?: {
+    status?: string | null;
+    provider?: string | null;
+  } | null;
   sellerOrders: Array<{
     shippingTotal: number;
     items: Array<{
@@ -43,12 +46,32 @@ export type PurchaseTrackingPayload = {
 /**
  * Build the browser-safe purchase payload from the immutable order snapshot.
  * Returning null is intentional until both our order and payment records have
- * independently reached their successful states.
+ * independently reached their successful states. A cash on delivery order
+ * counts once it is confirmed: the buyer has committed, and the payment can
+ * only be collected later by the courier.
+ */
+export function isPurchaseConfirmed(order: {
+  status: string;
+  paymentIntent?: { status?: string | null; provider?: string | null } | null;
+}): boolean {
+  if (order.status === 'PAID' && order.paymentIntent?.status === 'SUCCEEDED') {
+    return true;
+  }
+  return (
+    order.paymentIntent?.provider === 'cod' &&
+    (order.status === 'PENDING_PAYMENT' || order.status === 'PAID') &&
+    (order.paymentIntent.status === 'PENDING' ||
+      order.paymentIntent.status === 'SUCCEEDED')
+  );
+}
+
+/**
+ * Browser-safe purchase payload for a confirmed order (see isPurchaseConfirmed).
  */
 export function buildPurchaseTrackingPayload(
   order: PurchaseTrackingOrder,
 ): PurchaseTrackingPayload | null {
-  if (order.status !== 'PAID' || order.paymentIntent?.status !== 'SUCCEEDED') {
+  if (!isPurchaseConfirmed(order)) {
     return null;
   }
 
@@ -57,8 +80,7 @@ export function buildPurchaseTrackingPayload(
       const itemId =
         item.sellerOffer?.canonicalPart?.id?.trim() || 'marketplace-part';
       const itemName =
-        item.sellerOffer?.canonicalPart?.title?.trim() ||
-        'Marketplace part';
+        item.sellerOffer?.canonicalPart?.title?.trim() || 'Marketplace part';
 
       return {
         item_id: itemId,

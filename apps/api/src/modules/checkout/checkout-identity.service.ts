@@ -17,6 +17,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import { Prisma } from '@prisma/client';
+import { isPurchaseConfirmed } from './purchase-tracking.util';
 import { PrismaService } from '../../prisma.service';
 import { AuthService } from '../auth/auth.service';
 import {
@@ -63,8 +64,22 @@ const ALLOWED_EVENTS = new Set([
   'account_creation_skipped',
 ]);
 
+/**
+ * Crawlers such as Storebot-Google load checkout to verify price and
+ * shipping. Their sessions still work, but they must not count as shoppers.
+ */
+export function isAutomatedUserAgent(agent: string | undefined): boolean {
+  return (
+    !agent ||
+    /bot\b|spider|crawler|headless|preview|curl\/|google-inspectiontool/i.test(
+      agent,
+    )
+  );
+}
+
 const ALLOWED_METADATA_KEYS = new Set([
   'provider',
+  'failureCode',
   'reason',
   'retry',
   'step',
@@ -87,6 +102,7 @@ export class CheckoutIdentityService {
     draft?: Record<string, unknown>,
     context?: AdvertisingContext,
     chargeCurrency?: string,
+    automated = false,
   ) {
     const cart = await this.prisma.cart.findUnique({ where: { id: cartId } });
     if (!cart || cart.status !== 'ACTIVE') {
@@ -171,7 +187,7 @@ export class CheckoutIdentityService {
             session: await this.prisma.checkoutSession.create({ data }),
             conversion: undefined,
           };
-    await this.trackEvent(session.id, 'checkout_started');
+    if (!automated) await this.trackEvent(session.id, 'checkout_started');
     return {
       checkoutSessionId: session.id,
       status: session.status,
@@ -552,8 +568,10 @@ export class CheckoutIdentityService {
     );
     const order = await this.prisma.order.findUnique({
       where: { checkoutSessionId },
+      include: { paymentIntent: { select: { status: true, provider: true } } },
     });
-    if (!order || order.status !== 'PAID') {
+    // Paid orders, plus cash on delivery orders confirmed at checkout.
+    if (!order || (order.status !== 'PAID' && !isPurchaseConfirmed(order))) {
       throw new ConflictException(
         'Payment confirmation is still processing. Please try again in a moment.',
       );

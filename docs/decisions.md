@@ -1,6 +1,27 @@
 # Decision log
 
-**Last reviewed:** 2026-12-05
+**Last reviewed:** 2026-12-06
+
+## 2026-12-06 — Offer cash on delivery in the UAE; confirm the order without payment
+
+**Decision:** UAE orders in AED can choose cash on delivery, up to
+`CHECKOUT_COD_MAX_AED` (default AED 5,000). The order is committed at checkout
+(stock taken, sellers start, cart closed, Purchase conversion queued) and the
+payment stays `PENDING` until staff mark the cash collected or the parcel
+refused. No new order status was added. `PENDING_PAYMENT` plus
+`PaymentIntent.provider = cod` identifies an open COD order.
+
+**Why:** in Nov–Dec 2026, 7 of the 10 Stripe attempts recorded as "declined" never
+submitted a card; buyers left at the hosted page. The stock ships from Al Sajaa,
+Sharjah, so UAE couriers can collect cash in 1–2 days. Reusing the existing
+status avoided a migration and a change to every order screen.
+
+**Trade-off:** a refused COD parcel costs two-way shipping, and ad platforms
+count it as a purchase. The cap limits the first; compare collected COD orders
+with reported purchases for the second.
+
+**Revisit when:** refusal rates are known (after about 50 COD orders), or COD
+should extend to other GCC countries.
 
 ## 2026-12-05 — Publish the return policy in structured data; keep shipping unstated
 

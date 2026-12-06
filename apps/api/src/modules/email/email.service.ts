@@ -157,6 +157,8 @@ export class EmailService {
       currency: string;
       items: Array<{ name: string; quantity: number; unitPrice: number }>;
       shippingAddress?: string;
+      /** Cash on delivery: nothing has been paid yet. */
+      cashOnDelivery?: boolean;
     },
   ): Promise<void> {
     const itemsHtml = order.items
@@ -172,7 +174,7 @@ export class EmailService {
 
     const html = this.layout(`
       <h1>Order confirmed!</h1>
-      <p>Thank you for your order. We've received your payment and your order is being processed.</p>
+      <p>${order.cashOnDelivery ? `Thank you for your order. It is being prepared now. Please have ${order.currency} ${order.totalAmount.toFixed(2)} ready in cash for the courier.` : "Thank you for your order. We've received your payment and your order is being processed."}</p>
       <p><strong>Order ID:</strong> ${order.orderId}</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0;">
         <thead>

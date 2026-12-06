@@ -1,6 +1,6 @@
 # Guest-first checkout
 
-**Last reviewed:** 2026-09-20
+**Last reviewed:** 2026-12-06
 
 PartsBazar360 checkout treats a verified phone as a commerce identity, not as
 an account login. Buying never requires a password.
@@ -88,6 +88,46 @@ the server. Redis reservations account for other carts. A successful webhook
 claims the payment transition atomically, decrements inventory once, advances
 seller orders, closes the cart, and tolerates webhook replay.
 
+A failed or abandoned hosted payment records why in
+`PaymentAttempt.failureCode`: `provider_session_expired` when the buyer left
+the Stripe or Tamara page and it timed out unpaid, `provider_declined` when
+the provider refused the payment, and `buyer_canceled` when the buyer
+cancelled at Tamara. Before December 2026 every Stripe expiry was stored as
+`provider_declined`; Stripe's records show 7 of those 10 attempts never
+submitted a card.
+
+## Cash on delivery (UAE)
+
+`paymentProvider: "cod"` is offered only when `CHECKOUT_COD_ENABLED=1`, the
+delivery country is the UAE and the order is charged in AED, and the payable
+total is at most `CHECKOUT_COD_MAX_AED` (default 5,000). The API checks all
+three at review (`/checkout/:cartId/validate`) and again when the order is
+placed; the storefront reads `GET /checkout/payment-options` at runtime to
+decide whether to show the option, so toggling COD needs no rebuild.
+
+There is no hosted page. Placing a COD order commits it at once, in one
+transaction that claims the seller orders (`AWAITING_PAYMENT` → `PROCESSING`),
+takes the stock, closes the cart and queues the ad `Purchase` conversion. It
+reuses the same commit step as a paid webhook. The order stays
+`PENDING_PAYMENT` and its `PaymentIntent` (`provider: cod`) stays `PENDING`.
+The buyer is sent straight to the success page and receives the order
+confirmation by email and SMS, worded for paying the courier. A buyer whose
+card payment failed can retry the same order with COD.
+
+Staff settle the order from the admin order page:
+
+- **Cash collected** (`POST /operations/orders/:id/cod/collected`): payment
+  `SUCCEEDED`, order `PAID`, open shipments `DELIVERED`.
+- **Refused at door** (`POST /operations/orders/:id/cod/refused`): stock
+  returned, payment `FAILED` (`cod_refused`), order and shipments `CANCELLED`.
+- **Cancel** before shipping also returns a COD order's stock
+  (`cod_cancelled`). Collected cash is refunded by hand; the provider refund
+  button is hidden for COD.
+
+Because a COD order counts as a purchase at confirmation, GA4 and ad
+platforms also count orders that are later refused. Compare collected COD
+orders with reported purchases when judging ad ROAS.
+
 The hidden payment-verification listing is excluded from chargeable shipping
 weight and therefore receives a zero shipping quote. This exception is keyed
 to its fixed canonical part id; other cart lines retain the normal seller
@@ -111,6 +151,12 @@ transactionally before retiring duplicates.
 
 `CheckoutEvent` accepts only an allowlist of funnel events and metadata keys.
 Phone, email, address, name, OTP, token, and provider secrets are prohibited.
+
+Crawlers open checkout too: Storebot-Google loads it to verify prices and
+shipping. Their sessions still work, but `isAutomatedUserAgent` keeps them out
+of `checkout_started`, the same rule the advertising context already used. Before
+December 2026 most `checkout_started` events came from crawlers, so older
+funnel counts overstate real shoppers.
 
 ## Going live: sandbox → production payments
 

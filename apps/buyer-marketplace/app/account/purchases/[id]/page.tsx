@@ -15,10 +15,11 @@ import { API_BASE_URL } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { loadCheckoutToken } from "@/lib/checkout-session";
 import { partTypeFromLegacy, partTypeLabel } from "@repo/catalog-contracts";
+import { buyerPaymentStatus } from "@/lib/payment-options";
 
 type Shipment = StoredOrder["sellerOrders"][number];
 type ServerOrder = Omit<StoredOrder, "items" | "paymentStatus" | "vehicle" | "sellerOrders"> & {
-  paymentIntent?: { status?: string } | null;
+  paymentIntent?: { status?: string; provider?: string } | null;
   sellerOrders: Array<Shipment & { items: StoredOrder["items"] }>;
 };
 
@@ -104,7 +105,7 @@ export default function PurchaseDetailsPage() {
           checkoutSessionId,
           createdAt: server.createdAt,
           status: server.status,
-          paymentStatus: server.paymentIntent?.status || current?.paymentStatus || "PENDING",
+          paymentStatus: buyerPaymentStatus(server.paymentIntent, current?.paymentStatus || "PENDING"),
           totalAmount: server.totalAmount,
           currency: server.currency,
           sellerOrders: server.sellerOrders,

@@ -145,7 +145,66 @@ export default function OrderDetailPage() {
     !order.sellerOrders.some((so) =>
       ["SHIPPED", "DELIVERED"].includes(so.status),
     );
-  const canRefund = order?.paymentIntent?.status === "SUCCEEDED";
+  const isCod = order?.paymentIntent?.provider === "cod";
+  // Cash is refunded by hand, so a COD order never offers a provider refund.
+  const canRefund = order?.paymentIntent?.status === "SUCCEEDED" && !isCod;
+  const openCod =
+    isCod &&
+    order?.status === "PENDING_PAYMENT" &&
+    order.paymentIntent?.status === "PENDING";
+
+  const settleCod = async (outcome: "collected" | "refused") => {
+    if (!order) return;
+    const total = `${order.paymentIntent?.currency ?? ""} ${order.paymentIntent?.amount.toFixed(2) ?? ""}`;
+    let reason: string | undefined;
+    if (outcome === "refused") {
+      reason =
+        prompt("Why was the parcel not accepted? (optional)") ?? undefined;
+      if (
+        !confirm(
+          `Mark order ${displayOrderNumber} as refused? The order is cancelled and its stock returned.`,
+        )
+      )
+        return;
+    } else if (
+      !confirm(
+        `Confirm the courier collected ${total} for order ${displayOrderNumber}?`,
+      )
+    ) {
+      return;
+    }
+    setActing(`cod:${outcome}`);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await apiFetch(
+        token,
+        `${API_BASE_URL}/operations/orders/${order.id}/cod/${outcome}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(outcome === "refused" ? { reason } : {}),
+        },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok)
+        throw new Error(data.message || "Could not update the cash payment.");
+      setMessage(
+        outcome === "collected"
+          ? "Cash recorded. The order is paid and marked delivered."
+          : "Order cancelled and stock returned.",
+      );
+      await load();
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not update the cash payment.",
+      );
+    } finally {
+      setActing(null);
+    }
+  };
   const displayOrderNumber = order?.orderNumber || order?.id;
 
   const cancelOrder = async () => {
@@ -316,6 +375,26 @@ export default function OrderDetailPage() {
                 Cancel order
               </Button>
             )}
+            {openCod && (
+              <>
+                <Button
+                  variant="dark"
+                  size="sm"
+                  loading={acting === "cod:collected"}
+                  onClick={() => settleCod("collected")}
+                >
+                  Cash collected
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={acting === "cod:refused"}
+                  onClick={() => settleCod("refused")}
+                >
+                  Refused at door
+                </Button>
+              </>
+            )}
             {canRefund && (
               <Button
                 variant="dark"
@@ -389,10 +468,12 @@ export default function OrderDetailPage() {
                   tone={orderStatusTone(order.paymentIntent.status)}
                   size="sm"
                 >
-                  {order.paymentIntent.status}
+                  {isCod && order.paymentIntent.status === "PENDING"
+                    ? "AWAITING CASH"
+                    : order.paymentIntent.status}
                 </Badge>
                 <span className="text-sm text-graphite-600 capitalize">
-                  {order.paymentIntent.provider}
+                  {isCod ? "Cash on delivery" : order.paymentIntent.provider}
                 </span>
               </div>
               <p className="mt-2 price text-lg text-slate-900">

@@ -1,6 +1,6 @@
 # admin-portal
 
-**Last reviewed:** 2026-12-05
+**Last reviewed:** 2026-12-06
 
 Internal admin console. Lives at `apps/admin-portal`, Next.js, dev port 3000 (same caveat as [[seller-portal]] re: port conflicts when running multiple apps locally).
 
@@ -35,6 +35,11 @@ tracking number/carrier, and save through the authenticated operations API.
 The lifecycle is `PROCESSING` → `SHIPPED` → `DELIVERED`; cancellation is
 available before shipment. The API remains authoritative for transition
 validation and audit logging, so the UI cannot bypass the workflow.
+
+A cash on delivery order shows its payment as "Awaiting cash" with two
+actions while it is open: **Cash collected** (order paid, shipments delivered)
+and **Refused at door** (stock returned, order cancelled). Refund is hidden for
+COD; cash is refunded by hand. See [[CHECKOUT_GUEST_FIRST]].
 
 ## Listings
 

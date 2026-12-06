@@ -37,8 +37,16 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { CHARGE_CURRENCIES } from './currency.util';
+import {
+  CHECKOUT_PAYMENT_PROVIDERS,
+  publicCodOptions,
+  type CheckoutPaymentProvider,
+} from './cash-on-delivery.util';
 import type { TamaraWebhookPayload } from './tamara.service';
-import { CheckoutIdentityService } from './checkout-identity.service';
+import {
+  CheckoutIdentityService,
+  isAutomatedUserAgent,
+} from './checkout-identity.service';
 import { AdvertisingService } from '../advertising/advertising.service';
 
 class CheckoutDto {
@@ -58,8 +66,8 @@ class CheckoutDto {
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
   @IsString()
-  @IsIn(['stripe', 'tamara'])
-  paymentProvider?: 'stripe' | 'tamara';
+  @IsIn([...CHECKOUT_PAYMENT_PROVIDERS])
+  paymentProvider?: CheckoutPaymentProvider;
 
   @IsObject()
   shippingAddress!: Record<string, unknown>;
@@ -137,8 +145,8 @@ class CheckoutValidationDto {
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
   @IsString()
-  @IsIn(['stripe', 'tamara'])
-  paymentProvider?: 'stripe' | 'tamara';
+  @IsIn([...CHECKOUT_PAYMENT_PROVIDERS])
+  paymentProvider?: CheckoutPaymentProvider;
 
   @IsOptional()
   @Transform(({ value }) =>
@@ -219,6 +227,7 @@ export class CheckoutController {
       body.draft,
       context,
       body.chargeCurrency,
+      isAutomatedUserAgent(req.headers['user-agent']),
     );
   }
 
@@ -271,6 +280,12 @@ export class CheckoutController {
       body.metadata,
       body.deviceClass,
     );
+  }
+
+  /** Which payment methods the storefront may offer; read at runtime so ops can toggle COD without a rebuild. */
+  @Get('payment-options')
+  paymentOptions() {
+    return { cashOnDelivery: publicCodOptions() };
   }
 
   @Get('orders')
