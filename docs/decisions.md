@@ -1,6 +1,29 @@
 # Decision log
 
-**Last reviewed:** 2026-12-06
+**Last reviewed:** 2026-12-07
+
+## 2026-12-07 — ChatGPT Ads pixel in the storefront <head>, outside the pixel frame
+
+**Decision:** OpenAI's ChatGPT Ads measurement pixel is an inline script at the
+top of the buyer root layout's `<head>`, not inside the same-origin
+`/buyer/advertising-pixel-frame/` that isolates Meta and TikTok. Storefront
+conversions reach it through the existing `trackAdvertising()` path, so it
+shares that path's consent check, dedupe and sanitized page paths. The footer
+opt-out (`pb_ad_optout`) also sets the pixel's own consent to false.
+
+**Why:** OpenAI requires the snippet in `<head>` on every page, and the pixel
+reads the `oppref` click id from the landing URL, which a frame on a fixed URL
+can't see. Wiring `measure` calls keeps one event source for every ad platform
+instead of a second set of hooks.
+
+**Trade-off:** unlike Meta/TikTok, the SDK runs in the storefront window, so
+it can see full URLs and page content. OpenAI's automatic advanced matching,
+which is set in Ads Manager, can hash customer details it finds on the page.
+For this reason the back-office portals don't load it.
+
+**Revisit when:** ChatGPT conversions should be sent server-side (Conversions
+API, reuse `event_id`), or `debug: true` can be dropped after Ads Manager
+confirms events.
 
 ## 2026-12-06 — Offer cash on delivery in the UAE; confirm the order without payment
 

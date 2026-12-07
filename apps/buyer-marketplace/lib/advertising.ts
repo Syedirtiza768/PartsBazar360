@@ -270,6 +270,9 @@ export function observeAdvertisingConsent(notify: () => void) {
 export async function updateAdvertisingConsent(granted: boolean) {
   await loading;
   rememberOptOut(!granted);
+  // The ChatGPT pixel lives in <head>, outside the frame: tell it directly.
+  // Consent false stops its pings and clears its __oppref/__obref cookies.
+  chatGptPixel()?.("consent", granted);
   if (!granted) {
     forgetAdvertisingCustomer();
     syncConsent({ ...(consent ?? disabled), granted: false });
@@ -404,6 +407,72 @@ if (typeof window !== "undefined") {
   });
 }
 
+// ChatGPT Ads pixel, installed in <head> by app/layout.tsx.
+type ChatGptPixel = (...args: unknown[]) => void;
+
+function chatGptPixel() {
+  return (window as Window & { oaiq?: ChatGptPixel }).oaiq;
+}
+
+const chatGptEvents: Partial<
+  Record<
+    AdvertisingEvent["name"],
+    { name: string; type: "contents" | "customer_action" }
+  >
+> = {
+  PageView: { name: "page_viewed", type: "contents" },
+  ViewContent: { name: "contents_viewed", type: "contents" },
+  AddToCart: { name: "items_added", type: "contents" },
+  InitiateCheckout: { name: "checkout_started", type: "contents" },
+  Purchase: { name: "order_created", type: "contents" },
+  Lead: { name: "lead_created", type: "customer_action" },
+  Contact: { name: "lead_created", type: "customer_action" },
+};
+
+// OpenAI wants integer minor units. Every storefront currency (AED, USD,
+// EUR, GBP, SAR) has two decimals.
+const minorUnits = (value: number) => Math.round(value * 100);
+
+/**
+ * Mirror a consented storefront event to the ChatGPT Ads pixel as an
+ * `oaiq("measure", ...)` call. Only the sanitized path leaves the page for
+ * page views, the same as for the Meta/TikTok frame. `event_id` is the
+ * storefront event id so a later server-side send can deduplicate.
+ */
+function measureChatGpt(event: AdvertisingEvent, path: string) {
+  const pixel = chatGptPixel();
+  const mapped = chatGptEvents[event.name];
+  if (!pixel || !mapped) return;
+  const data: Record<string, unknown> = { type: mapped.type };
+  const currency = event.currency;
+  if (currency && typeof event.value === "number" && Number.isFinite(event.value)) {
+    data.amount = minorUnits(event.value);
+    data.currency = currency;
+  }
+  if (mapped.type === "contents") {
+    const contents =
+      event.name === "PageView"
+        ? [{ id: path, content_type: "page" }]
+        : (event.items ?? []).flatMap((item) => {
+            const id = item.partId ?? item.offerId;
+            if (!id) return [];
+            return [
+              {
+                id,
+                ...(item.name ? { name: item.name } : {}),
+                content_type: "product",
+                quantity: Math.max(1, Math.round(item.quantity)),
+                ...(currency && Number.isFinite(item.price)
+                  ? { amount: minorUnits(item.price), currency }
+                  : {}),
+              },
+            ];
+          });
+    if (contents.length) data.contents = contents;
+  }
+  pixel("measure", mapped.name, data, { event_id: event.id });
+}
+
 export function trackAdvertising(
   event: AdvertisingEvent,
   options: { once?: boolean; key?: string } = {},
@@ -425,6 +494,7 @@ export function trackAdvertising(
       }
       if (seen.size > 500) seen.clear();
       seen.add(key);
+      measureChatGpt(event, path);
       if (pending.length > 100) pending.shift();
       pending.push({ event, path, once: Boolean(options.once) });
       mountFrame();

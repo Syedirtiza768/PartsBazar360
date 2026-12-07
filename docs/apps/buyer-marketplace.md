@@ -1,6 +1,6 @@
 # buyer-marketplace
 
-**Last reviewed:** 2026-12-06
+**Last reviewed:** 2026-12-07
 
 Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-marketplace`, Next.js, dev port 3000.
 
@@ -280,7 +280,7 @@ Once configured, measurement is **on by default (opt-out)** since 2026-11-15:
 on the first status check `lib/advertising.ts` posts a consent grant for any
 visitor without an existing grant, unless the `pb_ad_optout=1` cookie is set
 or the browser reports `navigator.webdriver`. The footer link then reads
-"Opt out of Meta and TikTok advertising measurement"; opting out revokes the
+"Opt out of Meta, TikTok and ChatGPT advertising measurement"; opting out revokes the
 server grant, clears ad cookies and sets `pb_ad_optout` for a year so the
 default grant is not re-applied. The APIs and the browser both honor that
 choice. The browser loads the SDKs within a same-origin frame using
@@ -314,6 +314,32 @@ in the API; see [[api#Advertising delivery]].
 | Lead | Accepted freight support request | Yes |
 | Contact | Accepted Ask about this part ticket, or phone/WhatsApp activation | |
 | EbayStoreClick | Designated eBay store link | |
+
+**ChatGPT Ads pixel (since 2026-12-07).** OpenAI's measurement pixel
+`8pBBbQ3DKQCx6KAheTFPVN` is an inline `<script>` in the root layout's
+`<head>` (`CHATGPT_ADS_PIXEL` in `app/layout.tsx`), not in the pixel frame:
+OpenAI asks for it near the top of `<head>` on every page, and it must see
+the landing URL to capture the `oppref` click id (stored in the first-party
+`__oppref` cookie, 30 days; `__obref` browser reference, 365 days). It runs
+once per document, before consent is checked, so it loads even when
+`ADVERTISING_ENABLED` is off; it sends no conversions until a `measure` call.
+A visitor with `pb_ad_optout=1` starts with `oaiq("consent", false)`, and the
+footer toggle calls `oaiq("consent", …)` directly, which stops pings and
+clears both cookies. It ships with `debug: true` as issued by Ads Manager
+(console logging only); drop it once Ads Manager shows events.
+
+Conversions: `trackAdvertising()` mirrors each consented, deduplicated event to
+`oaiq("measure", …)` via `measureChatGpt()`: PageView → `page_viewed` (sanitized
+section path only), ViewContent → `contents_viewed`, AddToCart → `items_added`,
+InitiateCheckout → `checkout_started`, Purchase → `order_created`, Lead and
+Contact → `lead_created`. Search, AddToWishlist and EbayStoreClick have no
+standard OpenAI event and are not sent. Amounts are integer minor units
+(value × 100; every storefront currency has two decimals) and `event_id` is the
+storefront event id, ready for deduplication if the server-side Conversions
+API is added later. There is no server copy yet. Only the buyer storefront
+carries the pixel. The admin, seller and workshop portals are left out on
+purpose: OpenAI's automatic advanced matching would hash customer emails shown
+on back-office screens.
 
 The part-page freight links and checkout freight links preselect the freight
 category. Ask about this part uses the current support-ticket flow and tracks

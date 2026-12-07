@@ -21,6 +21,22 @@ import type { FacetsResponse } from "@/lib/types";
 type NavCategory = FacetsResponse["categories"][number] & { href: string };
 
 /**
+ * ChatGPT Ads measurement pixel (OpenAI), as issued by Ads Manager. OpenAI
+ * wants it near the top of <head> on every page, once per page: the root
+ * layout renders once per document and the loader's `if(w.oaiq)return`
+ * makes any second copy a no-op. It captures the `oppref` click id on the
+ * landing page; conversions are sent by `trackAdvertising` in
+ * lib/advertising.ts. A visitor who used the footer opt-out (`pb_ad_optout=1`)
+ * starts with pixel consent off, which stops its pings and clears its cookies.
+ * Kept here, not in lib/advertising.ts: that module is "use client", and a
+ * server component importing a value from it gets a client reference.
+ */
+const CHATGPT_ADS_PIXEL =
+  '!function(w,d,s,u){if(w.oaiq)return;var q=function(){q.q.push(arguments)};q.q=[];w.oaiq=q;var j=d.createElement(s);j.async=1;j.src=u;var f=d.getElementsByTagName(s)[0];f.parentNode.insertBefore(j,f);}(window,document,"script","https://bzrcdn.openai.com/sdk/oaiq.min.js");' +
+  'if(/(?:^|;\\s*)pb_ad_optout=1(?:;|$)/.test(document.cookie))oaiq("consent",false);' +
+  'oaiq("init",{pixelId:"8pBBbQ3DKQCx6KAheTFPVN",debug:true});';
+
+/**
  * Self-hosted so the type system is deterministic on every device and the
  * build never depends on the network. Both are latin-subset variable files
  * (one file spans the whole weight range) from Google Fonts, SIL OFL 1.1.
@@ -143,6 +159,9 @@ export default async function RootLayout({
       data-scroll-behavior="smooth"
       className={`${sans.variable} ${display.variable}`}
     >
+      <head>
+        <script id="chatgpt-ads-pixel" dangerouslySetInnerHTML={{ __html: CHATGPT_ADS_PIXEL }} />
+      </head>
       <Script id="gtm" strategy="afterInteractive">{`
         (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
         new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],

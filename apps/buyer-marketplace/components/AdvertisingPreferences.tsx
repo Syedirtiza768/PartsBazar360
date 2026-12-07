@@ -101,8 +101,8 @@ export function AdvertisingPreferences() {
         onClick={() => void change()}
       >
         {status.granted
-          ? "Opt out of Meta and TikTok advertising measurement"
-          : "Allow Meta and TikTok advertising measurement"}
+          ? "Opt out of Meta, TikTok and ChatGPT advertising measurement"
+          : "Allow Meta, TikTok and ChatGPT advertising measurement"}
       </button>
       {error && <p role="alert">{error}</p>}
     </div>
