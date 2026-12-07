@@ -325,8 +325,9 @@ once per document, before consent is checked, so it loads even when
 `ADVERTISING_ENABLED` is off; it sends no conversions until a `measure` call.
 A visitor with `pb_ad_optout=1` starts with `oaiq("consent", false)`, and the
 footer toggle calls `oaiq("consent", …)` directly, which stops pings and
-clears both cookies. It ships with `debug: true` as issued by Ads Manager
-(console logging only); drop it once Ads Manager shows events.
+clears both cookies. Ads Manager issued it with `debug: true` (console
+logging only); that was removed later on 2026-12-07 after the live check. Add it
+back to `init` while testing.
 
 Conversions: `trackAdvertising()` mirrors each consented, deduplicated event to
 `oaiq("measure", …)` via `measureChatGpt()`: PageView → `page_viewed` (sanitized

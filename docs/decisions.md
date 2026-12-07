@@ -22,8 +22,8 @@ which is set in Ads Manager, can hash customer details it finds on the page.
 For this reason the back-office portals don't load it.
 
 **Revisit when:** ChatGPT conversions should be sent server-side (Conversions
-API, reuse `event_id`), or `debug: true` can be dropped after Ads Manager
-confirms events.
+API, reuse `event_id`). The `debug: true` flag from Ads Manager was removed
+the same day, once live events were confirmed.
 
 ## 2026-12-06 — Offer cash on delivery in the UAE; confirm the order without payment
 
