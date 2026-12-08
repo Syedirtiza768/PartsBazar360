@@ -64,6 +64,10 @@ photo.
 secondary tiles). Config lives in `lib/luxury-campaign.ts`; client pieces in
 `components/luxury/`.
 
+- **URL.** The app serves it at `/buyer/luxury/`; nginx 301s the clean `/luxury` (and
+  `/luxury?brand=…`, query string kept, so `ttclid` survives) there, via the root-path
+  allowlist in `nginx/nginx.conf`. A new top-level buyer route must be added to that
+  allowlist or its clean URL 404s.
 - **noindex, follow.** Paid-traffic page; `/vehicles/<make>` stays the indexable
   version of the same inventory.
 - **All stock data is live.** Brand counts and photos come from the same
