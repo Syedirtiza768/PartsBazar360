@@ -225,10 +225,10 @@ export function HeroSearch() {
           e.preventDefault();
           submit(query);
         }}
-        className="flex max-w-3xl flex-col gap-1 border-2 border-white bg-white p-1 text-graphite-950 xs:flex-row"
+        className="flex max-w-3xl flex-col gap-3 border-b border-graphite-950 bg-transparent pb-2 text-graphite-950 xs:flex-row xs:items-center"
       >
         <div className="flex min-w-0 flex-1 items-center">
-          <SearchIcon className="ml-3 h-5 w-5 shrink-0 text-graphite-600" />
+          <SearchIcon className="h-5 w-5 shrink-0 text-graphite-600" />
           <label htmlFor="home-search" className="sr-only">
             Search all motor parts
           </label>
@@ -249,14 +249,14 @@ export function HeroSearch() {
             onFocus={() => setOpen(true)}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            className="min-h-touch min-w-0 flex-1 self-stretch border-0 bg-transparent px-3 py-3 text-base font-medium outline-none placeholder:font-normal placeholder:text-graphite-600"
+            className="min-h-touch min-w-0 flex-1 self-stretch border-0 bg-transparent px-3 py-3 text-lg font-light outline-none placeholder:font-light placeholder:text-graphite-600"
             placeholder="OE number, brake caliper, BMW N47 alternator"
           />
           {loading && hasQuery && <Spinner className="h-4 w-4 mr-1 shrink-0" />}
         </div>
         <button
           type="submit"
-          className="min-h-touch shrink-0 bg-signal-500 px-5 text-sm font-black uppercase tracking-wide text-graphite-950 transition-colors hover:bg-signal-600"
+          className="min-h-12 shrink-0 bg-graphite-950 px-7 text-xs font-medium uppercase tracking-[0.18em] text-canvas transition-colors hover:bg-graphite-800"
         >
           Find parts
         </button>
@@ -268,7 +268,7 @@ export function HeroSearch() {
           id="hero-search-listbox"
           role="listbox"
           aria-label="Search suggestions"
-          className="absolute inset-x-0 top-full z-dropdown mt-2 max-h-[min(32rem,60dvh)] overflow-y-auto overscroll-none-y border-2 border-graphite-950 bg-white shadow-overlay"
+          className="absolute inset-x-0 top-full z-dropdown mt-2 max-h-[min(32rem,60dvh)] overflow-y-auto overscroll-none-y border border-stone-300 bg-canvas-raised shadow-overlay"
         >
           {hasQuery && (
             <button

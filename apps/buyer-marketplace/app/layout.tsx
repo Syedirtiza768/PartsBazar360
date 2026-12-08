@@ -60,15 +60,15 @@ const sans = localFont({
   fallback: ["ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
 });
 
+// Atelier (2026-12-08): headings use Inter's light weights rather than the
+// condensed workshop face — the luxury marques all set display type light.
 const display = localFont({
-  src: "./fonts/RobotoCondensed-latin-var.woff2",
-  weight: "400 900",
+  src: "./fonts/Inter-latin-var.woff2",
+  weight: "200 800",
   style: "normal",
   variable: "--font-display",
   display: "swap",
-  // Narrow faces are the fallback most likely to be missing, so name the
-  // platform condensed faces before the generic stack.
-  fallback: ["Arial Narrow", "ui-sans-serif", "system-ui", "sans-serif"],
+  fallback: ["ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
 });
 
 const siteUrl = getSiteUrl();

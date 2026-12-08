@@ -22,11 +22,11 @@ function EbayLogo({ size }: { size: "header" | "default" }) {
 
 const VARIANT_CLASSES = {
   header:
-    "inline-flex min-h-7 items-center gap-2 rounded-full border border-white/25 bg-white/10 px-3 text-[11px] font-black text-white transition-colors hover:border-white hover:bg-white hover:text-graphite-950",
+    "inline-flex min-h-7 items-center gap-2 whitespace-nowrap border border-white/25 px-3 text-[10.5px] font-medium uppercase tracking-[0.14em] text-white transition-colors hover:border-white hover:bg-white hover:text-graphite-950",
   prominent:
-    "inline-flex min-h-12 items-center justify-center gap-3 border-2 border-brand-300 bg-white px-4 py-2.5 text-sm font-black uppercase tracking-wide text-graphite-950 shadow-[4px_4px_0_0_rgba(255,255,255,0.2)] transition-transform hover:-translate-y-0.5 hover:bg-brand-100 sm:px-5",
+    "inline-flex min-h-12 items-center justify-center gap-3 border border-stone-300 px-4 py-2.5 text-xs font-medium uppercase tracking-[0.18em] text-graphite-950 transition-colors hover:border-graphite-950 sm:px-5",
   menu:
-    "flex min-h-12 w-full items-center justify-between gap-3 border-2 border-graphite-950 bg-white px-3 text-sm font-black text-graphite-950 transition-colors hover:bg-brand-100",
+    "flex min-h-12 w-full items-center justify-between gap-3 border border-stone-300 px-3 text-xs font-medium uppercase tracking-[0.14em] text-graphite-950 transition-colors hover:border-graphite-950",
 } as const;
 
 export function EbayStoreLink({

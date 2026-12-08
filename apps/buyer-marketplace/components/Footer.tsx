@@ -1,18 +1,16 @@
 import Link from "next/link";
 import { brandPath, categoryPath } from "@repo/catalog-contracts";
-import {
-  CarIcon,
-  MessageIcon,
-  ShieldCheckIcon,
-  StoreIcon,
-  TruckIcon,
-} from "@repo/ui/icons";
+import { Arrow } from "@/components/luxury/Arrow";
+import { WhatsAppGlyph } from "@/components/luxury/WhatsAppGlyph";
+import { WHATSAPP_DISPLAY, WHATSAPP_NUMBER } from "@/lib/luxury-campaign";
+import s from "@/components/atelier/atelier.module.css";
 
 const GROUPS: Array<{ title: string; links: Array<[string, string]> }> = [
   {
     title: "Shop",
     links: [
       ["/search", "All parts"],
+      ["/luxury", "Luxury collection"],
       // Point at indexable landing pages, not filtered search URLs: these
       // are site-wide links, so they set the crawl depth of the taxonomy.
       [categoryPath("Suspension"), "Suspension"],
@@ -52,73 +50,60 @@ const GROUPS: Array<{ title: string; links: Array<[string, string]> }> = [
   },
 ];
 
+const ASSURANCES: Array<[string, string]> = [
+  ["Vehicle context", "Fitment follows you from search to checkout."],
+  ["Marketplace sellers", "Seller identity and terms stay visible."],
+  ["Separate shipments", "Delivery and returns remain seller-specific."],
+];
+
+/**
+ * Atelier footer: one carbon surface, hairline rules, typographic columns.
+ * Proportions: statement : contact on the golden section (1.618 : 1); the
+ * vertical rhythm uses the φ spacing steps from the Atelier module.
+ */
 export function Footer() {
   return (
-    <footer className="mt-auto border-t-2 border-graphite-950 bg-graphite-950 text-slate-300">
-      <div className="border-b border-white/15">
-        <div className="mx-auto grid max-w-wide sm:grid-cols-3">
-          {[
-            [CarIcon, "Vehicle context", "Fitment follows the buyer journey"],
-            [
-              StoreIcon,
-              "Marketplace sellers",
-              "Seller identity and terms stay visible",
-            ],
-            [
-              TruckIcon,
-              "Separate shipments",
-              "Delivery and returns remain seller-specific",
-            ],
-          ].map(([Icon, title, description]) => {
-            const ItemIcon = Icon as typeof CarIcon;
-            return (
-              <div
-                key={title as string}
-                className="flex gap-3 border-b border-white/15 gutter py-5 last:border-b-0 sm:border-b-0 sm:border-r sm:last:border-r-0"
-              >
-                <ItemIcon className="h-5 w-5 shrink-0 text-brand-300" />
-                <div>
-                  <p className="text-sm font-bold text-white">
-                    {title as string}
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-400">
-                    {description as string}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-      <div className="mx-auto grid max-w-wide gap-8 gutter py-10 sm:gap-10 md:grid-cols-[1.25fr_2fr] lg:py-12">
-        <div>
-          <p className="font-display text-2xl font-black uppercase tracking-tight text-white">
-            PartsBazar360
+    <footer className={`${s.root} ${s.carbon} mt-auto`}>
+      <div className={`mx-auto max-w-wide gutter ${s.section} ${s.golden}`}>
+        <div className="min-w-0">
+          <p className={s.label}>PartsBazar360</p>
+          <p className={`${s.heading} mt-[var(--lx-s1)] max-w-[18ch]`}>
+            Genuine parts, precisely matched.
           </p>
-          <p className="mt-3 max-w-sm text-pretty text-sm leading-relaxed text-slate-400">
+          <p className={`${s.muted} mt-[var(--lx-s1)] max-w-[46ch] leading-relaxed`}>
             A motor-parts marketplace built around compatibility evidence,
-            honest condition, and clear seller responsibility.
+            honest condition and clear seller responsibility.
           </p>
-          <Link
-            href="/support"
-            className="mt-4 inline-flex min-h-touch items-center gap-2 text-sm font-bold text-brand-200 hover:text-white"
+        </div>
+        <div className="flex min-w-0 flex-col justify-end gap-[var(--lx-s1)] lg:items-start">
+          <p className={s.label}>Speak to a specialist</p>
+          <a
+            href={`https://wa.me/${WHATSAPP_NUMBER}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-pb-ad="whatsapp"
+            className="inline-flex items-center gap-3 text-2xl font-light tracking-tight text-[#f3f1ec] underline decoration-transparent underline-offset-8 transition-colors hover:decoration-current"
           >
-            <MessageIcon className="h-4 w-4" />
-            Get help from a human
+            <WhatsAppGlyph className="h-5 w-5 text-[#25d366]" />
+            {WHATSAPP_DISPLAY}
+          </a>
+          <Link href="/support" className={s.link}>
+            Customer support <Arrow className={s.arrow} />
           </Link>
         </div>
-        <div className="grid grid-cols-2 gap-x-6 gap-y-7 sm:grid-cols-4">
+      </div>
+
+      <div className={`border-t ${s.rule}`}>
+        <div className="mx-auto grid max-w-wide grid-cols-2 gap-x-[var(--lx-s1)] gap-y-[var(--lx-s2)] gutter py-[var(--lx-s3)] sm:grid-cols-4">
           {GROUPS.map((group) => (
-            <nav key={group.title} aria-label={group.title}>
-              <p className="text-[11px] font-black uppercase tracking-[0.18em] text-white">
-                {group.title}
-              </p>
-              <ul className="mt-3 space-y-2.5">
+            <nav key={group.title} aria-label={group.title} className="min-w-0">
+              <p className={s.label}>{group.title}</p>
+              <ul className="mt-[var(--lx-s0)]">
                 {group.links.map(([href, label]) => (
                   <li key={href}>
                     <Link
                       href={href}
-                      className="flex min-h-9 items-center text-sm text-slate-400 hover:text-white"
+                      className="flex min-h-11 items-center text-sm font-light text-[#c9cbcc] transition-colors hover:text-white"
                     >
                       {label}
                     </Link>
@@ -129,17 +114,28 @@ export function Footer() {
           ))}
         </div>
       </div>
-      <div className="border-t border-white/15">
-        <div className="mx-auto flex max-w-wide flex-col gap-3 gutter py-4 pb-safe-b-4 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between">
-          <p>
-            © {new Date().getFullYear()} PartsBazar360. All rights reserved.
-            PartsBazar360 is owned and operated by Superior New &amp; Used Auto
-            Spare Parts LLC (Trade License No. 2115291).
+
+      <div className={`border-t ${s.rule}`}>
+        <dl className="mx-auto grid max-w-wide grid-cols-1 gutter sm:grid-cols-3">
+          {ASSURANCES.map(([term, text], index) => (
+            <div
+              key={term}
+              className={`py-[var(--lx-s1)] ${index > 0 ? `border-t sm:border-l sm:border-t-0 sm:pl-[var(--lx-s1)] ${s.rule}` : "sm:pr-[var(--lx-s1)]"}`}
+            >
+              <dt className="text-sm font-light text-[#f3f1ec]">{term}</dt>
+              <dd className={`${s.muted} mt-1 text-xs`}>{text}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+
+      <div className={`border-t ${s.rule}`}>
+        <div className="mx-auto flex max-w-wide flex-col gap-3 gutter py-[var(--lx-s1)] pb-safe-b-4 text-xs sm:flex-row sm:items-center sm:justify-between">
+          <p className={`${s.muted} max-w-[80ch]`}>
+            © {new Date().getFullYear()} PartsBazar360. PartsBazar360 is owned and operated by
+            Superior New &amp; Used Auto Spare Parts LLC (Trade Licence No. 2115291).
           </p>
-          <p className="flex items-start gap-2">
-            <ShieldCheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-brand-300" />
-            Compatibility uncertainty is labeled, never hidden.
-          </p>
+          <p className={s.muted}>Compatibility uncertainty is labelled, never hidden.</p>
         </div>
       </div>
     </footer>

@@ -1,6 +1,37 @@
 # Decision log
 
-**Last reviewed:** 2026-12-07
+**Last reviewed:** 2026-12-08
+
+## 2026-12-08 — Storefront retheme via buyer-only token overrides, not the shared preset
+
+**Decision:** the luxury "Atelier" redesign of the buyer storefront overrides tokens in
+`apps/buyer-marketplace/tailwind.config.cjs` (colours, radii, shadows, a φ-based type scale) and
+translates legacy heavy/uppercase markup with compound CSS selectors in `app/globals.css`, instead
+of editing `packages/ui/tailwind-preset.cjs` or rewriting every call site.
+
+**Why:** the preset is shared with the seller, admin and workshop portals, which were not part of
+the brief. Keeping token *names* (`brand`, `signal`, `slate`) and changing only values moved ~90
+headings, 60 boxes and every button at once with no functional code touched, and is reversible in
+one file. Compound selectors (0-2-0 / 0-1-1) out-rank single utilities without `!important`.
+
+**Trade-off:** the names now lie a little (`brand` is graphite ink, `signal` is leather tan). New
+storefront code should prefer the Atelier module or the documented roles over the old names.
+
+## 2026-12-08 — Campaign landing page names manufacturers; WhatsApp enquiry is client-only
+
+**Decision:** `/luxury` is a hand-configured, noindex landing page that names
+specific makes (to match the TikTok creatives), unlike the taxonomy routes,
+which never name a manufacturer in code. Its enquiry form only builds a
+pre-filled `wa.me` link; nothing is stored or posted to the API.
+
+**Why:** ad review and bounce rate both depend on the landing page matching the
+ad. Keeping it noindex avoids a thin duplicate of `/vehicles/<make>` competing in
+search. A client-only WhatsApp hand-off needs no new endpoint, holds no buyer
+PII on our side, and lands where the sales team already works.
+
+**Trade-off:** enquiries are only countable as pixel Contact events and GTM
+`luxury_lp_click`, not as rows in our database. If lead volume needs CRM-style
+tracking, add a lead endpoint later.
 
 ## 2026-12-07 — ChatGPT Ads pixel in the storefront <head>, outside the pixel frame
 

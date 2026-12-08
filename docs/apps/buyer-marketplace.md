@@ -1,6 +1,6 @@
 # buyer-marketplace
 
-**Last reviewed:** 2026-12-07
+**Last reviewed:** 2026-12-08
 
 Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-marketplace`, Next.js, dev port 3000.
 
@@ -45,6 +45,47 @@ should also use `transaction_id` as its idempotency key.
   the Hex P symbol on petrol (see [[../brand/partsbazar360-logo]]). The header and
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
+
+## 2026-12-08 Atelier storefront redesign
+
+The storefront moved to the "Atelier" design language and a golden-ratio proportion system:
+see [[../brand/luxury-landing-design-system]] for tokens, maths and what was verified. Buyer-only
+token overrides live in `tailwind.config.cjs`; type translation rules in `app/globals.css`; shared
+editorial primitives in `components/atelier/atelier.module.css` (used by /luxury, the homepage,
+footer and `TaxonomyLanding`). `ProductCard` shows provenance as one tracked text line instead of
+`ConditionBadge`/`SourceBadge` pills (the badges still exist for the PDP and elsewhere).
+The homepage feed over-fetches 24 newest listings and leads with genuine parts that have a real
+photo.
+
+## 2026-12-08 /luxury TikTok campaign landing page
+
+`app/luxury/page.tsx` is the landing page for the TikTok luxury-brands campaign
+(Mini, Cadillac, Maserati, Bentley, Audi, plus Land Rover and Jaguar as
+secondary tiles). Config lives in `lib/luxury-campaign.ts`; client pieces in
+`components/luxury/`.
+
+- **noindex, follow.** Paid-traffic page; `/vehicles/<make>` stays the indexable
+  version of the same inventory.
+- **All stock data is live.** Brand counts and photos come from the same
+  `getTaxonomyListings` page-1 fetch `/vehicles/<make>` makes, so the numbers
+  match the brand page. Model chips are curated (the model taxonomy has parse
+  artefacts like "Flying", "F") and only render when the model node exists.
+- **`?brand=<make-slug>`** moves that brand first, marks it "Your brand",
+  pre-selects it in the part finder and scopes the hero mosaic and "Just in"
+  rail to it, so each ad group can deep-link its own brand.
+- **WhatsApp enquiries never touch our servers**: `luxuryWhatsAppHref()` builds a
+  `wa.me/971588443114` link with brand/model/year/part/VIN pre-filled and a
+  "(via TikTok · luxury parts page)" tag for the sales team.
+- **Tracking:** every WhatsApp link carries `data-pb-ad="whatsapp"`, so the
+  shared advertising listener sends Contact to Meta/TikTok/ChatGPT Ads. Other
+  clicks push a GTM custom event `luxury_lp_click` (`lp_action`, `lp_brand`,
+  `lp_detail`) from `[data-lp-click]` elements. No UTM pass-through on internal
+  links: GA4 would start a new session on every tile click.
+- The global floating `WhatsAppButton` hides on `/luxury*`; the page has its
+  own sticky mobile bar (Shop parts / WhatsApp us).
+- The headline saving claim is the `SAVING_CLAIM` constant. Payment copy names
+  Card and Tamara only: Tabby is not integrated even though the ad creatives
+  show its badge.
 
 ## 2026-10-12 listing image delivery
 

@@ -1,20 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { absoluteUrl, brandPath, categoryGroupPath } from "@repo/catalog-contracts";
-import { buttonClasses } from "@repo/ui/button";
-import { Container } from "@repo/ui/container";
 import {
-  ArrowRightIcon,
-  CarIcon,
-  CheckCircleIcon,
-  SearchIcon,
-  ShieldCheckIcon,
-  StoreIcon,
-  TagIcon,
-  TruckIcon,
-} from "@repo/ui/icons";
+  absoluteUrl,
+  brandPath,
+  categoryGroupPath,
+  partTypeFromLegacy,
+} from "@repo/catalog-contracts";
+import { buttonClasses } from "@repo/ui/button";
 import { INTERNAL_API_URL } from "@/lib/api";
-import { CategoryIcon } from "@/components/CategoryIcon";
+import { CINEMA } from "@/lib/luxury-campaign";
+import { Arrow } from "@/components/luxury/Arrow";
 import { EbayStoreLink } from "@/components/EbayStoreLink";
 import { HeroSearch } from "@/components/HeroSearch";
 import { ProductCard } from "@/components/ProductCard";
@@ -23,7 +18,8 @@ import {
   VehiclePicker,
   type VehicleMakeOption,
 } from "@/components/VehiclePicker";
-import type { BrowseResponse, FacetsResponse } from "@/lib/types";
+import type { BrowseResponse, FacetsResponse, Part } from "@/lib/types";
+import s from "@/components/atelier/atelier.module.css";
 
 // Keep the route dynamic so Docker/CI builds do not require a live API, while
 // still caching featured listings and facets in the Next.js Data Cache.
@@ -33,9 +29,17 @@ export const metadata: Metadata = {
   alternates: { canonical: absoluteUrl("/") },
 };
 
+const IMG_PROXY_BASE = process.env.NEXT_PUBLIC_IMG_PROXY_BASE || "/img-proxy/";
+const number = new Intl.NumberFormat("en-US");
+
+/**
+ * The newest listings, over-fetched so the feed can lead with genuine parts
+ * that have a real photograph (Atelier: the first screenful of product sets
+ * the tone; catalogue diagrams and logo tiles go to the back).
+ */
 async function getFeaturedParts(): Promise<BrowseResponse | null> {
   try {
-    const response = await fetch(`${INTERNAL_API_URL}/search/parts?sort=newest&limit=8`, {
+    const response = await fetch(`${INTERNAL_API_URL}/search/parts?sort=newest&limit=24`, {
       next: { revalidate: 60 },
       signal: AbortSignal.timeout(8_000),
     });
@@ -43,6 +47,19 @@ async function getFeaturedParts(): Promise<BrowseResponse | null> {
   } catch {
     return null;
   }
+}
+
+function presentable(part: Part) {
+  const photo = part.imageUrls?.[0];
+  return Boolean(photo && !/\.svg(\?|$)/i.test(photo));
+}
+
+function genuine(part: Part) {
+  const type = partTypeFromLegacy(
+    part.partSource || part.offers?.[0]?.partSource,
+    part.offers?.[0]?.partType || part.partType,
+  );
+  return type === "GENUINE_OEM" || type === "SALVAGE_OEM";
 }
 
 async function getFacets(): Promise<FacetsResponse> {
@@ -76,37 +93,36 @@ async function getVehicleMakes(): Promise<VehicleMakeOption[]> {
   }
 }
 
-/**
- * Section heading + trailing link. Extracted because the same pattern appeared
- * three times with three different wrap behaviours; the trailing link now
- * always drops below the heading rather than crushing it on a phone.
- */
+/** Section opening: numeral + label left, light heading right (Atelier). */
 function SectionHead({
-  eyebrow,
+  numeral,
+  label,
   title,
   id,
   description,
   action,
 }: {
-  eyebrow: string;
+  numeral: string;
+  label: string;
   title: string;
   id?: string;
   description?: string;
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 border-b-2 border-graphite-950 pb-4 sm:flex-row sm:items-end sm:justify-between">
-      <div className="min-w-0">
-        <p className="eyebrow">{eyebrow}</p>
-        <h2
-          id={id}
-          className="mt-1 text-balance font-display text-2xl font-black uppercase tracking-tight text-graphite-950 sm:text-3xl"
-        >
-          {title}
-        </h2>
-        {description && <p className="mt-1 text-sm text-graphite-700">{description}</p>}
+    <div className={`${s.reveal} ${s.goldenReverse} !gap-y-6`}>
+      <p className={`${s.label} pt-3`}>
+        {numeral} — {label}
+      </p>
+      <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0">
+          <h2 id={id} className={s.heading}>
+            {title}
+          </h2>
+          {description && <p className={`${s.body} mt-4`}>{description}</p>}
+        </div>
+        {action && <div className="shrink-0">{action}</div>}
       </div>
-      {action && <div className="shrink-0">{action}</div>}
     </div>
   );
 }
@@ -118,274 +134,239 @@ export default async function Home() {
     getVehicleMakes(),
   ]);
 
-  return (
-    <div>
-      <section className="relative overflow-hidden border-b-2 border-graphite-950 bg-graphite-950 text-white">
-        <div className="technical-grid absolute inset-0 opacity-20" aria-hidden="true" />
-        <div className="relative mx-auto grid max-w-wide gap-0 lg:grid-cols-[minmax(0,1.12fr)_500px]">
-          <div className="gutter py-10 sm:py-14 lg:py-16 xl:pr-16">
-            <p className="text-[11px] font-black uppercase tracking-[0.22em] text-brand-200">
-              Motor parts marketplace / fitment desk
-            </p>
-            {/*
-              Fluid display type. The old fixed ladder (text-4xl → 6xl → 7xl)
-              rendered a 36px uppercase condensed headline on a 320px screen,
-              which wrapped "Find the part." onto two lines and pushed the
-              search field below the fold.
-            */}
-            <h1 className="mt-4 max-w-3xl font-display text-[clamp(2rem,1.1rem+4.5vw,4.5rem)] font-black uppercase leading-[0.94] tracking-[-0.045em] text-white">
-              Find the part.
-              <br />
-              <span className="text-brand-300">Verify the fit.</span>
-              <br />
-              Know the seller.
-            </h1>
-            <p className="mt-5 max-w-2xl text-pretty text-[15px] leading-relaxed text-slate-300 sm:mt-6 sm:text-lg">
-              Search real marketplace inventory by OE number, part name, or vehicle. Condition,
-              compatibility evidence, seller terms, and shipping stay visible before you buy.
-            </p>
+  const feed = featured
+    ? [
+        ...featured.items.filter((part) => presentable(part) && genuine(part)),
+        ...featured.items.filter((part) => presentable(part) && !genuine(part)),
+      ].slice(0, 8)
+    : [];
 
-            {/*
-              The submit button stacks under the field below `xs` (380px). Side
-              by side, "Find parts" plus the icon left roughly 110px for the
-              input, so the placeholder was unreadable on a 320px handset.
-            */}
-            <div className="mt-7 sm:mt-8">
+  return (
+    <div className={s.root}>
+      {/* ── Hero: search and vehicle, nothing else ───────── */}
+      <section className="relative">
+        <div className={`mx-auto max-w-wide gutter ${s.golden} !gap-y-0`}>
+          <div className="min-w-0 py-14 sm:py-20 lg:py-28">
+            <p className={s.label}>PartsBazar360 · Motor parts marketplace</p>
+            <h1 className={`${s.display} mt-6 max-w-[14ch]`}>
+              Genuine parts, precisely matched.
+            </h1>
+            <p className={`${s.lead} mt-7`}>
+              Search real inventory by OE number, part name or vehicle. Condition,
+              fitment evidence and seller terms are shown before you buy.
+            </p>
+            <div className="mt-10 max-w-2xl">
               <HeroSearch />
             </div>
-            <EbayStoreLink
-              variant="prominent"
-              className="mt-5 max-w-full sm:mt-6 sm:max-w-md"
-            />
-
-            <ul className="mt-5 flex flex-col gap-2.5 text-xs font-semibold text-slate-300 sm:flex-row sm:flex-wrap sm:gap-x-6 sm:gap-y-3">
-              <li className="flex items-center gap-2">
-                <CheckCircleIcon className="h-4 w-4 shrink-0 text-brand-300" />
-                Compatibility states are evidence-based
-              </li>
-              <li className="flex items-center gap-2">
-                <StoreIcon className="h-4 w-4 shrink-0 text-brand-300" />
-                Seller identity stays visible
-              </li>
-              <li className="flex items-center gap-2">
-                <TruckIcon className="h-4 w-4 shrink-0 text-brand-300" />
-                Seller shipments stay separate
-              </li>
-            </ul>
-          </div>
-
-          <div className="gutter border-t-2 border-white/20 bg-canvas-sunk py-5 text-graphite-950 sm:py-6 lg:border-l-2 lg:border-t-0 lg:py-8">
-            <div className="mb-5 flex items-end justify-between gap-3 border-b-2 border-graphite-950 pb-3">
-              <div className="min-w-0">
-                <p className="eyebrow">Vehicle-first shopping</p>
-                <h2 className="mt-1 text-balance font-display text-xl font-black uppercase tracking-tight sm:text-2xl">
-                  Set your fitment context
-                </h2>
-              </div>
-              <span className="shrink-0 font-mono text-xs font-bold text-graphite-600">01—04</span>
-            </div>
-            <VehiclePicker
-              variant="hero"
-              initialMakes={vehicleMakes.length > 0 ? vehicleMakes : undefined}
-            />
-          </div>
-        </div>
-      </section>
-
-      <section className="border-b border-stone-300 bg-white" aria-label="Marketplace assurances">
-        <div className="mx-auto grid max-w-wide sm:grid-cols-3">
-          {[
-            [ShieldCheckIcon, "Fitment stays visible", "Your selected vehicle follows search, listings, cart, and checkout."],
-            [TagIcon, "Condition is explicit", "New, used, remanufactured, OEM, and aftermarket sources remain distinct."],
-            [TruckIcon, "Seller terms stay separate", "Dispatch, returns, warranty, and seller grouping are shown before purchase."],
-          ].map(([Icon, title, description], index) => {
-            const ItemIcon = Icon as typeof ShieldCheckIcon;
-            return (
-              <div
-                key={title as string}
-                className="flex gap-4 border-b border-stone-300 gutter py-5 last:border-b-0 sm:border-b-0 sm:border-r sm:last:border-r-0"
-              >
-                <span className="font-mono text-xs font-black text-signal-700">0{index + 1}</span>
-                <div className="min-w-0">
-                  <p className="flex items-center gap-2 text-sm font-black uppercase tracking-wide text-graphite-950">
-                    <ItemIcon className="h-4 w-4 shrink-0 text-brand-700" />
-                    {title as string}
-                  </p>
-                  <p className="mt-1 text-pretty text-sm leading-relaxed text-graphite-700">
-                    {description as string}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      <Container as="section" size="wide" className="py-10 lg:py-14" aria-labelledby="systems-heading">
-        <SectionHead
-          eyebrow="Category-first shopping"
-          title="Shop by vehicle system"
-          id="systems-heading"
-        />
-        {facets.categoryGroups.length ? (
-          <div className="-mx-4 mt-6 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
-            {facets.categoryGroups.slice(0, 12).map((category, index) => (
-              <Link
-                key={category.name}
-                href={categoryGroupPath(category.name)}
-                className="group flex min-h-32 w-36 shrink-0 snap-start flex-col border border-stone-300 bg-white p-3 transition-colors hover:bg-brand-950 hover:text-white sm:w-40 sm:p-4"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <CategoryIcon category={category.name} className="h-6 w-6 shrink-0 text-brand-700 group-hover:text-brand-200 sm:h-7 sm:w-7" />
-                  <span className="font-mono text-[10px] font-bold text-graphite-600 group-hover:text-brand-200">
-                    {String(index + 1).padStart(2, "0")}
-                  </span>
-                </div>
-                <p className="mt-auto pt-5 font-display text-sm font-black uppercase leading-tight tracking-tight text-graphite-950 group-hover:text-white sm:text-base">
-                  {category.name}
-                </p>
-                <p className="mt-1 text-xs tabular-nums text-graphite-600 group-hover:text-slate-300">
-                  {category.count.toLocaleString()} listings
-                </p>
+            <div className="mt-8 flex flex-wrap items-center gap-x-8 gap-y-4">
+              <Link href="/luxury" className={s.link}>
+                The luxury collection <Arrow className={s.arrow} />
               </Link>
+              <EbayStoreLink variant="prominent" className="max-w-full" />
+            </div>
+          </div>
+
+          <div className="min-w-0 border-t border-stone-300 py-10 lg:border-l lg:border-t-0 lg:py-28 lg:pl-[var(--lx-s2)]">
+            <p className={s.label}>Your vehicle</p>
+            <h2 className={`${s.heading} mt-4 !text-[clamp(1.6rem,1.2rem+1.2vw,2.2rem)]`}>
+              Set it once. Every listing checks the fit.
+            </h2>
+            <div className="mt-8">
+              <VehiclePicker
+                variant="hero"
+                initialMakes={vehicleMakes.length > 0 ? vehicleMakes : undefined}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className={`border-y ${s.rule}`} aria-label="Marketplace assurances">
+          <dl className="mx-auto grid max-w-wide grid-cols-1 gutter sm:grid-cols-3">
+            {[
+              ["Fitment, carried through", "Your vehicle follows search, listings, cart and checkout."],
+              ["Condition, stated", "New, used, remanufactured, genuine and aftermarket stay distinct."],
+              ["Seller terms, visible", "Dispatch, returns and warranty are shown before purchase."],
+            ].map(([term, text], index) => (
+              <div
+                key={term}
+                className={`py-6 sm:py-8 ${index > 0 ? `border-t sm:border-l sm:border-t-0 sm:pl-8 ${s.rule}` : "sm:pr-8"}`}
+              >
+                <dt className={`${s.ink} font-light`}>{term}</dt>
+                <dd className={`${s.muted} mt-1 text-sm`}>{text}</dd>
+              </div>
             ))}
-            <Link
-              href="/search"
-              className="group flex min-h-32 w-36 shrink-0 snap-start flex-col items-start justify-between border border-stone-300 bg-brand-950 p-3 text-white transition-colors hover:bg-brand-900 sm:w-40 sm:p-4"
-            >
-              <ArrowRightIcon className="h-6 w-6 shrink-0 text-brand-200 sm:h-7 sm:w-7" />
-              <p className="font-display text-sm font-black uppercase leading-tight tracking-tight sm:text-base">
-                See all categories
-              </p>
+          </dl>
+        </div>
+      </section>
+
+      {/* ── The luxury collection: one cinematic moment ──── */}
+      <section className={`${s.carbon} grid grid-cols-1 lg:grid-cols-[minmax(0,1.618fr)_minmax(0,1fr)]`}>
+        <div className={`${s.cinema} min-h-[60svh] lg:min-h-[40rem]`}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- remote seller CDN through our image proxy, as PartImage does */}
+          <img
+            src={`${IMG_PROXY_BASE}?url=${CINEMA.interior.src}`}
+            alt={CINEMA.interior.alt}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            className={s.parallax}
+          />
+        </div>
+        <div className={`flex min-w-0 flex-col justify-center gutter ${s.section} lg:px-[var(--lx-s2)] xl:px-[var(--lx-s3)]`}>
+          <p className={s.label}>The luxury collection</p>
+          <h2 className={`${s.heading} mt-6`}>
+            Genuine parts for Bentley, Maserati, Cadillac, Audi and Mini.
+          </h2>
+          <p className={`${s.muted} mt-6 max-w-[34em] leading-relaxed`}>
+            Photographed as they are and held in our Sharjah yard, with our
+            specialists on WhatsApp to confirm the fit.
+          </p>
+          <div className="mt-10">
+            <Link href="/luxury" className={s.buttonLine}>
+              Enter the collection <Arrow className="h-4 w-4" />
             </Link>
           </div>
-        ) : (
-          <div className="mt-6 border border-stone-300 bg-white p-6 text-sm text-graphite-700 sm:p-8">
-            Categories will return when the catalog connection is available. You can still search all
-            parts.
-          </div>
-        )}
-      </Container>
+        </div>
+      </section>
 
-      <section className="border-y border-stone-300 bg-canvas-sunk">
-        <Container size="wide" className="py-10 lg:py-14">
+      {/* ── I. Vehicle systems: a typographic index ──────── */}
+      <section className={`mx-auto max-w-wide gutter ${s.section}`} aria-labelledby="systems-heading">
+        <SectionHead
+          numeral="I"
+          label="By vehicle system"
+          title="Shop by system."
+          id="systems-heading"
+          action={
+            <Link href="/search" className={s.link}>
+              All categories <Arrow className={s.arrow} />
+            </Link>
+          }
+        />
+        {facets.categoryGroups.length ? (
+          <ul className={`${s.afterHead} grid grid-cols-1 sm:grid-cols-2 sm:gap-x-10 lg:grid-cols-3`}>
+            {facets.categoryGroups.slice(0, 12).map((category, index) => (
+              <li key={category.name} className={`border-t ${s.rule}`}>
+                <Link
+                  href={categoryGroupPath(category.name)}
+                  className={`${s.row} group grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-baseline gap-x-3 py-5`}
+                >
+                  <span className={`${s.label} ${s.rowIndex}`}>{String(index + 1).padStart(2, "0")}</span>
+                  <span className={`${s.ink} text-lg font-light`}>{category.name}</span>
+                  <span className={`${s.muted} flex items-center gap-3 text-sm tabular-nums`}>
+                    {category.count.toLocaleString()}
+                    <Arrow className={s.arrow} />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className={`${s.body} ${s.afterHead}`}>
+            Categories will return when the catalog connection is available. You can still search
+            all parts.
+          </p>
+        )}
+      </section>
+
+      {/* ── II. Recently listed ──────────────────────────── */}
+      <section className={`border-t ${s.rule}`}>
+        <div className={`mx-auto max-w-wide gutter ${s.section}`}>
           <SectionHead
-            eyebrow="Marketplace feed"
-            title="Recently listed"
-            description="Current inventory from marketplace sellers, newest first."
+            numeral="II"
+            label="Marketplace feed"
+            title="Recently listed."
+            description="Current inventory from marketplace sellers, genuine parts first."
             action={
               featured && (
-                <Link
-                  href="/search"
-                  className="inline-flex min-h-touch items-center gap-2 text-sm font-black uppercase tracking-wide text-brand-700 hover:text-brand-900"
-                >
-                  Browse {featured.total.toLocaleString()} parts
-                  <ArrowRightIcon className="h-4 w-4" />
+                <Link href="/search" className={s.link}>
+                  Browse {number.format(featured.total)} parts <Arrow className={s.arrow} />
                 </Link>
               )
             }
           />
           {featured === null ? (
-            <div className="mt-6 border-2 border-graphite-950 bg-white p-6 text-center sm:p-8">
-              <p className="font-bold text-graphite-950">The latest listings could not be loaded.</p>
-              <Link href="/search" className={`${buttonClasses({ variant: "outline" })} mt-4`}>
+            <div className={s.afterHead}>
+              <p className={s.body}>The latest listings could not be loaded.</p>
+              <Link href="/search" className={`${buttonClasses({ variant: "outline" })} mt-6`}>
                 Open the catalog
               </Link>
             </div>
-          ) : featured.items.length ? (
-            <div className="mt-6 grid grid-cols-2 gap-px border border-stone-300 bg-stone-300 md:grid-cols-3 lg:grid-cols-4">
-              {featured.items.map((part) => (
+          ) : feed.length ? (
+            <div className={`${s.afterHead} grid grid-cols-2 gap-px bg-stone-300 md:grid-cols-3 lg:grid-cols-4`}>
+              {feed.map((part) => (
                 <ProductCard key={part.id} part={part} />
               ))}
             </div>
           ) : (
-            <div className="mt-6 border border-stone-300 bg-white p-6 text-sm text-graphite-700 sm:p-8">
+            <p className={`${s.body} ${s.afterHead}`}>
               New seller inventory will appear here when listings are published.
-            </div>
+            </p>
           )}
-        </Container>
+        </div>
       </section>
 
-      <Container size="wide" className="py-10">
+      <div className="mx-auto max-w-wide gutter">
         <RecentlyViewed />
-      </Container>
+      </div>
 
+      {/* ── III. Manufacturer brands ─────────────────────── */}
       {facets.brands.length > 0 && (
-        <section className="border-y-2 border-graphite-950 bg-white">
-          <div className="mx-auto grid max-w-wide lg:grid-cols-[320px_1fr]">
-            <div className="gutter bg-brand-950 py-8 text-white">
-              <p className="text-[11px] font-black uppercase tracking-[0.18em] text-brand-200">
-                Brand-first shopping
-              </p>
-              <h2 className="mt-2 text-balance font-display text-2xl font-black uppercase tracking-tight sm:text-3xl">
-                Know the badge?
-                <br />
-                Start there.
-              </h2>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
-              {facets.brands.slice(0, 12).map((brand) => (
-                <Link
-                  key={brand.name}
-                  href={brandPath(brand.name)}
-                  className="flex min-h-20 min-w-0 items-center justify-between gap-2 border-b border-r border-stone-300 px-3 py-3 text-sm font-black uppercase tracking-wide text-slate-800 hover:bg-stone-100 sm:px-4"
-                >
-                  {/* Long marques (MERCEDES-BENZ, LAND ROVER) previously ran
-                      straight out of a 160px cell at 320px. */}
-                  <span className="min-w-0 break-anywhere">{brand.name}</span>
-                  <span className="shrink-0 font-mono text-[10px] tabular-nums text-graphite-600">
-                    {brand.count.toLocaleString()}
-                  </span>
-                </Link>
+        <section className={`border-t ${s.rule}`}>
+          <div className={`mx-auto max-w-wide gutter ${s.section}`}>
+            <SectionHead
+              numeral="III"
+              label="By manufacturer"
+              title="Know the badge? Start there."
+            />
+            <ul className={`${s.afterHead} grid grid-cols-1 sm:grid-cols-2 sm:gap-x-10 lg:grid-cols-4`}>
+              {facets.brands.slice(0, 16).map((brand) => (
+                <li key={brand.name} className={`border-t ${s.rule}`}>
+                  <Link
+                    href={brandPath(brand.name)}
+                    className="group flex min-w-0 items-baseline justify-between gap-3 py-4"
+                  >
+                    <span className={`${s.ink} min-w-0 break-anywhere font-light underline decoration-transparent underline-offset-4 transition-colors group-hover:decoration-current`}>
+                      {brand.name}
+                    </span>
+                    <span className={`${s.muted} shrink-0 text-xs tabular-nums`}>
+                      {brand.count.toLocaleString()}
+                    </span>
+                  </Link>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
         </section>
       )}
 
-      <Container
-        as="section"
-        size="wide"
-        className="grid gap-8 py-12 lg:grid-cols-[1fr_1.4fr] lg:py-16"
-      >
-        <div>
-          <p className="eyebrow">The parts-buying loop</p>
-          <h2 className="mt-2 text-balance font-display text-2xl font-black uppercase leading-tight tracking-tight text-graphite-950 sm:text-4xl">
-            Search once.
-            <br />
-            Carry fitment through checkout.
-          </h2>
-          <p className="mt-4 max-w-md text-pretty text-sm leading-relaxed text-graphite-700">
-            The marketplace keeps the same decision order experienced Motors buyers expect: vehicle,
-            listing, fitment, condition, seller, delivery, returns, purchase, tracking, and support.
-          </p>
-        </div>
-        <ol className="border-t-2 border-graphite-950">
-          {[
-            [CarIcon, "Save a vehicle", "Choose make, model, generation, and engine. Switch vehicles without losing your search."],
-            [SearchIcon, "Compare compatible listings", "Filter the catalog, inspect condition and part numbers, then compare seller terms."],
-            [CheckCircleIcon, "Verify before purchase", "Fitment status follows the item into cart and checkout, including uncertainty warnings."],
-            [StoreIcon, "Manage each seller order", "Seller shipments remain separate, with support, returns, and issue reporting tied to the purchase."],
-          ].map(([Icon, title, description], index) => {
-            const StepIcon = Icon as typeof CarIcon;
-            return (
+      {/* ── IV. How buying works ─────────────────────────── */}
+      <section className={`border-t ${s.rule}`}>
+        <div className={`mx-auto max-w-wide gutter ${s.section} ${s.goldenReverse}`}>
+          <div className="min-w-0">
+            <p className={s.label}>IV — The buying loop</p>
+            <h2 className={`${s.heading} mt-6`}>Search once. Carry the fit through checkout.</h2>
+          </div>
+          <ol className="min-w-0">
+            {[
+              ["Save a vehicle", "Choose make, model, generation and engine. Switch vehicles without losing your search."],
+              ["Compare compatible listings", "Filter the catalog, inspect condition and part numbers, then compare seller terms."],
+              ["Verify before purchase", "Fitment status follows the item into cart and checkout, including uncertainty warnings."],
+              ["Manage each seller order", "Seller shipments stay separate, with support, returns and issue reporting tied to the purchase."],
+            ].map(([title, text], index) => (
               <li
-                key={title as string}
-                className="grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-b border-stone-300 py-5 sm:grid-cols-[56px_190px_minmax(0,1fr)] sm:gap-x-4"
+                key={title}
+                className={`grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-4 border-t py-7 last:border-b ${s.rule}`}
               >
-                <span className="font-mono text-xs font-black text-signal-700">0{index + 1}</span>
-                <p className="flex min-w-0 items-center gap-2 font-display text-[15px] font-black uppercase text-graphite-950 sm:text-base">
-                  <StepIcon className="h-5 w-5 shrink-0 text-brand-700" />
-                  {title as string}
-                </p>
-                <p className="col-start-2 text-pretty text-sm leading-relaxed text-graphite-700 sm:col-start-3">
-                  {description as string}
-                </p>
+                <span className={`${s.label} pt-1`}>{String(index + 1).padStart(2, "0")}</span>
+                <div>
+                  <p className={`${s.ink} text-lg font-light`}>{title}</p>
+                  <p className={`${s.muted} mt-2 max-w-[38em] leading-relaxed`}>{text}</p>
+                </div>
               </li>
-            );
-          })}
-        </ol>
-      </Container>
+            ))}
+          </ol>
+        </div>
+      </section>
     </div>
   );
 }

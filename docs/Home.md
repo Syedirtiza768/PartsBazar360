@@ -1,6 +1,6 @@
 # PartsBazar360 — Map of Content
 
-**Last reviewed:** 2026-10-25
+**Last reviewed:** 2026-12-08
 
 Entry point for the vault. This is a monorepo (Turborepo + npm workspaces) for an auto-parts marketplace: buyers, sellers, workshops, and an admin console sit on top of one shared catalog and API.
 
@@ -39,6 +39,7 @@ Open this vault in Obsidian at the repo root (`F:\apps\PartsBazar360`) — the g
 
 ## Brand assets
 - [[brand/partsbazar360-logo]] — PartsBazar360 identity draft v1.0: Hex P symbol, logo family, build scripts, brand book and open items
+- [[brand/luxury-landing-design-system]] — "Atelier" storefront design system: luxury benchmark, golden-ratio proportion maths, tokens, WCAG checks, site-wide rollout
 - [[brand/gbc-atlas]] — GBC's gender-neutral golden eagle character, saved image references, animation prompt, and Blender modeling/rigging brief
 
 ## Operational context

@@ -455,7 +455,7 @@ export function BuyBox({ part, heading }: { part: Part; heading?: string }) {
           />
           {part.category && <Badge tone="neutral">{part.category}</Badge>}
         </div>
-        <h1 className="mt-2.5 text-balance text-xl font-bold leading-snug tracking-tight text-slate-900 sm:text-2xl">
+        <h1 className="mt-2.5 text-balance text-xl font-light leading-snug text-graphite-950 sm:text-2xl">
           {heading || part.title}
         </h1>
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-graphite-600">

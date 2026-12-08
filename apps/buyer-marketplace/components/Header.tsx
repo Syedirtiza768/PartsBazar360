@@ -21,7 +21,6 @@ import {
   MenuIcon,
   PackageIcon,
   SearchIcon,
-  ShieldCheckIcon,
   TagIcon,
   UserIcon,
 } from "@repo/ui/icons";
@@ -255,12 +254,12 @@ function SearchBox({ categories }: { categories: Facet[] }) {
           event.preventDefault();
           submit(query);
         }}
-        className="flex h-12 items-center border-2 border-graphite-950 bg-white focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-500"
+        className="flex h-12 items-center border-b border-graphite-950 bg-transparent transition-colors focus-within:border-b-2"
       >
         <label htmlFor={searchId} className="sr-only">
           Search by part, brand, OE number or vehicle
         </label>
-        <SearchIcon className="ml-3 h-5 w-5 shrink-0 text-graphite-600 sm:ml-4" />
+        <SearchIcon className="ml-1 h-5 w-5 shrink-0 text-graphite-600" />
         <input
           ref={inputRef}
           id={searchId}
@@ -279,7 +278,7 @@ function SearchBox({ categories }: { categories: Facet[] }) {
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Part, OE number, or brand"
-          className="h-full min-w-0 flex-1 border-0 bg-transparent px-2.5 text-base font-medium text-graphite-950 outline-none placeholder:font-normal placeholder:text-graphite-600 sm:px-3 sm:text-[15px]"
+          className="h-full min-w-0 flex-1 border-0 bg-transparent px-2.5 text-base font-light text-graphite-950 outline-none placeholder:font-light placeholder:text-graphite-600 sm:px-3"
         />
         {loading && hasQuery && (
           <Spinner className="h-4 w-4 mr-1 shrink-0" />
@@ -287,7 +286,7 @@ function SearchBox({ categories }: { categories: Facet[] }) {
         <button
           type="submit"
           aria-label="Search"
-          className="m-1 flex h-10 shrink-0 items-center justify-center bg-graphite-950 px-3 text-sm font-black uppercase tracking-wide text-white transition-colors hover:bg-brand-700 sm:min-w-20 sm:px-4"
+          className="my-1 flex h-10 shrink-0 items-center justify-center bg-graphite-950 px-3 text-[11px] font-medium uppercase tracking-[0.18em] text-canvas transition-colors hover:bg-graphite-800 sm:min-w-24 sm:px-5"
         >
           <SearchIcon className="h-5 w-5 xs:hidden" />
           <span className="hidden xs:inline">Search</span>
@@ -300,7 +299,7 @@ function SearchBox({ categories }: { categories: Facet[] }) {
           id="search-listbox"
           role="listbox"
           aria-label="Search suggestions"
-          className="absolute inset-x-0 top-full z-dropdown mt-2 max-h-[min(32rem,65dvh)] overflow-y-auto overscroll-none-y border-2 border-graphite-950 bg-white shadow-overlay"
+          className="absolute inset-x-0 top-full z-dropdown mt-2 max-h-[min(32rem,65dvh)] overflow-y-auto overscroll-none-y border border-stone-300 bg-canvas-raised shadow-overlay"
         >
           {/* Full-text search action */}
           {hasQuery && (
@@ -649,14 +648,14 @@ function ActionLink({
     <Link
       href={href}
       className={cn(
-        "relative flex min-h-touch min-w-touch flex-col items-center justify-center gap-0.5 px-1.5 text-[11px] font-bold text-graphite-700 hover:text-brand-700 sm:px-2",
+        "relative flex min-h-touch min-w-touch flex-col items-center justify-center gap-1 px-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-graphite-700 transition-colors hover:text-graphite-950 sm:px-2.5",
         className,
       )}
     >
       {icon}
       <span className="hidden xl:block">{label}</span>
       {count ? (
-        <span className="absolute right-0 top-0 flex h-5 min-w-5 items-center justify-center bg-signal-500 px-1 text-[10px] font-black text-graphite-950">
+        <span className="absolute right-0 top-0 flex h-5 min-w-5 items-center justify-center rounded-full bg-graphite-950 px-1 text-[10px] font-medium tabular-nums text-canvas">
           {count > 99 ? "99+" : count}
         </span>
       ) : null}
@@ -709,32 +708,35 @@ export function Header({ categories }: { categories: HeaderFacet[] }) {
         away with the page, and every destination in it is still one tap away
         from the menu.
       */}
-      <header className="sticky top-0 z-header border-b border-graphite-950 bg-white pt-safe">
+      <header className="sticky top-0 z-header border-b border-stone-300 bg-canvas/95 pt-safe backdrop-blur-md supports-[backdrop-filter]:bg-canvas/85">
         <div className="hidden bg-graphite-950 text-white md:block">
-          <div className="mx-auto flex h-8 max-w-wide items-center justify-between gutter text-[11px] font-semibold">
-            <p className="flex items-center gap-2">
-              <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0 text-brand-300" />
-              Fitment evidence shown on every listing
+          <div className="mx-auto flex h-9 max-w-wide items-center justify-between gutter text-[10.5px] font-medium uppercase tracking-[0.14em] text-slate-300">
+            {/* Tagline only where it fits on one line beside the nav. */}
+            <p className="hidden min-w-0 truncate whitespace-nowrap lg:block">
+              Genuine parts · Fitment evidence on every listing
             </p>
-            <nav className="flex items-center gap-5" aria-label="Utility navigation">
+            <nav
+              className="ml-auto flex shrink-0 items-center gap-4 whitespace-nowrap xl:gap-6 [&>*]:shrink-0"
+              aria-label="Utility navigation"
+            >
               <EbayStoreLink variant="header" />
               <CurrencySwitcher compact />
-              <Link href="/account/purchases" className="hover:text-brand-200">Purchases</Link>
-              <Link href="/account/messages" className="hover:text-brand-200">Messages</Link>
-              <Link href="/support" className="hover:text-brand-200">Help</Link>
+              <Link href="/account/purchases" className="transition-colors hover:text-white">Purchases</Link>
+              <Link href="/account/messages" className="transition-colors hover:text-white">Messages</Link>
+              <Link href="/support" className="transition-colors hover:text-white">Help</Link>
               {authReady && isAuthenticated ? (
-                <button type="button" onClick={logout} className="hover:text-brand-200">
+                <button type="button" onClick={logout} className="transition-colors hover:text-white">
                   Sign out
                 </button>
               ) : (
-                <Link href="/login" className="hover:text-brand-200">Sign in</Link>
+                <Link href="/login" className="transition-colors hover:text-white">Sign in</Link>
               )}
-              <a href="/seller" className="hover:text-brand-200">Sell parts</a>
+              <a href="/seller" className="transition-colors hover:text-white">Sell parts</a>
             </nav>
           </div>
         </div>
 
-        <div className="mx-auto max-w-wide gutter py-2.5 sm:py-3">
+        <div className="mx-auto max-w-wide gutter py-3 sm:py-4">
           <div className="flex items-center gap-2 sm:gap-3 lg:gap-6">
             <button
               type="button"
@@ -774,34 +776,36 @@ export function Header({ categories }: { categories: HeaderFacet[] }) {
         </div>
       </header>
 
-      <div className="border-b border-stone-200 bg-canvas-sunk">
+      <div className="border-b border-stone-300 bg-canvas">
         <div className="mx-auto flex max-w-wide items-stretch gutter">
           <Link
             href="/garage"
-            className="flex min-h-11 max-w-[55%] shrink-0 items-center gap-2 border-r border-stone-300 pr-3 text-xs font-bold text-graphite-950 hover:text-brand-700 sm:max-w-none sm:pr-4"
+            className="flex min-h-11 max-w-[55%] shrink-0 items-center gap-2 border-r border-stone-300 pr-4 text-[11px] font-medium uppercase tracking-[0.12em] text-graphite-950 transition-colors hover:text-signal-700 sm:max-w-none sm:pr-6"
           >
-            <span className="flex h-full w-1 shrink-0 bg-signal-500" aria-hidden="true" />
-            <CarIcon className="h-4 w-4 shrink-0" />
+                        <CarIcon className="h-4 w-4 shrink-0" />
             <span className="truncate">
               {activeVehicle ? vehicleShortLabel(activeVehicle) : "Select a vehicle"}
             </span>
-            <span className="hidden shrink-0 font-normal text-graphite-600 sm:inline">
+            <span className="hidden shrink-0 normal-case tracking-normal text-graphite-600 sm:inline">
               {activeVehicle ? "Change" : "Check fitment"}
             </span>
           </Link>
-          <nav aria-label="Parts categories" className="scroll-rail min-w-0 flex-1">
+          <nav
+            aria-label="Parts categories"
+            className="scroll-rail min-w-0 flex-1 [mask-image:linear-gradient(to_right,black_calc(100%_-_3rem),transparent)]"
+          >
             {categoryLinks.map((category) => (
               <Link
                 key={category.name}
                 href={category.href}
-                className="flex min-h-11 shrink-0 items-center border-r border-stone-300 px-3.5 text-xs font-bold text-graphite-700 hover:bg-white hover:text-graphite-950 sm:px-4"
+                className="flex min-h-11 shrink-0 items-center px-3 text-[11px] font-medium uppercase tracking-[0.12em] text-graphite-700 transition-colors hover:text-graphite-950 sm:px-4"
               >
                 {category.name}
               </Link>
             ))}
             <Link
               href="/search"
-              className="flex min-h-11 shrink-0 items-center border-r border-stone-300 px-3.5 text-xs font-bold text-brand-700 hover:bg-white hover:text-brand-900 sm:px-4"
+              className="flex min-h-11 shrink-0 items-center px-3 text-[11px] font-medium uppercase tracking-[0.12em] text-graphite-950 underline decoration-graphite-950/30 underline-offset-4 transition-colors hover:decoration-graphite-950 sm:px-4"
             >
               See all
             </Link>
@@ -819,7 +823,7 @@ export function Header({ categories }: { categories: HeaderFacet[] }) {
         className="bg-canvas"
         bodyClassName="px-0 py-0"
       >
-        <div className="border-b-2 border-graphite-950 bg-white px-4 py-4">
+        <div className="border-b border-stone-300 bg-canvas px-4 py-4">
           <Image src="/buyer/brand/partsbazar360-horizontal.svg" alt="PartsBazar360" width={160} height={32} unoptimized className="h-8 w-auto" />
         </div>
         <div className="px-4 py-4">
@@ -835,7 +839,7 @@ export function Header({ categories }: { categories: HeaderFacet[] }) {
             <Link
               key={href}
               href={href}
-              className="flex min-h-12 items-center justify-between gap-3 border-b border-stone-300 text-sm font-bold text-slate-800"
+              className="flex min-h-12 items-center justify-between gap-3 border-b border-stone-300 text-sm font-light text-graphite-950"
             >
               {label}
               <ChevronRightIcon className="h-4 w-4 shrink-0 text-slate-400" />
@@ -845,7 +849,7 @@ export function Header({ categories }: { categories: HeaderFacet[] }) {
             <button
               type="button"
               onClick={logout}
-              className="flex min-h-12 w-full items-center justify-between gap-3 border-b border-stone-300 text-left text-sm font-bold text-slate-800"
+              className="flex min-h-12 w-full items-center justify-between gap-3 border-b border-stone-300 text-left text-sm font-light text-graphite-950"
             >
               Sign out
               <ChevronRightIcon className="h-4 w-4 shrink-0 text-slate-400" />
@@ -853,7 +857,7 @@ export function Header({ categories }: { categories: HeaderFacet[] }) {
           )}
           <a
             href="/seller"
-            className="flex min-h-12 items-center justify-between gap-3 border-b border-stone-300 text-sm font-bold text-slate-800"
+            className="flex min-h-12 items-center justify-between gap-3 border-b border-stone-300 text-sm font-light text-graphite-950"
           >
             Sell parts
             <ChevronRightIcon className="h-4 w-4 shrink-0 text-slate-400" />

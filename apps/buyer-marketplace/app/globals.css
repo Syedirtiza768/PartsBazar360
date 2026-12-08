@@ -31,7 +31,63 @@
   h2,
   h3,
   .font-display {
-    font-family: var(--font-display), "Arial Narrow", ui-sans-serif, system-ui, sans-serif;
+    font-family: var(--font-display), ui-sans-serif, system-ui, sans-serif;
+  }
+
+  /* Atelier: headings are light and set in sentence case, as on the luxury
+     marques' own sites (Bentley/Rolls-Royce set display type at 300). */
+  h1,
+  h2 {
+    font-weight: 300;
+    letter-spacing: -0.02em;
+  }
+}
+
+/*
+ * Atelier type retune for existing markup (2026-12-08).
+ * The storefront was built in a black, condensed, uppercase "workshop" voice
+ * (`font-display font-black uppercase`). Rather than rewrite ~90 call sites,
+ * these compound selectors (0-2-0 / 0-3-0, so they out-rank single
+ * utilities without !important) translate that voice:
+ *   - headings become light, sentence case, slightly tight;
+ *   - small uppercase labels stay uppercase but drop to medium with tracking.
+ */
+@layer components {
+  .font-display.font-black {
+    font-weight: 300;
+    letter-spacing: -0.015em;
+  }
+
+  .font-display.font-black.uppercase {
+    text-transform: none;
+  }
+
+  .font-black:is(.text-xs, .text-\[11px\], .text-\[10px\], .text-\[9px\]),
+  .font-display.font-black.uppercase:is(.text-xs, .text-\[11px\], .text-\[10px\], .text-\[9px\]) {
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+  }
+
+  .font-black:not(.font-display) {
+    font-weight: 600;
+  }
+
+  /* Every page title is light (cart, checkout, account, policies, search),
+     whatever weight utility its markup carries. h1 + class = 0-1-1. */
+  h1:is(.font-bold, .font-black, .font-semibold, .font-extrabold) {
+    font-weight: 300;
+    letter-spacing: -0.02em;
+  }
+
+  .eyebrow {
+    font-weight: 500;
+    letter-spacing: 0.22em;
+    color: theme("colors.slate.500");
+  }
+
+  .price {
+    font-weight: 500;
   }
 }
 
