@@ -748,7 +748,7 @@ export function Header({ categories }: { categories: HeaderFacet[] }) {
               <MenuIcon className="h-5 w-5" />
             </button>
             <Link href="/" className="flex min-h-touch min-w-0 shrink-0 items-center" aria-label="PartsBazar360 home">
-              <Image src="/buyer/brand/partsbazar360-horizontal.svg" alt="" width={160} height={32} unoptimized priority className="h-7 w-auto xs:h-8 sm:h-9" />
+              <Image src="/buyer/brand/pb360-luxury-horizontal.svg" alt="" width={143} height={48} unoptimized priority className="h-10 w-auto sm:h-11 lg:h-12" />
             </Link>
             <div className="hidden min-w-0 flex-1 md:block">
               <SearchBox categories={categories} />
@@ -824,7 +824,7 @@ export function Header({ categories }: { categories: HeaderFacet[] }) {
         bodyClassName="px-0 py-0"
       >
         <div className="border-b border-stone-300 bg-canvas px-4 py-4">
-          <Image src="/buyer/brand/partsbazar360-horizontal.svg" alt="PartsBazar360" width={160} height={32} unoptimized className="h-8 w-auto" />
+          <Image src="/buyer/brand/pb360-luxury-horizontal.svg" alt="PartsBazar360" width={143} height={48} unoptimized className="h-11 w-auto" />
         </div>
         <div className="px-4 py-4">
           <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-stone-300 bg-white px-3 py-2.5">

@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { brandPath, categoryPath } from "@repo/catalog-contracts";
 import { Arrow } from "@/components/luxury/Arrow";
@@ -66,8 +67,15 @@ export function Footer() {
     <footer className={`${s.root} ${s.carbon} mt-auto`}>
       <div className={`mx-auto max-w-wide gutter ${s.section} ${s.golden}`}>
         <div className="min-w-0">
-          <p className={s.label}>PartsBazar360</p>
-          <p className={`${s.heading} mt-[var(--lx-s1)] max-w-[18ch]`}>
+          <Image
+            src="/buyer/brand/pb360-luxury-horizontal-reversed.svg"
+            alt="PartsBazar360"
+            width={179}
+            height={60}
+            unoptimized
+            className="h-14 w-auto"
+          />
+          <p className={`${s.heading} mt-[var(--lx-s2)] max-w-[18ch]`}>
             Genuine parts, precisely matched.
           </p>
           <p className={`${s.muted} mt-[var(--lx-s1)] max-w-[46ch] leading-relaxed`}>
