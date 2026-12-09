@@ -1,6 +1,6 @@
 # api
 
-**Last reviewed:** 2026-12-06
+**Last reviewed:** 2026-12-10
 
 NestJS backend for the whole marketplace. Lives at `apps/api`.
 
@@ -611,6 +611,7 @@ repository deployment workflow.
 - The marketplace sync map is limited to Blackline US (`d16199c4-55b5-429e-ad27-892bed94e00d`) and Salvage US (`1ee76e27-7da8-4429-9cc7-0ee8be42c880`). The former SalvageA ID from the July baseline is superseded.
 - The bridge falls back to the read-only feed account when no `REALTRACK_BRIDGE_EMAIL` / `REALTRACK_BRIDGE_PASSWORD` override is configured. Bridge writes and optional eBay publishing still require a separately authorized account with `listings.create` and `ebay.publish`.
 - Verify one read-only feed page for each current store before any full marketplace sync. The full sync can change offer visibility for listings missing from the feed.
+- **Listing currency (2026-12-10):** eBay Motors US listings can be priced in GBP, EUR, AUD or CAD, and the feed reports this in `listing.currency`. The pull path (`IngestionProcessor.processListing`) converts the price to USD with `listingPriceUsd` (`listing-eligibility.util.ts`) before pricing the offer. The rates are the `FX_TO_AED` table in `checkout/currency.util.ts`. A listing priced in a currency with no rate is skipped and its offer deactivated, so the price is never guessed. `RawStagingListing` keeps the listing's own price and currency. The push path still accepts USD only.
 
 ## RealTrack listing bridge
 

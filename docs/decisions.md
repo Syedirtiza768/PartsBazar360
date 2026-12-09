@@ -1232,3 +1232,53 @@ fulfillment; staff reconcile it in Stripe.
 **Revisit when:** A requirement needs links tied to marketplace orders; then
 create them from the order's existing payment attempt and preserve its webhook,
 authorization, and idempotency checks.
+
+## 2026-12-09 — Repair Superior prices from the 2026-12-06 feed update; hide loss-making copies
+
+**Decision:** 45,743 `SellerOffer` rows were changed on prod in one transaction:
+- **Restore (27,507 Superior offers):** the 2026-12-06 update matched Superior's eBay JSON feeds (`BST.json`, `TNRU.json`, `YNTD.json`) to offers by seller SKU. SKUs are reused across items, so these offers got the price, stock, status and seller title of a different item (a fuel pump got a wheel bearing's data, a suspension arm got a Schneider Electric PLC's). They were set back to their pre-update price, stock, status and seller title from `superior_before.csv`.
+- **Convert (18,150 Superior offers):** the correctly matched offers, plus the 3,215 `DIRECT-20261206` offers, held the raw eBay price in USD, EUR, GBP or AUD in an AED field. Each price was multiplied by the rate for its eBay site, read from the record's category tree (USD 3.6725, EUR 3.98, GBP 4.65, AUD 2.40). The tree tells the site apart: `eBay Motors` = US, `Auto & Motorrad`/`Auto e moto` = DE/IT, `Vehicle Parts & Accessories:Car Parts…` = UK, `…:Car & Truck Parts…` = AU.
+- **Off sale (783 Superior offers):** any Superior offer whose price would still be under 5 AED was set `INACTIVE`, because those prices are below cost.
+- **Off sale (3 BLK/SAL engines):** the cheaper copies of the Bentley Bentayga engine (5,876 AED against 36,644 AED for other copies) and an Audi TT 3.2 long block (5,508 AED against 12,449–17,533 AED) were set `INACTIVE`.
+
+Each update ran only where the offer's price was still the value seen on 2026-12-09. SearchOutbox rows carry `reason = price-fix-2026-12-09`. The legacy `canonical_parts` index got the Superior-scoped upsert-only reindex. The 1,031 parts left with no active offer had their PDP caches purged through `/buyer/api/revalidate/`.
+
+**Why:** the update undersold matched Superior stock at about a quarter of its price, and gave about 25,000 offers another item's price and stock.
+
+**Undo:** the backup is `/home/ubuntu/backups/price-fix-20261209/offers_before.csv` on the prod host (id, tag, price, status, seller title, updatedAt, inventory quantities). The files that were applied are `price_fix_apply.csv` and `price_fix.sql` in the same folder. The build scripts are in `tmp/listing-audit-2026-12-09/price-fix/`.
+
+**Revisit when:** someone imports a Superior feed again. Match on SKU **and** part number or title, never on SKU alone. Convert by eBay site currency. Blackline/Salvage/STX prices still mirror eBay through RealTrack, so the $93.99 placeholders and the other ~4,100 duplicate copies more than 2× apart in price must be fixed on eBay or RealTrack. A later pull sync may set the 3 hidden engine offers `ACTIVE` again if their eBay listings change.
+
+## 2026-12-10 — Remove images, OE numbers, brands and fitment copied from the wrong item on 2026-12-06
+
+**Decision:** on 2026-12-06 the Superior gap-fill (`enrich_gap.cjs`) filled empty fields on 32,104 parts from feed records matched by SKU only. On prod, 13,767 of those parts had the copied value emptied again, because the record that supplied it is a different item:
+- `imageUrls`: 12,214 parts
+- `oeNumbers`: 3,244 parts
+- `brand`: 329 parts
+- fitment: 1,006 parts, 5,666 `TITLE_MVL` rows created 2026-12-06, plus their evidence rows
+
+How it was decided: the fill's own selection logic was replayed read-only with the app's helpers, to find the record that supplied each field. That record's title was then compared with the part's title, by part number, maker, pack size, foreign item (Schneider Electric, Bobcat and so on) and near-identical wording. In a 40-part sample about 38 were plainly another item. Values that came from a matching record were kept: 4,160 image sets, 2,241 OE lists and 607 fitment parts. These fields were empty before 2026-12-06, so emptying them returns each part to its prior state. The image update only ran where the part's first image was still the copied one. SearchOutbox `reason = gap-fill-mismatch-fix-2026-12-10`. The legacy `canonical_parts` index got the Superior-scoped upsert reindex, and all 13,767 PDP caches were purged.
+
+**Why:** product pages showed another item's photo (a Touareg control arm showed a Metzger A/C pressure line), and fitment claimed vehicles the part does not fit.
+
+**Undo:** the backups are in `/home/ubuntu/backups/image-fix-20261210/` on the prod host: `gap_parts_before.csv` (id, imageUrls, oeNumbers, brand), `gap_fitment_before.csv` and `gap_fitment_evidence_before.csv`. The applied files are `gap_fix.csv` and `gap_fix.sql`.
+
+**Revisit when:** someone sources images or fitment for these parts again. 12,214 of them now have no photo. Fill them only from a source matched on part number, not SKU.
+
+## 2026-12-10 — Hide listings with no photo; sync Blackline/Salvage prices to live eBay
+
+**Decision (no photo):** at the user's request, 20,466 active offers whose part has no image (`imageUrls` empty and no `ProductMedia` image) were set `INACTIVE`. All were Superior: TNRU 8,683, YNTD 7,823, PSRC 2,233, GEN 1,301, BST 426. 19,796 parts are left with no active offer. Those parts, and the 1,031 parts hidden in the 2026-12-09 price fix, were bulk-deleted from the legacy `canonical_parts` index. The upsert-only reindex never removes documents. After that, the legacy index holds exactly the 109,911 parts that are on sale. SearchOutbox `reason = hide-no-photo-2026-12-10` (the worker deletes their `canonical_parts_v3` docs), and their PDP caches were purged. The list and backup is `/home/ubuntu/backups/hide-no-photo-20261210/no_photo_listings.csv` on the prod host, also copied to `tmp/listing-audit-2026-12-09/no_photo_listings_hidden_2026-12-10.csv`. To re-list an offer, set it `ACTIVE` once it has a photo and reindex.
+
+**Decision (eBay prices):** BLK/SAL offers were compared, read-only, with RealTrack's live `ebay_published_listings`. Pull offers were matched on `sourceKey` = listing id, push offers on eBay item id. 54,292 of 80,777 matched; STX and 17,484 SAL offers have no RealTrack row. 9,725 active offers were set to the live eBay price. 7,855 of them were plain price drift, mostly about +5%. 1,870 were eBay Motors US listings priced in GBP, EUR or AUD that PartsBazar had labelled USD; they were converted to USD at the `currency.util` rates (GBP 1.266, EUR 1.084, AUD 0.654). Each update ran only where the price was still the value read. 33 moves larger than 2× either way were held for review in `tmp/listing-audit-2026-12-09/blk_sal_price_moves_for_review.csv`. Backup: `/home/ubuntu/backups/ebay-price-sync-20261210/mirror_offers_before.csv`. SearchOutbox `reason = ebay-price-sync-2026-12-10`.
+
+**Findings left as they are:** the $93.99 "placeholder" is the real eBay price on 13,221 of 13,276 matched listings, so PartsBazar mirrors eBay correctly and any repricing has to happen on eBay. 2,186 of the 2,544 duplicate copies more than 2× apart in price carry the same prices on eBay. Of the 3,234 offers that are ended or out of stock on eBay US, 3,068 are the 2026-12-07 re-listings for stock on other eBay sites, and 166 are not.
+
+**Revisit when:** the pull ingestion (`ingestion.processor.ts`) still stores `listing.price` as USD (`MARKETPLACE_CURRENCY`) whatever the listing's currency, so the 1,870 converted offers revert when their eBay listings next sync. It should convert by the listing currency, or skip non-USD listings the way the push path does (`realtrack-publish.validation.ts`).
+
+## 2026-12-10 — RealTrack pull converts listing prices to USD by the listing's currency
+
+**Decision:** `IngestionProcessor.processListing` now prices offers from `listingPriceUsd(listing)`, which converts `listing.price` from `listing.currency` (GBP, EUR, AUD or CAD) to USD at the `FX_TO_AED` rates. AUD 2.40 and CAD 2.65 were added to that table. A listing in a currency with no rate is skipped and its offer deactivated.
+
+**Why:** before this change, eBay Motors US listings priced in GBP, EUR or AUD were stored as USD with the bare number. On 2026-12-10, 1,870 BLK/SAL offers carried that error, for example a £320.89 part sold as $320.89. They were corrected by a one-off sync, and this change stops the next pull from undoing it.
+
+**Revisit when:** live FX rates are introduced. The table holds fixed approximations.

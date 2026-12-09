@@ -10,6 +10,9 @@ export const FX_TO_AED: Record<string, number> = {
   EUR: 3.98,
   GBP: 4.65,
   SAR: 0.979,
+  // Not charge currencies: eBay sites RealTrack listings can be priced in.
+  AUD: 2.4,
+  CAD: 2.65,
 };
 
 export function isChargeCurrency(value: unknown): value is ChargeCurrency {
