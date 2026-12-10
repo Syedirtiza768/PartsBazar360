@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is implemented on the branch and is not committed or deployed.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is implemented on the branch and is not committed or deployed.
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -423,7 +423,7 @@ Not tested: the fallback path on a real index outage; real devices, Safari, scre
 Still open in A3: cards show nothing when a part has no fitment data for the saved vehicle
 (2026-08-15 decision, owner's call).
 
-### Slice 3: honest no-match and adjusted states (implemented, not deployed)
+### Slice 3: honest no-match and adjusted states (deployed 2026-12-10)
 
 Covers plan item A2, and brings forward the spelling part of F7 because the index's own term
 suggester does it without a dictionary or a reindex.
@@ -471,5 +471,79 @@ Known limits:
 - Not done from A2: "nearest category". Category names did not match query words well enough to
   be worth showing.
 
-Not tested: the adjusted states in the deployed storefront (needs the API deployed); the
-`searchFailed` path against a real index outage; real devices, Safari, screen readers.
+**Deployed 2026-12-10** with `./update.sh api buyer-marketplace` (commit `e296870`; worker left
+running, no reindex or data change). Checked on the live site afterwards:
+
+- Live API (`live-check3.mjs`, output in `live-check3-out.txt`): all 26 cases return what the
+  pre-deploy run predicted, row for row with the table above. Every suggested search returns
+  exactly the count shown beside it. A no-match request takes 0.22 to 0.35 s end to end (0.76 s for the first one after the restart). Buyer
+  responses still carry no seller, SKU, feed-tag or donor fields.
+- The 102-query set re-run: 58 pass, 20 partial, 24 fail (after slice 1: 48, 14, 40; before any
+  change: 35, 14, 53). Ten moved from fail to pass (six misspellings, three "should return
+  nothing" queries, one universal part) and six from fail to partial (an honest zero with useful
+  suggestions where the part exists under another word). 74 of 102 returned exactly what they
+  did before. Results in `o1-after3.json`, `verdicts-after3.json`, `query-results-after3.md`.
+- Live storefront, desktop and 375 px: "hedlight toyota" shows 13 parts under "Showing results
+  for headlight toyota instead"; "tesla cybertruck windshield" names the unknown word and offers
+  two searches; clicking "camry radiator · 10 parts" lands on 10 parts; "alternator" in Camry
+  vehicle mode offers "Show 365 parts without your vehicle". No console errors, no API errors and
+  no slow-search warnings in the log.
+
+What still fails (24): vehicle-plus-part and synonym queries that need vocabulary (B5) or the
+parser (B2), the six Arabic and transliterated queries, compound typos, and two partial part
+numbers.
+
+Not tested: the `searchFailed` path against a real index outage; real devices, Safari, screen
+readers.
+
+### Slice 4: synonyms and regional terms at query time (implemented, not deployed)
+
+Brings forward the synonym part of B5. The owner chose this ahead of the label fixes on
+2026-12-10 because it was the largest remaining group of failures, and it turned out not to need
+a reindex.
+
+What changed: the search also matches listings that use an equivalent name, says so ("Also
+searched: hood for bonnet"), and lets the buyer switch that off. Rules are in
+`docs/decisions.md`.
+
+Checked by running the new service code read-only against the live index (output in
+`browse-syn-out.txt`):
+
+| Query pair | Live today | With slice 4 |
+|---|---|---|
+| `bonnet audi a6` / `hood audi a6` | 4 / 41 | 44 / 44 |
+| `boot lid mercedes` / `trunk lid mercedes` | 2 / 60 | 60 / 60 |
+| `windscreen wiper motor` / `windshield wiper motor` | 7 / 90 | 204 / 209 |
+| `silencer` / `muffler` | 65 / 66 | 130 / 130 |
+| `number plate light` / `license plate light` | 0 / 26 | 43 / 43 |
+| `tyre pressure sensor` / `tire pressure sensor` | 1 / 17 | 18 / 18 |
+| `lemforder controlarm` | 0 | 486 (as "control arm") |
+| `nissan patrol hedlight` | 0, with suggestions | 3 headlamp assemblies, spelling stated |
+| `damper bmw x5` | 3 | 5 |
+| `alternator` | 365 | 379 (adds "generator") |
+| `shock absorber` | 2,076 | 2,173 (adds "shock"; not struts or dampers) |
+
+Unchanged: `front bumper bmw x5 2015` 518, `lexus lx570 grille` 4, `wiper blade` 151, `coolant`
+1,171, `bumper` 2,229, part-number queries, and `bonnet audi a6` with synonyms off (4). An
+expanded search took 40 to 260 ms.
+
+What it showed about earlier zeros: `land cruiser headlight` and `land cruiser headlamp` both
+find nothing, so that zero is real stock, not vocabulary. `mercedes w222 headlight` still finds
+nothing although the part exists, because its listing does not say "W222".
+
+Tests: 21 new API tests (vocabulary rules, the added clause, facets, the off switch); all 828
+pass. `nest build` and `next build` succeed. The note and its link were checked in the local
+storefront at desktop and 375 px with the new field fed in (`slice4-preview.js`); the off switch
+survives filter and sort links.
+
+Known limits:
+
+- A bare ambiguous word still widens: "boot" alone also returns trunk and tailgate parts (3,151),
+  stated in the note and one click to switch off.
+- `damper bmw x5` (5) and `shock absorber bmw x5` (51) are not the same set, because a
+  four-word query needs only three of its words.
+- The twelve added regional groups are my reading of UK, US and Gulf trade usage and have not
+  been reviewed by anyone in the business.
+
+Not tested: the expanded results in the deployed storefront (needs the API deployed); real
+devices, Safari, screen readers.

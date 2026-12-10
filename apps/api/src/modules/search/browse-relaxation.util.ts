@@ -22,7 +22,7 @@
  */
 
 /** Words that carry no search meaning of their own. */
-const STOP_WORDS = new Set([
+export const STOP_WORDS: ReadonlySet<string> = new Set([
   'a',
   'an',
   'and',

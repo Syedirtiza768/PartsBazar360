@@ -309,6 +309,11 @@ export interface BrowseResponse {
   relaxation?: BrowseRelaxation;
   /** The search itself failed; not the same as an empty result. */
   searchFailed?: boolean;
+  /**
+   * Words of the query that were also searched under an equivalent name
+   * ("headlight" also as "headlamp"), so the page can say what was matched.
+   */
+  synonyms?: Array<{ term: string; also: string[] }>;
   /** Part numbers the API read out of the query (normalised). */
   partNumbers?: string[];
   /** The query was part numbers only; such a query is never relaxed. */

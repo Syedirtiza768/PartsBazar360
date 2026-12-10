@@ -223,6 +223,28 @@ export const SYNONYM_GROUPS: readonly (readonly string[])[] = [
   ['steering wheel', 'steering'],
   ['seat belt', 'seatbelt', 'safety belt'],
   ['air bag', 'airbag', 'srs airbag'],
+  // Regional spellings and trade words (UK / US / Gulf usage). Added
+  // 2026-12-10 after the search audit: buyers typed these and listings used
+  // the other form.
+  [
+    'license plate light',
+    'license plate lamp',
+    'licence plate light',
+    'licence plate lamp',
+    'number plate light',
+    'number plate lamp',
+  ],
+  ['license plate', 'licence plate', 'number plate', 'registration plate'],
+  ['tire', 'tyre'],
+  ['gearbox', 'transmission'],
+  ['turn signal', 'indicator', 'blinker'],
+  ['parking brake', 'handbrake', 'hand brake', 'emergency brake'],
+  ['fuel tank', 'petrol tank', 'gas tank'],
+  ['grille', 'grill'],
+  ['brake caliper', 'brake calliper', 'caliper', 'calliper'],
+  ['light', 'lamp'],
+  ['aluminum', 'aluminium'],
+  ['center', 'centre'],
 ];
 
 /** Lowercased term → its synonym group (including itself). Built once. */

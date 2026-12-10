@@ -213,6 +213,9 @@ export class SearchController implements OnModuleDestroy {
     // Interchange search is on unless explicitly disabled (?includeInterchange=false),
     // so a superseded part number resolves by default.
     @Query('includeInterchange') includeInterchange?: string,
+    // Equivalent part names are searched unless the buyer switches them off
+    // (?synonyms=off).
+    @Query('synonyms') synonyms?: string,
   ) {
     // A vehicle is a filter on the same browse query, not a separate search.
     // The old dedicated path ignored category, brand, price, condition and
@@ -253,6 +256,7 @@ export class SearchController implements OnModuleDestroy {
       page: pageNum,
       limit: resolvedLimit,
       includeInterchange,
+      synonyms: synonyms === 'off' ? 'off' : undefined,
     });
     if (!isCountOnly) {
       const cached = await this.cacheGet<any>(cacheK);
@@ -276,6 +280,7 @@ export class SearchController implements OnModuleDestroy {
       page: pageNum,
       limit: resolvedLimit,
       includeInterchange: includeInterchange !== 'false',
+      includeSynonyms: synonyms !== 'off',
       includeFacets: !isCountOnly,
     });
     if (isCountOnly) {

@@ -91,6 +91,20 @@ shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
 
+## 2026-12-10 buyer search: synonyms
+
+`GET /search/parts` also matches listings that name a part differently. The vocabulary is
+`SYNONYM_GROUPS` in `search/query/automotive-vocabulary.ts`; the query-side reading of it is
+`search/browse-synonyms.util.ts` (longest phrase first, one-way words, run-together spellings).
+
+- The typed query is unchanged; a `synonym` clause is added to it (phrase match on `title` and
+  `category`, every other word still required, half weight).
+- Response field `synonyms: [{ term, also: [...] }]` lists what was also searched. Absent when
+  nothing was expanded.
+- `?synonyms=off` switches it off. A query that is only part numbers is never expanded.
+- To add a pair, add a group to `SYNONYM_GROUPS`. If one of the words means several things on
+  its own, add it to `ONE_WAY_TERMS` in the util.
+
 ## 2026-12-10 buyer search: no-match handling
 
 `GET /search/parts` no longer pads an empty result with loosely related parts. When a

@@ -20,7 +20,11 @@ import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { Pagination } from "@/components/Pagination";
 import { VehicleModeBanner } from "@/components/VehicleModeBanner";
 import { VehicleScopeLink } from "@/components/VehicleScopeLink";
-import { SearchAdjustedNotice, SearchNoMatch } from "@/components/SearchNoMatch";
+import {
+  SearchAdjustedNotice,
+  SearchAlsoSearched,
+  SearchNoMatch,
+} from "@/components/SearchNoMatch";
 import { FilterDrawer } from "@/components/FilterDrawer";
 import { QuickFilterRow } from "@/components/FilterSectionsClient";
 import {
@@ -60,6 +64,8 @@ interface SearchPageProps {
     page?: string;
     pageSize?: string;
     includeInterchange?: string;
+    /** "off" = match the buyer's own words only, no equivalent part names. */
+    synonyms?: string;
   }>;
 }
 
@@ -84,6 +90,7 @@ async function getResults(
   // Only send when the buyer opted out — the API defaults interchange on.
   if (params.includeInterchange === "false")
     qs.set("includeInterchange", "false");
+  if (params.synonyms === "off") qs.set("synonyms", "off");
   qs.set("pageSize", String(resolvePageSize(params.pageSize)));
 
   try {
@@ -223,6 +230,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           maxPrice: params.maxPrice,
           sort: params.sort,
           includeInterchange: params.includeInterchange,
+          synonyms: params.synonyms === "off" ? "off" : undefined,
           pageSize: params.pageSize,
         },
         { page: String(totalPages) },
@@ -244,6 +252,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     maxPrice: params.maxPrice,
     sort: params.sort,
     includeInterchange: params.includeInterchange,
+    synonyms: params.synonyms === "off" ? "off" : undefined,
     pageSize: params.pageSize,
   };
 
@@ -381,6 +390,15 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
             . Spaces, dashes and letter case are ignored.
           </p>
         )}
+        {params.q &&
+          results &&
+          (params.synonyms === "off" || (results.synonyms?.length ?? 0) > 0) && (
+            <SearchAlsoSearched
+              synonyms={results.synonyms ?? []}
+              off={params.synonyms === "off"}
+              params={paramsShape}
+            />
+          )}
         {showFilters && (
           <div className="hidden lg:block">
             <QuickFilterRow facets={facets} params={paramsShape} resultCount={resultCount} />

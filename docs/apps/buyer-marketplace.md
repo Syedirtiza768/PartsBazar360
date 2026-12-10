@@ -46,6 +46,14 @@ should also use `transaction_id` as its idempotency key.
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
 
+## 2026-12-10 search: "Also searched" note
+
+When the API reports `synonyms`, the search page shows "Also searched: hood for “bonnet”." with
+a link "Use my exact words only", which adds `synonyms=off` to the URL. With it off the page says
+so and offers "Include other names for the same part". The parameter is carried through filter,
+sort and paging links like the other search parameters (`SearchAlsoSearched` in
+`components/SearchNoMatch.tsx`).
+
 ## 2026-12-10 search: no-match and adjusted states
 
 `components/SearchNoMatch.tsx` renders what the API's `relaxation` object says:

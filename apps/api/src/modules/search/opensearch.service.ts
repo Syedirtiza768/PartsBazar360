@@ -3,7 +3,13 @@ import { Client } from '@opensearch-project/opensearch';
 import { normalizePartNumber } from '../catalog-import/part-normalization.util';
 import { partNumberVariants } from './query/part-number.util';
 import {
+  SynonymSegment,
+  analyseSynonyms,
+  displayVariants,
+} from './browse-synonyms.util';
+import {
   AppliedRelaxation,
+  STOP_WORDS,
   RelaxationAlternative,
   RelaxationCandidate,
   SpellingOption,
@@ -96,6 +102,12 @@ export interface BrowseResult {
    */
   searchFailed?: boolean;
   /**
+   * Words or phrases of the query that were also searched under an
+   * equivalent name ("headlight" also as "headlamp"), so the buyer UI can
+   * say what was matched. Absent when nothing was expanded.
+   */
+  synonyms?: Array<{ term: string; also: string[] }>;
+  /**
    * True when the requested page sits beyond the offset result window. The
    * response still carries the TRUE total (never a fake 0) so the UI can
    * recover to the last valid page instead of claiming the catalog is empty.
@@ -159,6 +171,66 @@ const BROWSE_TEXT_FIELDS = [
   'manufacturerPartNumber^3',
   'oeNumbers^2',
 ];
+
+/** Where an equivalent phrase is looked for. Identifier fields are left out. */
+const SYNONYM_TEXT_FIELDS = ['title^2', 'category'];
+
+/** The synonym segments of a query that actually have another name. */
+function expandableSynonyms(text: string): {
+  segments: SynonymSegment[];
+  rest: string[];
+} | null {
+  const analysis = analyseSynonyms(text);
+  if (!analysis.segments.some((segment) => segment.variants.length > 0))
+    return null;
+  return {
+    segments: analysis.segments,
+    rest: analysis.rest.filter((word) => !STOP_WORDS.has(word)),
+  };
+}
+
+/**
+ * Adds listings that name the same thing differently. Each phrase of the
+ * query that has equivalents must appear as itself or as one of them, and
+ * every other word of the query must still be present. It is an addition to
+ * the typed query, never a replacement, and it scores below it so a listing
+ * in the buyer's own words ranks first.
+ */
+function synonymClause(text: string): any | null {
+  const expandable = expandableSynonyms(text);
+  if (!expandable) return null;
+  return {
+    bool: {
+      must: [
+        ...expandable.segments.map((segment) => ({
+          bool: {
+            should: [segment.term, ...segment.variants].map((phrase) => ({
+              multi_match: {
+                query: phrase,
+                type: 'phrase',
+                fields: SYNONYM_TEXT_FIELDS,
+              },
+            })),
+            minimum_should_match: 1,
+          },
+        })),
+        ...(expandable.rest.length
+          ? [
+              {
+                multi_match: {
+                  query: expandable.rest.join(' '),
+                  fields: BROWSE_TEXT_FIELDS,
+                  minimum_should_match: '100%',
+                },
+              },
+            ]
+          : []),
+      ],
+      boost: 0.5,
+      _name: 'synonym',
+    },
+  };
+}
 
 @Injectable()
 export class OpenSearchService implements OnModuleInit {
@@ -637,6 +709,12 @@ export class OpenSearchService implements OnModuleInit {
     includeInterchange?: boolean;
     /** Count previews do not need the comparatively expensive facet aggregations. */
     includeFacets?: boolean;
+    /**
+     * Also match listings that name the part differently ("headlamp" for
+     * "headlight"). Default true; a buyer can switch it off to see only
+     * listings in their own words.
+     */
+    includeSynonyms?: boolean;
   }): Promise<BrowseResult> {
     const {
       q,
@@ -645,6 +723,7 @@ export class OpenSearchService implements OnModuleInit {
       limit = 24,
       includeInterchange = true,
       includeFacets = true,
+      includeSynonyms = true,
     } = opts;
 
     const pageNum = Math.max(1, Math.floor(page || 1));
@@ -786,6 +865,12 @@ export class OpenSearchService implements OnModuleInit {
             _name: 'interchange',
           },
         });
+      }
+      // Equivalent names ("headlight" / "headlamp", "bonnet" / "hood"). Not
+      // for a query that is only part numbers.
+      if (includeSynonyms && !ids.identifierOnly) {
+        const synonyms = synonymClause(qq);
+        if (synonyms) should.push(synonyms);
       }
       return { bool: { should, minimum_should_match: 1 } };
     };
@@ -1535,6 +1620,18 @@ export class OpenSearchService implements OnModuleInit {
       // The adjusted query was counted a moment ago; if it now finds nothing
       // (the index moved), do not claim results are being shown for it.
       if (relaxed && total === 0) relaxed = false;
+      // What was also searched, for the query the results are actually for.
+      const shownQuery =
+        relaxed && relaxation?.applied ? relaxation.applied.query : (q ?? '');
+      const synonymsUsed =
+        hasQuery && includeSynonyms && total > 0 && !identifiers.identifierOnly
+          ? (expandableSynonyms(shownQuery)?.segments ?? [])
+              .map((segment) => ({
+                term: segment.term,
+                also: displayVariants(segment),
+              }))
+              .filter((entry) => entry.also.length > 0)
+          : [];
 
       const aggsBody = (response.body.aggregations?.all ??
         response.body.aggregations ??
@@ -1580,6 +1677,7 @@ export class OpenSearchService implements OnModuleInit {
         facets,
         relaxed,
         ...(relaxation ? { relaxation } : {}),
+        ...(synonymsUsed.length ? { synonyms: synonymsUsed } : {}),
         ...(identifiers.partNumbers.length
           ? {
               partNumbers: identifiers.partNumbers,

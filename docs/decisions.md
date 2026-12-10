@@ -2,6 +2,42 @@
 
 **Last reviewed:** 2026-12-10
 
+## 2026-12-10 — Synonyms are applied at query time on the live buyer search
+
+**Context:** sellers name the same part differently, and the buyer search matched only the
+buyer's own words. Live on 2026-12-10: "bonnet audi a6" found 4 parts and "hood audi a6" 41;
+"number plate light" 0 and "license plate light" 26; "tyre pressure sensor" 1 and "tire pressure
+sensor" 17; "silencer" 65 and "muffler" 66, with no overlap. The 53 curated synonym groups in
+`search/query/automotive-vocabulary.ts` were read only by `/v1/search`, which the storefront
+does not call. The plan had this under B5, behind a reindex.
+
+**Decision:** expand at query time in `browseParts`, with no index change.
+
+1. `browse-synonyms.util.ts` finds the phrases of a query that have equivalents (longest phrase
+   first, at most three per query) and also links run-together spellings ("landcruiser" and
+   "land cruiser", "controlarm" and "control arm").
+2. The typed query is kept exactly as it was. One clause is added: each such phrase must appear
+   as itself or an equivalent, as a phrase in the title or category, and every other word of the
+   query must still be present. It scores at half weight, so listings in the buyer's own words
+   rank first. The result set can only grow, and only by listings that name the same part.
+3. Nine words are one-way (`boot`, `cat`, `damper`, `guard`, `indicator`, `rotor`, `steering`,
+   `strut`, `wing`): typing one finds its equivalents, but a search for the unambiguous name does
+   not pull them in. Found on live data: with `strut` and `damper` two-way, "shock absorber"
+   grew from 2,076 to 3,247 parts, most of the extra being tailgate struts and vibration dampers.
+4. Twelve regional groups were added to the shared vocabulary (number/license plate, tyre/tire,
+   gearbox/transmission, turn signal/blinker, handbrake/parking brake, grille/grill, light/lamp,
+   caliper, fuel tank, aluminium, centre). `/v1/search` and the staff search read the same file.
+5. The response lists what was also searched (`synonyms`), the page shows it, and
+   `?synonyms=off` restricts the search to the buyer's own words.
+
+**Why query time:** it needs no reindex and no downtime, it can be changed and rolled back with a
+deploy, and the groups are small. Index-time synonyms stay an option when the storefront moves
+to `/v1/search` (B2).
+
+**Not covered:** Arabic and transliterated terms (owner decision D3), stemming ("pad" and "pads"
+are handled only where a group lists both), and vehicle or condition words, which need the
+query parser.
+
 ## 2026-12-10 — A search that matches nothing says so; adjustments are stated
 
 **Context:** when a buyer query matched nothing, `browseParts` retried it at

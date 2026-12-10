@@ -53,6 +53,60 @@ export function SearchAdjustedNotice({
 }
 
 /**
+ * Says which other names the search also covered, and lets the buyer switch
+ * that off. Sellers name the same part differently ("headlamp", "head light"),
+ * so these are searched by default; the buyer should still be able to see only
+ * listings in their own words.
+ */
+export function SearchAlsoSearched({
+  synonyms,
+  off,
+  params,
+}: {
+  synonyms: Array<{ term: string; also: string[] }>;
+  off: boolean;
+  params: SearchParamsShape;
+}) {
+  if (off) {
+    return (
+      <p className="text-xs text-graphite-600">
+        Showing only listings that use your exact words.{" "}
+        <Link
+          href={buildHref(params, { synonyms: undefined })}
+          rel="nofollow"
+          className="font-semibold text-brand-600 hover:text-brand-700"
+        >
+          Include other names for the same part
+        </Link>
+      </p>
+    );
+  }
+  if (synonyms.length === 0) return null;
+  return (
+    <p className="text-xs text-graphite-600">
+      Also searched:{" "}
+      {synonyms.map((entry, index) => (
+        <span key={entry.term}>
+          {index > 0 ? "; " : ""}
+          <span className="font-semibold text-slate-900">
+            {entry.also.slice(0, 4).join(", ")}
+          </span>{" "}
+          for “{entry.term}”
+        </span>
+      ))}
+      .{" "}
+      <Link
+        href={buildHref(params, { synonyms: "off" })}
+        rel="nofollow"
+        className="font-semibold text-brand-600 hover:text-brand-700"
+      >
+        Use my exact words only
+      </Link>
+    </p>
+  );
+}
+
+/**
  * A descriptive search that matched nothing. Nothing unrelated is shown in
  * its place: the page says which words no listing mentions (or that the words
  * never appear together) and offers the closest shorter searches, each with
@@ -115,6 +169,7 @@ export function SearchNoMatch({
               q: params.q,
               vehicleConfigId: params.vehicleConfigId,
               includeInterchange: params.includeInterchange,
+              synonyms: params.synonyms,
             },
             {},
           )}
