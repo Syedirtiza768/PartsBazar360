@@ -10,7 +10,16 @@ import { useGarage, vehicleFullLabel } from "@/lib/garage-context";
  * The label comes from the device garage; unknown config ids (e.g. shared
  * links) still get an honest generic banner.
  */
-export function VehicleModeBanner({ configId, compact = false }: { configId: string; compact?: boolean }) {
+export function VehicleModeBanner({
+  configId,
+  compact = false,
+  allPartsHref = "/search",
+}: {
+  configId: string;
+  compact?: boolean;
+  /** Where "Show all parts" goes: the same search without the vehicle. */
+  allPartsHref?: string;
+}) {
   const { vehicles, ready } = useGarage();
   const vehicle = ready ? vehicles.find((v) => v.configId === configId) : null;
 
@@ -26,7 +35,7 @@ export function VehicleModeBanner({ configId, compact = false }: { configId: str
           </p>
           <p className={compact ? "sr-only" : "mt-0.5 flex items-center gap-1 text-xs text-amber-800"}>
             <InfoIcon className="h-3.5 w-3.5" />
-            Showing catalog compatibility matches. Confirm exact fit before ordering.
+            Showing parts with a catalog compatibility entry for this vehicle. Parts without fitment data are not listed here. Confirm exact fit before ordering.
           </p>
         </div>
       </div>
@@ -38,7 +47,8 @@ export function VehicleModeBanner({ configId, compact = false }: { configId: str
           Change vehicle
         </Link>
         <Link
-          href="/search"
+          href={allPartsHref}
+          rel="nofollow"
           className="inline-flex items-center gap-1 text-sm font-medium text-graphite-600 transition-colors hover:text-slate-700"
         >
           <XIcon className="h-4 w-4" />

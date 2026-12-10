@@ -10,9 +10,16 @@ import { partTypeLabel } from "@repo/catalog-contracts";
 export type SearchParamsShape = Record<string, string | undefined>;
 
 export type FacetField =
-  "category" | "categoryGroup" | "brand" | "make" | "partType" | "sourceTag";
+  | "condition"
+  | "category"
+  | "categoryGroup"
+  | "brand"
+  | "make"
+  | "partType"
+  | "sourceTag";
 
 export type FilterGroupId =
+  | "condition"
   | "category"
   | "partType"
   | "brand"
@@ -22,6 +29,7 @@ export type FilterGroupId =
   | "interchange";
 
 export const MULTI_SELECT_FIELDS: FacetField[] = [
+  "condition",
   "category",
   "categoryGroup",
   "brand",
@@ -35,6 +43,8 @@ export const FILTER_GROUPS: Array<{
   title: string;
   quick: boolean;
 }> = [
+  // First, because new-versus-used is the first thing most buyers decide.
+  { id: "condition", title: "Condition", quick: true },
   { id: "category", title: "Category", quick: true },
   { id: "partType", title: "Part Type", quick: true },
   { id: "brand", title: "Brand", quick: true },
@@ -102,8 +112,22 @@ export function toggleCsv(
   return next.length > 0 ? next.join(",") : undefined;
 }
 
+const CONDITION_LABELS: Record<string, string> = {
+  NEW: "New",
+  USED: "Used",
+  REMANUFACTURED: "Remanufactured",
+  REFURBISHED: "Refurbished",
+};
+
+/** Buyer wording for an offer condition code ("USED" -> "Used"). */
+export function conditionLabel(value: string): string {
+  return CONDITION_LABELS[value.toUpperCase()] ?? value;
+}
+
 export function displayLabelFor(field: FacetField, name: string): string {
-  return field === "partType" ? partTypeLabel(name) : name;
+  if (field === "partType") return partTypeLabel(name);
+  if (field === "condition") return conditionLabel(name);
+  return name;
 }
 
 export function paramsToFilterState(params: SearchParamsShape): FilterState {
@@ -245,6 +269,8 @@ export function groupSelectionSummary(
       return priceStateLabel(state) ?? empty;
     case "interchange":
       return state.includeInterchange ? "Interchange included" : "Exact only";
+    case "condition":
+      return summarize(state.condition, "condition");
     case "partType":
       return summarize(state.partType, "partType");
     case "brand":

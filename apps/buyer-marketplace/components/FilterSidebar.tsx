@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { XIcon } from "@repo/ui/icons";
-import { partTypeLabel } from "@repo/catalog-contracts";
 import {
   buildHref,
   csvList,
@@ -8,6 +7,7 @@ import {
   countActiveFilters,
   clearFiltersHref,
   priceFilterLabel,
+  displayLabelFor,
   MULTI_SELECT_FIELDS,
   type SearchParamsShape,
 } from "@/lib/filter-params";
@@ -47,7 +47,7 @@ export function ActiveFilterChips({
       chips.push({
         field,
         value,
-        label: field === "partType" ? partTypeLabel(value) : value,
+        label: displayLabelFor(field, value),
       });
     }
   }

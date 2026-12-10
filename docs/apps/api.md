@@ -91,6 +91,26 @@ shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
 
+## 2026-12-10 buyer search: one browse query
+
+`GET /search/parts` now runs every request through `OpenSearchService.browseParts`.
+
+- `vehicleConfigId` is a filter (`term` on `fitments`), combined with every other filter. The
+  response is the normal browse envelope, with facets, in vehicle mode too.
+- `condition` (comma list of `NEW`, `USED`, `REMANUFACTURED`, `REFURBISHED`) filters the nested
+  offer, together with price and source tag, so all three constrain the same offer. Cards are
+  priced from the matching offers (`sanitizeSearchItems` takes `conditions`).
+- `facets.conditions` counts parts with at least one offer in that condition.
+- Facets are computed under a `global` aggregation so a facet's own selection does not remove its
+  other options.
+- Identifiers: `browse-identifiers.util.ts` reads part numbers out of the query, whatever the
+  separators, prefixes ("OEM", "part no") or surrounding words, and treats a comma-separated list
+  as several numbers. The response carries `partNumbers` (normalised) and `identifierQuery`
+  (the query was numbers only; it is not relaxed, so an unknown number returns zero).
+- `partNumberVariants` also offers the `A`-prefixed form of a bare ten-digit number.
+
+Live index facts behind this are in `docs/decisions.md` (2026-12-10).
+
 ## 2026-10-09 buyer safety projections
 
 Buyer-facing search responses are allowlisted in

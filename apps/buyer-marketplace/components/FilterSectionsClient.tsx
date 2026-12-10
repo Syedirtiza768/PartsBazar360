@@ -691,6 +691,7 @@ function FilterGroupBody({
     Exclude<FilterGroupId, "category" | "price" | "interchange">,
     Facet[]
   > = {
+    condition: facets.conditions ?? [],
     partType: facets.partTypes ?? [],
     brand: facets.brands ?? [],
     make: facets.makes ?? [],
@@ -716,6 +717,7 @@ function groupAvailable(
   if (groupId === "interchange") return Boolean(params.q);
   if (groupId === "price") return true;
   if (groupId === "category") return (facets.categoryGroups ?? []).length > 0;
+  if (groupId === "condition") return (facets.conditions ?? []).length > 0;
   if (groupId === "partType") return (facets.partTypes ?? []).length > 0;
   if (groupId === "brand") return (facets.brands ?? []).length > 0;
   if (groupId === "make") return (facets.makes ?? []).length > 0;

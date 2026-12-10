@@ -91,6 +91,7 @@ const TAXONOMY_FILTER_KEYS = [
   "brand",
   "make",
   "partType",
+  "condition",
   "sourceTag",
   "minPrice",
   "maxPrice",

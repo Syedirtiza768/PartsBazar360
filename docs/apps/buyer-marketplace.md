@@ -1,6 +1,6 @@
 # buyer-marketplace
 
-**Last reviewed:** 2026-12-08
+**Last reviewed:** 2026-12-10
 
 Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-marketplace`, Next.js, dev port 3000.
 
@@ -45,6 +45,25 @@ should also use `transaction_id` as its idempotency key.
   the Hex P symbol on petrol (see [[../brand/partsbazar360-logo]]). The header and
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
+
+## 2026-12-10 search: condition filter, vehicle mode, part-number states
+
+Audit and plan: `docs/audits/SEARCH_NAV_AUDIT_AND_PLAN_2026-12-10.md`.
+
+- **Condition** is a filter group (first in the quick row and the drawer) with the URL parameter
+  `condition`, on search and taxonomy pages. It appears only when the API returns condition
+  counts.
+- **Vehicle mode** (`?vehicleConfigId=`) keeps the query, filters, sort and page size. The heading
+  reads "Parts listed for your vehicle", not "fit": the listing is catalog compatibility entries.
+  The banner states that parts without fitment data are not listed there. "Show all parts" removes
+  only the vehicle.
+- **`VehicleScopeLink`** appears on a search that is not narrowed to a vehicle when the garage
+  has an active one. It shows how many of the current results are listed for that vehicle and
+  links to the narrowed search. The vehicle is offered, never applied silently, because most
+  listings have no fitment data.
+- **Part numbers:** when the API reads identifiers out of the query the page shows them ("Read as
+  part number: 5211960481"). A number-only query with no listing gets its own empty state instead
+  of "related parts".
 
 ## 2026-12-08 Atelier storefront redesign
 

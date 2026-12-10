@@ -38,7 +38,16 @@ describe('partNumberVariants', () => {
   });
 
   it('does not invent variants for a clean number', () => {
-    expect(partNumberVariants('8640112020')).toEqual(['8640112020']);
+    expect(partNumberVariants('8R0807453C')).toEqual(['8R0807453C']);
+  });
+
+  it('offers the Mercedes A-prefixed form of a bare ten-digit number', () => {
+    // Live on 2026-12-10: "2128200139" returned nothing while the listing is
+    // stored as "A2128200139".
+    expect(partNumberVariants('2128200139')).toEqual([
+      '2128200139',
+      'A2128200139',
+    ]);
   });
 });
 

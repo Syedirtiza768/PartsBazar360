@@ -1,6 +1,56 @@
 # Decision log
 
-**Last reviewed:** 2026-12-08
+**Last reviewed:** 2026-12-10
+
+## 2026-12-10 — Buyer search: vehicle is a filter, condition lives on the offer, identifiers are read out of the query
+
+**Context:** a read-only look at the production indexes on 2026-12-10 explained three storefront
+failures found by the search and navigation audit
+(`docs/audits/SEARCH_NAV_AUDIT_AND_PLAN_2026-12-10.md`):
+
+- `canonical_parts` maps `fitments` as a plain keyword (68,025 documents, 40,096 vehicle
+  configurations), but vehicle search filtered on `fitments.keyword`, a sub-field that does not
+  exist. Every vehicle returned zero parts.
+- The part-level `conditions` field is mapped but empty on all 106,671 documents, so the
+  `conditions.keyword` filter returned zero for NEW and for USED. The nested `offers.condition`
+  is populated (29,145 NEW, 77,517 USED, 9 REMANUFACTURED).
+- Only 28,784 documents carry `normalizedPartNumbers`; the rest were written by the bulk reindex
+  script with the field empty. A dashed, spaced or prefixed number therefore matched nothing.
+
+**Decision:**
+
+1. A `vehicleConfigId` is one more filter on `browseParts`. The separate
+   `searchCompatibleParts` branch in the controller is gone, so vehicle mode has facets, sorting,
+   price and condition filters and the relaxed retry.
+2. The condition filter, its facet and the price sort use the nested `offers.condition`. The
+   facet counts parts through `reverse_nested`, not offers.
+3. Part numbers are extracted from the query (`browse-identifiers.util.ts`) and probed on
+   `oeNumbers` and `manufacturerPartNumber.keyword` as well as `normalizedPartNumbers`,
+   including a separator-insensitive regular expression. A query that is only identifiers must
+   match all of its text and is never relaxed.
+4. Facet aggregations run under a `global` aggregation. Each facet already re-applied every
+   filter except its own, but ran inside the filtered result set, so choosing one make hid the
+   others and choosing "New" hid "Used".
+
+**Why query-side:** all four work against the index as it is today, so none needs a reindex or a
+data change. Identifier matching stays exact apart from separators and case; nothing is fuzzy.
+
+**Trade-offs:**
+
+- The regular-expression probe is capped at six number forms per query and skips values shorter
+  than six characters. A number that exists only in a title, typed without its separators, still
+  needs the normalised field (a reindex).
+- Vehicle mode lists parts with a catalog compatibility entry, which includes title-derived
+  fitment. The page says "listed for your vehicle" and cards say "Likely fit" at most. A positive
+  exact-fit label still requires an approved source (2026-10-09 entry). Parts with no fitment data
+  are not in vehicle mode yet; the storefront offers the vehicle as an optional narrowing and
+  states that limit on the page.
+- `global` facets cost one extra pass per facet. The replayed requests took 15 to 70 ms on production
+  data.
+
+**Revisit when:** `parts_search` is completed and the storefront moves to `/v1/search` (plan
+stage B). The part-level `conditions` roll-up and `normalizedPartNumbers` should be filled by
+the next legacy reindex either way.
 
 ## 2026-12-08 — Storefront retheme via buyer-only token overrides, not the shared preset
 

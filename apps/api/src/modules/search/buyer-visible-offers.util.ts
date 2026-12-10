@@ -91,6 +91,8 @@ export type SearchItemLike = {
 
 export type OfferFilterConstraints = {
   sourceTags?: string[];
+  /** Offer conditions the buyer filtered to (NEW, USED, ...). */
+  conditions?: string[];
   minPrice?: number;
   maxPrice?: number;
 };
@@ -351,10 +353,20 @@ export function sanitizeSearchItem<T extends SearchItemLike>(
   const selectedTags = new Set(
     (constraints.sourceTags || []).map((tag) => tag.toUpperCase()),
   );
+  // With a condition filter the card must price the offer the buyer asked
+  // for: a "New" filter showing a part's cheaper used offer would misstate
+  // both the price and the condition.
+  const selectedConditions = new Set(
+    (constraints.conditions || []).map((value) => value.toUpperCase()),
+  );
   const filtered = (item.offers || []).filter(isBuyerVisibleIndexedOffer);
   const offers = applySuperiorPriority(filtered)
     .filter((offer) => {
       const price = Number(offer.price);
+      if (selectedConditions.size > 0) {
+        const offerCondition = String(offer.condition || '').toUpperCase();
+        if (!selectedConditions.has(offerCondition)) return false;
+      }
       if (selectedTags.size > 0) {
         const tag = String(offer.sourceTag || '').toUpperCase();
         if (!selectedTags.has(tag)) return false;

@@ -19,6 +19,7 @@ import { SortSelect } from "@/components/SortSelect";
 import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { Pagination } from "@/components/Pagination";
 import { VehicleModeBanner } from "@/components/VehicleModeBanner";
+import { VehicleScopeLink } from "@/components/VehicleScopeLink";
 import { FilterDrawer } from "@/components/FilterDrawer";
 import { QuickFilterRow } from "@/components/FilterSectionsClient";
 import {
@@ -50,6 +51,7 @@ interface SearchPageProps {
     brand?: string;
     make?: string;
     partType?: string;
+    condition?: string;
     sourceTag?: string;
     minPrice?: string;
     maxPrice?: string;
@@ -72,6 +74,7 @@ async function getResults(
   if (params.brand) qs.set("brand", params.brand);
   if (params.make) qs.set("make", params.make);
   if (params.partType) qs.set("partType", params.partType);
+  if (params.condition) qs.set("condition", params.condition);
   if (params.sourceTag) qs.set("sourceTag", params.sourceTag);
   if (params.minPrice) qs.set("minPrice", params.minPrice);
   if (params.maxPrice) qs.set("maxPrice", params.maxPrice);
@@ -167,9 +170,9 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 
   const results = await getResults(params);
 
-  // Browse returns post-filter facets scoped to the active filters, so counts
-  // always agree with the visible result set (the old sidebar's global counts
-  // were contradictory). Fitment mode returns no facets.
+  // Browse returns facets scoped to the other active filters, so counts agree
+  // with the visible result set. Vehicle mode is the same query with one more
+  // filter, so it has facets and sorting too.
   const facets: FacetsResponse = results?.facets ?? {
     brands: [],
     categories: [],
@@ -210,6 +213,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           brand: params.brand,
           make: params.make,
           partType: params.partType,
+          condition: params.condition,
           sourceTag: params.sourceTag,
           minPrice: params.minPrice,
           maxPrice: params.maxPrice,
@@ -230,6 +234,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     brand: params.brand,
     make: params.make,
     partType: params.partType,
+    condition: params.condition,
     sourceTag: params.sourceTag,
     minPrice: params.minPrice,
     maxPrice: params.maxPrice,
@@ -249,15 +254,25 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
       facets.brands.length > 0 ||
       facets.makes.length > 0 ||
       facets.partTypes.length > 0 ||
+      (facets.conditions ?? []).length > 0 ||
       facets.sourceTags.length > 0);
   const resultCount = results?.total;
   const interchangeOff = params.includeInterchange === "false";
   const isAtLeast = results?.totalRelation === "gte";
   // Only meaningful for a keyword search — a filter-only browse is never relaxed.
   const isRelaxed = Boolean(results?.relaxed && params.q && results.total > 0);
+  // The query was only part numbers: the API does not relax those, so a zero
+  // here means "no listing carries this number", and the page says exactly that.
+  const isIdentifierQuery = Boolean(results?.identifierQuery && params.q);
+  const readNumbers = results?.partNumbers ?? [];
 
+  // "Listed for", not "fit": these are catalog compatibility entries, and the
+  // cards say "Likely fit" at most. A positive fit claim needs an approved
+  // exact-fit source (docs/decisions.md 2026-10-09).
   const heading = isFitmentMode
-    ? "Parts that fit your vehicle"
+    ? params.q
+      ? `“${params.q}” for your vehicle`
+      : "Parts listed for your vehicle"
     : params.q
       ? `Results for “${params.q}”`
       : params.category
@@ -279,7 +294,14 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     <div className="mx-auto max-w-wide gutter py-6 sm:py-8">
       {results && params.q && <SearchAdvertisingTracker query={params.q} />}
       <div className="space-y-3">
-        {isFitmentMode && <VehicleModeBanner configId={params.vehicleConfigId!} compact />}
+        {isFitmentMode ? (
+          <VehicleModeBanner
+            configId={params.vehicleConfigId!}
+            allPartsHref={buildHref(paramsShape, { vehicleConfigId: undefined })}
+          />
+        ) : (
+          <VehicleScopeLink params={paramsShape} />
+        )}
         <div className="min-w-0">
           <h1 className="text-balance text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
             {heading}
@@ -289,7 +311,9 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               "Results unavailable"
             ) : results.total === 0 ? (
               isFitmentMode ? (
-                "No compatibility matches for this vehicle yet"
+                "No listed matches for this vehicle"
+              ) : isIdentifierQuery ? (
+                "No listing carries this part number"
               ) : (
                 "No matching parts"
               )
@@ -304,7 +328,11 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                   {results.total.toLocaleString()}
                   {isAtLeast ? "+" : ""}
                 </span>{" "}
-                {isFitmentMode ? "parts with compatibility data" : results.total === 1 ? "part" : "parts"}
+                {isFitmentMode
+                  ? "parts with a compatibility entry for this vehicle"
+                  : results.total === 1
+                    ? "part"
+                    : "parts"}
               </>
             )}
           </p>
@@ -315,7 +343,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
             {results === null
               ? "Results unavailable"
               : isFitmentMode
-                ? `${results.total.toLocaleString()} possible compatibility matches`
+                ? `${results.total.toLocaleString()} possible ${results.total === 1 ? "match" : "matches"}`
                 : `${results.total.toLocaleString()}${isAtLeast ? "+" : ""} ${results.total === 1 ? "part" : "parts"}`}
           </p>
           <div className="flex shrink-0 items-center gap-2">
@@ -327,22 +355,23 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                 resultCount={resultCount}
               />
             )}
-            {isFitmentMode ? (
-              <p className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-graphite-600">
-                Sorted by lowest price
-              </p>
-            ) : (
-              <>
-                <SortSelect current={sort} />
-                <div className="hidden md:block">
-                  <PageSizeSelect current={pageSize} />
-                </div>
-              </>
-            )}
+            <SortSelect current={sort} />
+            <div className="hidden md:block">
+              <PageSizeSelect current={pageSize} />
+            </div>
           </div>
         </div>
 
         <ActiveFilterChips params={paramsShape} />
+        {readNumbers.length > 0 && results && results.total > 0 && (
+          <p className="text-xs text-graphite-600">
+            Read as part number{readNumbers.length === 1 ? "" : "s"}:{" "}
+            <span className="font-mono font-semibold text-slate-900">
+              {readNumbers.join(", ")}
+            </span>
+            . Spaces, dashes and letter case are ignored.
+          </p>
+        )}
         {showFilters && (
           <div className="hidden lg:block">
             <QuickFilterRow facets={facets} params={paramsShape} resultCount={resultCount} />
@@ -382,12 +411,16 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               icon={isFitmentMode ? <CarIcon /> : <SearchIcon />}
               title={
                 isFitmentMode
-                  ? "No compatibility matches for this vehicle yet"
-                  : "No parts match"
+                  ? "No listed matches for this vehicle"
+                  : isIdentifierQuery
+                    ? `No listing carries ${readNumbers.join(", ") || "this number"}`
+                    : "No parts match"
               }
               description={
                 isFitmentMode
-                  ? "Inventory changes daily. Try browsing the full catalog and checking listings' compatibility tables, or ask support to source the part."
+                  ? "Only parts with a compatibility entry for this exact vehicle are listed here. Many listings have no fitment data yet, so the full catalog may still hold the part: search it by part name or OE number, or ask us to check."
+                  : isIdentifierQuery
+                    ? "We looked for this number as a manufacturer number, an OE number and a cross-reference, ignoring spaces, dashes and case. Check the number, or ask us to source it."
                   : interchangeOff && params.q
                     ? "Interchange matching is off, so only this part's own number was searched. A superseded or cross-reference number won't match — try turning interchange on."
                     : params.q
@@ -397,8 +430,12 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
             >
               {isFitmentMode ? (
                 <>
-                  <Link href="/search" className={buttonClasses()}>
-                    Browse all parts
+                  <Link
+                    href={buildHref(paramsShape, { vehicleConfigId: undefined })}
+                    rel="nofollow"
+                    className={buttonClasses()}
+                  >
+                    {params.q ? "Search all parts" : "Browse all parts"}
                   </Link>
                   <Link
                     href="/support"

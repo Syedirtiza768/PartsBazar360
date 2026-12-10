@@ -1,0 +1,316 @@
+# Buyer search and navigation: audit and plan
+
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done and slice 1 is implemented on branch `agent/search-nav-2026-12-10` (section 7). Slice 1 is not deployed.
+
+**What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
+
+**Evidence files** (in the ignored `tmp/search-nav-audit-2026-12-10/` folder, so they stay on this machine):
+
+- `query-results.md`: all 102 queries with what was typed, what came back, what should have, and a verdict.
+- `q1.json`, `q2.json`, `q3.json` and `run.mjs`, `v1.mjs`, `veh2.mjs`: the query sets and the read-only scripts that ran them. Phase 4 re-runs these.
+- `o1.json`, `o2.json`, `o3.txt`, `o4.txt`: raw results.
+
+---
+
+## 1. Summary
+
+Of 102 queries typed into the storefront's search route, **35 passed, 14 partly passed and 53 failed**.
+
+| Buyer | State today | Worst finding |
+|---|---|---|
+| Fitment-led | Broken | Choosing a vehicle returns zero parts. 110 configurations across 8 popular models returned nothing, and the Camry 2018 journey in the browser ended on "No compatibility matches". |
+| Part-number | Half working | A bare number without separators works. The same number with dashes, spaces or an "OEM" prefix returns nothing or unrelated parts. |
+| Used-part and new-part | No condition control | There is no all/new/used control anywhere. The API's condition filter returns zero for every value. Typing "new" or "used" only matches listings with that word in the title. |
+| No-fitment and universal | Hidden | With a vehicle selected these parts are excluded from vehicle search and carry no label in keyword search. |
+| Workshop | Nothing exists | No list paste, reorder, quote, company details or invoice. `apps/workshop-portal` is a "Coming soon" page. |
+
+The largest single cause: **the storefront does not use the query understanding that already exists.** The parser, synonyms, typo tolerance and part-number utilities in `apps/api/src/modules/search/query/` are only wired to `GET /v1/search`. The storefront calls the older `GET /search/parts`, which passes the raw text to one text match. `/v1/search` is live in production and answered most of the failing queries correctly when tested directly (section 3.9).
+
+---
+
+## 2. Method
+
+- **Queries:** 102 against `GET /api/search/parts`, grouped as vehicle plus part (18), condition words (7), synonym pairs (16), misspellings (9), part numbers (29), should-return-nothing (6), brands (5), universal and consumable (6), Arabic and transliterated (6). A further 25 checked filters, sorting and paging, 9 checked autocomplete, and 28 repeated the failures against `/v1/search`.
+- **Journeys:** home, search, vehicle selection, part-number search, a used-part page, a new-part page, two taxonomy pages, the phone filter drawer.
+- **Code:** read by me and three read-only helper passes over the API search module, the storefront, and the nine prior audit documents.
+
+**Not tested:** checkout, payment and order pages (no orders were placed); signed-in account pages; tablet widths; real phones and Safari; screen readers; the production OpenSearch mappings and document counts (no access was used); how common each query is (there are no search analytics to consult); whether the Arabic terms I typed are the ones Gulf buyers use.
+
+---
+
+## 3. Findings
+
+Each finding has an ID used by the plan in section 4.
+
+### 3.1 Vehicle selection returns nothing (F1)
+
+- Home → Toyota → Camry → 2018 → 2.5L → "Shop parts for this vehicle" → "No compatibility matches for this vehicle yet", 0 results.
+- The API returned 0 for all 110 configurations tried: Camry, Land Cruiser, X5, A6, S-Class, Patrol, Range Rover Sport, LX570.
+- Two candidate causes in code, not yet told apart:
+  1. `opensearch.service.ts:469` filters on `fitments.keyword`, while the mapping at `:274` declares `fitments` as a plain keyword with no such sub-field.
+  2. `opensearch.service.ts:422-430` only indexes fitments from the four approved exact-fit sources, while most of the catalogue's fitment rows are title-derived.
+- Telling them apart needs a read-only look at the live index mapping and one document.
+- In this mode the API also ignores category, brand, price, condition and sort, returns no facets, and orders by price (`search.controller.ts:216-267`).
+
+### 3.2 The vehicle does not travel (F2)
+
+- With the Camry saved, searching "brake pad" showed 2,022 parts and no fitment wording on any card.
+- The header and hero search never send the vehicle (`Header.tsx:112-138`, `HeroSearch.tsx:86-112`). Taxonomy pages never send it (`lib/taxonomy.ts:112-144`).
+- Cards hide the "not verified" and "unknown" states (`FitmentBadge.tsx:35`), so a part with no data looks the same as a part nobody checked.
+- The home page says "Set it once. Every listing checks the fit."
+
+### 3.3 Vehicle picker data (F3)
+
+- 191 makes, including duplicates and non-makes: `TOYOTA` and `Toyota`, `NISSAN` and `Nissan`, `Mercedes Benz` and `Mercedes-Benz`, `-`, `Accent`, `Trooper`, `Partner`, `General Motors`, `Volkswagen Group`.
+- The upper-case duplicates have no models. Picking `TOYOTA` or `NISSAN` is a dead end.
+- Camry lists 50 "generations", one per year plus overlapping ranges. Models are duplicated too (`LX 570` and `LX570`, `Land Cruiser` and `LandCruiser`).
+- Source: `vehicle/vehicle.service.ts:57-80` returns raw rows.
+
+### 3.4 Part numbers (F4)
+
+| Typed | Result | Expected |
+|---|---|---|
+| `5211960481` | 1 part | correct |
+| `52119-60481` | 0 | the same part |
+| `52119 60481` | 0 | the same part |
+| `OEM 5211960481` | 0 | the same part |
+| `a 212 820 01 39` | 6 other Mercedes numbers | A2128200139 |
+| `2128200139` | 0 | A2128200139 |
+| `HK83-3C662-BB` | 15 unrelated parts | Jaguar HK833C662BB |
+| `50810sdae01` | 0 | Honda 50810-SDA-E01 |
+| `37125-HG00A` | 0 | Nissan 37125HG00A |
+| `ZZ99-000-XX1` (does not exist) | 170 "related" parts | a clean zero |
+| `toyota 5211960481 bumper` | exact part ranked 2nd of 3,752 | exact part first |
+| `5211960481, A2128200139` | 0 | both parts |
+| `52119604` (partial) | 0 | numbers starting with it |
+
+- By the code, separator forms should already match: `opensearch.service.ts:643-663` probes a normalised-number field. Live, they do not. The likeliest explanation is that the live index does not carry the field the code queries. The 2026-11-14 decision entry shipped that fix together with a legacy reindex command; I could not check whether it was run on production.
+- The route never extracts a number from a longer query, so any extra word breaks it.
+- There is no list entry, no cross-reference page, and superseded numbers are not displayed.
+
+### 3.5 Query understanding (F5)
+
+- "used front left headlight land cruiser 2018" → 2,739 "related" parts, a Prado bumper first, a Land Rover headlight fourth. Nothing is resolved into chips; the only chip is the whole sentence.
+- "new brake pads toyota camry 2020" → three of the top four are used, from 2006, 2017 and 2018.
+- "second hand engine bmw" → "Second Row seat striker", "Hand Brake cable bracket".
+- "used alternator" → 76 results, "new alternator" → 102, "alternator" → 365. The words are matched against titles.
+- "mercedes w222 headlight" → 9,526 related parts, a pulley first. W222 headlights exist.
+- Cause: `opensearch.service.ts:622-638` sends the raw text to one `multi_match`; `parseQuery` is never called on this route.
+
+### 3.6 Synonyms and regional terms (F6)
+
+| Pair | Results |
+|---|---|
+| bonnet / hood (Audi A6) | 4 / 41 |
+| damper / shock absorber (BMW X5) | 3 / 51 |
+| boot lid / trunk lid (Mercedes) | 2 / 60 |
+| windscreen / windshield wiper motor | 7 / 90 |
+| wing mirror / side mirror (Range Rover) | 33 (fenders) / 85 |
+| number plate / license plate light | 2,377 related / 26 |
+| tyre / tire pressure sensor | 1 / 17 |
+
+The vocabulary file has most of these groups (`automotive-vocabulary.ts:172-226`), but the live route does not use it. It has no entries for number plate, tyre or boot lid, and it lacks common GCC models (Sunny, Tiida, Yukon, Prado as its own model, LX570) and chassis codes (J200, Y62, W213).
+
+### 3.7 Misspellings, Arabic and transliteration (F7)
+
+- 8 of 9 misspellings returned zero: hedlight, alternater, mercedez, bumber, shok, radiater, landcruiser, controlarm.
+- All 6 Arabic and transliterated queries returned zero.
+- The live route has no fuzzy matching and the site is English-only (`app/layout.tsx:159-160`).
+
+### 3.8 Zero results and relaxation (F8)
+
+- When nothing matches all the words, the route retries requiring half of them (`opensearch.service.ts:1042-1054`) and the page says "No exact matches … showing related parts". It never says what was dropped.
+- "iphone 15 case" → 490 parts. "tesla cybertruck windshield" → 607 Tesla fenders. "bugatti chiron turbo" → 122 parts.
+- A search error returns an empty result with no flag (`:1106-1116`), so a failure looks like "no parts match".
+- True zero pages offer "Ask us to source" and "Clear". They do not offer the nearest category, a corrected spelling, or the same search without the vehicle.
+
+### 3.9 The newer route already fixes most of this (F9)
+
+`GET /v1/search` on the `parts_search` index, tested live:
+
+- Fixed there: every separator form of the part numbers above; partial `52119604`; a clean zero for the non-existent number; bonnet/hood and damper/shock pairs; "alternater"; the condition filter (new 134, used 290); a parsed interpretation such as `{year: 2018, make: Toyota, model: Land Cruiser, side: LEFT, positions: [FRONT], condition: USED, partType: headlight}`.
+- Still wrong there:
+  - Parsed condition, make and model only boost. "new brake pads camry 2020" still leads with a used set, and the Land Cruiser query still leads with a suspension arm.
+  - `OEM 5211960481` returns 66,345 results (the right part is first).
+  - `2128200139` without the A prefix returns 0.
+  - "hedlight toyota" returns 0.
+  - "iphone 15 case" returns 911 related parts.
+  - Many documents show the manufacturer part number as the literal text `USED`.
+  - No document has fitments, interchange or superseded numbers: the indexer does not load them (`index/search-indexer.service.ts:62-73`).
+  - The two indexes disagree on counts ("alternator": 424 against 365).
+
+### 3.10 Condition and origin labels (F10)
+
+- No condition control on any page. The search page does not read a `condition` parameter (`app/search/page.tsx:45-60`).
+- `GET /search/parts?condition=NEW` returns 0, as does `USED`. The conditions facet is empty in every response.
+- New aftermarket parts are labelled used: Lemforder, Bosch, Mann, Brembo, Asimco and Stellox items at about USD 39 show as "Used · Used Genuine OEM" and "Original make: ASIMCO".
+- New aftermarket brands show as "Genuine make: MEYLE", "Genuine make: FEBEST", with the brand's own number labelled "OEM no." (`ProductCard.tsx:219-239`).
+- The filter called "Part Type" is the provenance filter (aftermarket 25,303, used OEM 77,542, genuine 17). A buyer looking for "used" would not find it under that name.
+
+### 3.11 Totals, facets, sorting and paging (F11)
+
+- Agree: facet counts add up to totals; pages do not overlap; multi-select within a facet is OR and across facets is AND.
+- Wrong: price sorting compares raw numbers across currencies. One page of "alternator, price low to high" held 178 USD and 22 AED offers and was out of order in 14 places after conversion.
+- Wrong: vehicle mode has no sort and no facets.
+- Wrong: taxonomy pages are fixed to newest-first with no sort control, and a filter combination with no results returns a 404 page (`TaxonomyLanding.tsx:128`).
+- The phone toolbar truncates the count ("2,73…").
+
+### 3.12 Autocomplete (F12)
+
+- Groups are parts, category, part category, brand, vehicle make. There is no part-type, vehicle model or part-number group.
+- Links go to `/search?…` and `/part/<id>` (a redirect hop), not to canonical taxonomy URLs.
+- Brand suggestions include data errors: "2896B LEFT REAR BRAKE CALIPER LAND ROVER DISCOVERY", "LAND CRUISER", "ACADIA".
+- "toyta" and "A21282" return nothing.
+
+### 3.13 Product pages (F13)
+
+- Used part (Prado bumper): no grade, no returns or warranty statement near the price, no saving against new, "No compatibility data yet" although the description names the Prado J120.
+- The same page's description names the supplying seller and carries marketplace payment and returns boilerplate ("We accept 14 days returns", "contact us through eBay messaging"). Buyer pages are meant to omit seller identity. Seen on one listing; how widespread it is was not measured.
+- New part (Lemforder control arm): no stock level, quantity fixed at one, no returns or warranty. The OE number it replaces appears in the title but not as a labelled cross-reference.
+- Returns wording differs between cart (30 days), policy page (14 days) and a modal that excludes new parts.
+- Related parts are unrelated (a Bentley badge and a Mazda grille under a Toyota bumper).
+- The same listing appears two to four times in many result sets.
+
+### 3.14 Navigation and entry points (F14)
+
+- Home offers search, the vehicle picker and systems. It has no part-number entry, no shop-by-make link (the `/vehicles/<make>` pages exist but are not linked), no trade entry, and an alphabetical "manufacturer" list that opens with data errors.
+- Search results have no breadcrumbs.
+- Phone header shows menu, logo and cart only; account and watchlist are hidden below 640 px. Home shows two search boxes.
+- Desktop uses a quick-filter row; phones and tablets use a drawer. Same logic, different controls.
+
+### 3.15 Workshop and business buying (F15)
+
+Nothing exists in the storefront, API or schema: no company or tax number on customers or orders, no invoice document, no reorder, no saved lists, no part-price quote, no list entry. The garage is stored in the browser only, although a server garage API exists.
+
+---
+
+## 4. Plan
+
+Effort: **S** up to a day, **M** two to three days, **L** about a week. Every slice ships with tests, is checked in the running storefront, and is followed by a re-run of the query set.
+
+### Step 0: read-only diagnostics (needs approval, changes nothing)
+
+Read the production index mappings, document counts and one sample document for `canonical_parts` and `parts_search`. This settles which cause is behind F1, F4 and F10 and whether a reindex alone fixes them. Effort S.
+
+### Stage A: quick wins (no reindex, no schema change)
+
+| # | Slice | Fixes | Effort | Main files |
+|---|---|---|---|---|
+| A1 | Part numbers resolve in any form on the current route: extract the number from the query, probe every variant, add the missing A-prefix variant, ignore "OEM/genuine/part no" filler, return a clean zero for an unknown number | F4 | S–M | `search/opensearch.service.ts`, `search/query/part-number.util.ts`, specs |
+| A2 | Honest zero and relaxed states: say which words were dropped, never show "related" for a query with no recognised term, offer nearest category and "search without vehicle", flag errors separately from empty | F8 | M | `opensearch.service.ts`, `app/search/page.tsx`, `lib/types.ts` |
+| A3 | Vehicle travels: header and hero search carry the active vehicle; search and taxonomy pages show a vehicle bar with "all parts / for my vehicle"; cards show "Not verified for your Camry" and "No fitment data" instead of nothing | F2 | M | `Header.tsx`, `HeroSearch.tsx`, `VehicleModeBanner.tsx`, `FitmentBadge.tsx`, `ProductCard.tsx`, `lib/fitment.ts`, `lib/taxonomy.ts` |
+| A4 | Vehicle picker lists only makes and models that have models and configurations, merged case-insensitively, with year-first entry | F3 | M | `vehicle/vehicle.service.ts`, `VehiclePicker.tsx` |
+| A5 | Taxonomy pages: sort control, empty state instead of 404, breadcrumbs on search | F11, F14 | S | `TaxonomyLanding.tsx`, `lib/taxonomy.ts`, `app/search/page.tsx` |
+| A6 | Labels: stop calling aftermarket brands "Genuine make" and their numbers "OEM no."; rename "Part Type" to "New / used / genuine / aftermarket" | F10 | S | `ProductCard.tsx`, `BuyBox.tsx`, `lib/filter-params.ts` |
+| A7 | Entry points: part-number tab in the hero, shop-by-make row, trade link (target depends on decision D1), account and watchlist reachable on phones | F14 | S–M | `app/page.tsx`, `HeroSearch.tsx`, `Header.tsx` |
+| A8 | Price sort converts to one currency before ordering | F11 | S–M | `opensearch.service.ts` (may need an indexed converted price, then it moves to stage B) |
+
+### Stage B: needs a reindex (approval, standalone container)
+
+| # | Slice | Fixes | Effort | Main files |
+|---|---|---|---|---|
+| B1 | Make `parts_search` complete: load fitment source, part-number roles and offers correctly; stop writing `USED` as a part number; add category group, a per-offer condition roll-up, tiered fitment fields (confirmed, possible, none, universal) and a converted price. Full reindex, then a parity report against the current index | F1, F9, F10, F11 | L | `search/index/search-indexer.service.ts`, `search-document.builder.ts`, `search-index.schema.ts` |
+| B2 | Storefront search moves to the query-understanding route behind a switch: parsed vehicle, part type, side, position, condition and number become removable chips; condition, make and model become filters the buyer can remove; ranking is identifier, then confirmed fitment, then availability, then listing quality | F5, F6, F7 | L | `search/v1/search-v1.service.ts`, `query/relevance.builder.ts`, `query/query-parser.ts`, `app/search/page.tsx`, `FilterSidebar.tsx`, `lib/types.ts` |
+| B3 | Vehicle mode rebuilt on B1: confirmed fits first, then "possible match, confirm before ordering", then a separate labelled group for parts with no fitment data and universal parts; full filters and sort | F1, F2 | M–L | `relevance.builder.ts`, `search-v1.service.ts`, `app/search/page.tsx` |
+| B4 | Persistent condition control (all / new / used) in the header, remembered on the device and applied on home, search, taxonomy and related parts | F10 | M | `Header.tsx`, new small context, `lib/filter-params.ts`, `lib/taxonomy.ts` |
+| B5 | Vocabulary: GCC models and chassis codes, the missing synonym groups, spelling variants of brands, and Arabic/transliterated terms if D3 is approved | F6, F7 | M | `query/automotive-vocabulary.ts`, specs |
+| B6 | Autocomplete grouped by part type, vehicle, part number, category and brand, linking to canonical URLs, with cleaned brand names | F12 | M | `opensearch.service.ts` suggest or a v1 suggest, `use-search-suggestions.ts`, `Header.tsx`, `HeroSearch.tsx` |
+
+### Stage C: needs a schema or data change (approval)
+
+| # | Slice | Fixes | Effort |
+|---|---|---|---|
+| C1 | Condition and origin data repair for new aftermarket parts labelled used, and duplicate listings collapsed (the 2026-12-09 sellability audit already lists them) | F10, F13 | M–L |
+| C2 | Seller identity and marketplace boilerplate removed from buyer descriptions | F13 | M |
+| C3 | Product page content: grade and condition statement, returns and warranty near the price with one consistent returns rule, saving against new where a new offer for the same number exists, stock and quantity, labelled cross-references | F13 | L |
+| C4 | Trade account in the storefront (if D1 and D2 are approved): company name and tax number, paste a list of part numbers into a matched/unmatched table, reorder, vehicles per job, quote request, invoice document | F15 | L+ (two to three weeks) |
+
+### Order I recommend
+
+Step 0 → A1 → A3 → A4 → A2 → A6 → A5 → A7 → B1 → B2 → B3 → B4 → B5 → B6 → C1 → C2 → C3 → C4.
+
+A1 and A3–A4 repair the two journeys that are broken outright for the least work. B1 is the gate for everything that depends on the index.
+
+### Where the work happens
+
+A fresh worktree cut from `origin/main`. The current checkout is 27 commits behind and holds unrelated uncommitted changes that must not be touched. This document needs carrying across to that branch.
+
+---
+
+## 5. Decisions for the owner
+
+| # | Decision | Recommendation |
+|---|---|---|
+| D1 | Workshop buying in the storefront as a trade account, or in `apps/workshop-portal` | In the storefront. The portal has no features and no API behind it, and a workshop buyer needs the same search, cart and checkout. Park the portal. |
+| D2 | Trade pricing, quotes, credit terms | First release: quote request and a proper invoice with company name and tax number. No trade price tiers and no credit terms yet. The invoice format needs your accountant's confirmation of the UAE VAT requirements. |
+| D3 | Arabic and transliterated queries now | Yes for the search box only: a reviewed dictionary of makes, models and the top part names in Arabic and common transliterations, mapped to the English terms. No Arabic interface yet. A Gulf Arabic speaker should review the term list. |
+| D4 | Show title-derived "possible match" parts in vehicle mode | Yes, in a second tier labelled "Possible match, confirm before ordering", below confirmed fits. A positive fit label stays reserved for the four approved sources. Without this tier, vehicle mode will stay close to empty. |
+| D5 | Retire the older search route in favour of the newer one | Yes, after B1's parity report. Two search stacks with different contents is the root of several findings. |
+| D6 | Production access for step 0 and for the B1 reindex | Step 0 is read-only. B1 is a full reindex in a standalone container, deployed through `update.sh`. Both need your explicit go-ahead. |
+| D7 | Data repair in C1 and C2 | These change production data. They need a backup and your go-ahead, and they interact with the RealTrack feed lock. |
+
+---
+
+## 6. Contracts this work keeps
+
+- Canonical URLs and SEO metadata; `/search` stays `noindex, follow`; any new top-level buyer route goes into the nginx allowlist.
+- Filters: OR within a facet, AND across facets; state lives in the URL.
+- A positive exact-fit label needs evidence level A or B, confidence of at least 0.8, and one of the four approved sources (`packages/catalog-contracts/src/index.ts:169-188`). Nothing in this plan infers fitment or technical values.
+- No fuzzy matching on part numbers.
+- Buyer responses keep omitting seller identity, seller SKU, feed tags and donor vehicle details.
+- Guest-first checkout.
+- The Atelier design system and existing components.
+
+---
+
+## 7. Progress log
+
+### Step 0: production index check (2026-12-10, read-only)
+
+| Question | Answer |
+|---|---|
+| Which indexes exist | `canonical_parts` (the storefront's, explicit mapping, 106,671 searchable parts) and `canonical_parts_v3` behind the alias `parts_search` (strict mapping, same 106,671) |
+| Why every vehicle returned nothing (F1) | `fitments` is a plain keyword; the query filtered on `fitments.keyword`. 68,025 parts carry fitments for 40,096 vehicle configurations, so the data was there |
+| Why the condition filter returned nothing (F10) | the part-level `conditions` field is empty on every document; the nested offer condition is populated (29,145 new, 77,517 used, 9 remanufactured) |
+| Why separator forms of a number failed (F4) | only 28,784 documents carry the normalised-number field the query probed |
+| Offer currencies | 77,964 USD and 28,826 AED offers, which is why raw price sorting is out of order (F11) |
+| State of the newer index | conditions, fitments (35,610 parts) and normalised numbers are populated; interchange and superseded numbers are empty on every document; 12,289 documents have the literal `USED` as their manufacturer part number; the sample document was last indexed on 2026-08-19 |
+
+This corrects two statements in section 3: the fitment data is present in the live index (F1 was a
+query bug alone), and the newer index does carry fitments (F9).
+
+### Slice 1: part numbers, vehicle filter, condition filter (implemented, not deployed)
+
+Covers plan items A1 and the API side of A3, and brings forward the condition filter from B4,
+because step 0 showed all three are code-only.
+
+Verified by replaying the new query bodies read-only against the live index:
+
+| Query | Before (live) | With slice 1 |
+|---|---|---|
+| `52119-60481`, `52119 60481`, `OEM 5211960481` | 0 | the part |
+| `a 212 820 01 39`, `a212-820-01-39` | 6 and 4 other parts | the 3 listings of A2128200139 |
+| `2128200139` | 0 | the 3 listings |
+| `HK83-3C662-BB` | 15 unrelated | the 2 listings |
+| `50810sdae01`, `37125-HG00A` | 0 | 8 and 1 |
+| `36727 01`, `msb011` | 1 of 2 | 2 of 2 |
+| `toyota 5211960481 bumper` | 3,752 related, exact part second | the exact part only |
+| `5211960481, A2128200139` | 0 | both parts (4 listings) |
+| `ZZ99-000-XX1` | 170 related | 0 |
+| `521190K510` (stored as 52119-0K510) | not tested before | the part |
+| alternator, condition new / used | 0 / 0 | 130 / 235 (total 365) |
+| condition new / used, whole catalogue | 0 / 0 | 29,145 / 77,517 |
+| Toyota Camry 2018 | 0 | 58 parts; "brake pad" 1; "radiator" 1 |
+| alternator with make BMW: makes offered | BMW and co-listed makes only | all 35 makes |
+
+Unchanged, as intended: `front bumper bmw x5 2015` 518, `lexus lx570 grille` 4,
+`bmw 320i alternator` 2, `alternator` 365.
+
+Still failing after slice 1: a partial number (`52119604`) returns a clean zero instead of
+suggestions; a number that exists only in a title and is typed with different separators
+(`11 12 7 581 215` finds 2 of 3); everything in F5 to F8 (query understanding, synonyms,
+misspellings, Arabic, relaxed "related" results for descriptive queries).
+
+Tests: all 745 API tests pass, including the new identifier, vehicle, condition and facet cases. The storefront type-checks and
+lints clean and was run locally against the live API to confirm the pages render and send the new
+parameters. End-to-end behaviour in the storefront cannot be seen until the API change is deployed.

@@ -69,6 +69,9 @@ export function partNumberVariants(value: unknown): string[] {
   // Mercedes-Benz writes its numbers with an "A" prefix ("A2115410001",
   // "A 211 541 00 01"); catalogues and sellers mostly drop it.
   if (/^A\d{10}(?:[A-Z0-9]{2,4})?$/.test(base)) push(base.slice(1));
+  // …and the reverse: a buyer who types the bare ten digits ("2128200139")
+  // must still find a listing stored with the prefix ("A2128200139").
+  if (/^\d{10}$/.test(base)) push(`A${base}`);
 
   // Leading zeros are frequently added or dropped between catalogues.
   const noLeadingZeros = base.replace(/^0+/, '');

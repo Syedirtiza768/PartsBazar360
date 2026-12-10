@@ -185,7 +185,8 @@ export class SearchController implements OnModuleDestroy {
     }
   }
 
-  // Fitment-first search when a vehicleConfigId is provided; otherwise falls
+  // One browse query for everything. A vehicleConfigId narrows it to parts
+  // with a fitment row for that vehicle; without one it falls
   // back to a general catalog browse (keyword + brand/category filters +
   // sort + pagination) so buyers can "shop all parts" without picking a
   // vehicle first — matches the browse/collection experience of Shopify etc.
@@ -213,59 +214,10 @@ export class SearchController implements OnModuleDestroy {
     // so a superseded part number resolves by default.
     @Query('includeInterchange') includeInterchange?: string,
   ) {
-    if (vehicleConfigId) {
-      const pageNum = page ? parseInt(page, 10) : 1;
-      // `pageSize` (the buyer UI's selector) and `limit` (programmatic) are
-      // aliases here too. Ignoring pageSize paginated fitment results at 24
-      // while the UI displayed ranges computed at 75 ("Showing 1–75 of 98"
-      // above 24 cards).
-      const rawLimit = pageSize ?? limit;
-      const limitNum = rawLimit ? Math.min(parseInt(rawLimit, 10), 200) : 24;
-      const resolvedFitmentLimit =
-        Number.isFinite(limitNum) && limitNum > 0 ? limitNum : 24;
-
-      const cacheK = this.cacheKey('fitment', {
-        vehicleConfigId,
-        q,
-        page: pageNum,
-        limit: resolvedFitmentLimit,
-      });
-      const cached = await this.cacheGet<any>(cacheK);
-      if (cached) return cached;
-
-      const result = await this.searchService.searchCompatibleParts(
-        vehicleConfigId,
-        q,
-        {
-          page: pageNum,
-          limit: resolvedFitmentLimit,
-        },
-      );
-      if (countOnly === 'true') {
-        return { total: result.total, totalRelation: 'eq' as const };
-      }
-      const visible = sanitizeSearchItems(result.items);
-      // Canonical slugs are not in the search index (strict mapping); hydrate
-      // them by primary key so tiles link to /parts/<slug> not /part/<uuid>.
-      await this.seoSlugs.attachSlugs(visible);
-      // Fire-and-forget: FEBEST enrichment runs in background, doesn't block response.
-      void this.febestWebsite
-        .attachImagesToSearchItems(visible)
-        .catch(() => {});
-      void this.enrichment.requestEnrichmentByIds(
-        visible.map((item: { id?: string }) => item.id || ''),
-        { reason: 'search_results', priority: 50, limit: 3 },
-      );
-      const response = {
-        items: visible,
-        total: result.total,
-        page: result.page,
-        limit: result.limit,
-      };
-      this.cacheSet(cacheK, response, 60);
-      return response;
-    }
-
+    // A vehicle is a filter on the same browse query, not a separate search.
+    // The old dedicated path ignored category, brand, price, condition and
+    // sort, returned no facets, and filtered on a field that does not exist,
+    // so every vehicle came back empty.
     // `pageSize` (24/48/72 selector) and `limit` (programmatic) are aliases.
     const limitNum = pageSize
       ? Math.min(parseInt(pageSize, 10), 200)
@@ -279,7 +231,14 @@ export class SearchController implements OnModuleDestroy {
     const priceMin = parsePriceParam(minPrice);
     const priceMax = parsePriceParam(maxPrice);
     const isCountOnly = countOnly === 'true';
+    const conditionList = condition
+      ? String(condition)
+          .split(',')
+          .map((v) => v.trim())
+          .filter(Boolean)
+      : [];
     const cacheK = this.cacheKey('browse', {
+      vehicleConfigId,
       q,
       category,
       categoryGroup,
@@ -302,6 +261,7 @@ export class SearchController implements OnModuleDestroy {
 
     const t0 = Date.now();
     const result = await this.searchService.browseParts({
+      vehicleConfigId,
       q,
       category,
       categoryGroup,
@@ -328,6 +288,7 @@ export class SearchController implements OnModuleDestroy {
             .map((v) => v.trim())
             .filter(Boolean)
         : [],
+      conditions: conditionList,
       minPrice: priceMin,
       maxPrice: priceMax,
     });

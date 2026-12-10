@@ -33,6 +33,22 @@ function stubService(totalPerCall: number[], aggregations: any = {}) {
   return { service, calls };
 }
 
+/** The should-clauses of the keyword part of the emitted query. */
+function shouldOf(body: any): any[] {
+  return body.query.bool.must[0].bool.should;
+}
+
+/** Values probed on a field at a given boost (the exact probe is 60, alternates 40). */
+function numbersProbed(body: any, field: string, boost?: number): string[] {
+  return shouldOf(body)
+    .filter(
+      (clause: any) =>
+        clause.terms?.[field] &&
+        (boost === undefined || clause.terms.boost === boost),
+    )
+    .flatMap((clause: any) => clause.terms[field]);
+}
+
 /** The descriptive multi_match clause inside the emitted query. */
 function multiMatchOf(body: any) {
   const should = body.query.bool.must[0].bool.should;
@@ -54,13 +70,11 @@ describe('browseParts query construction', () => {
     const { service, calls } = stubService([500]);
     await service.browseParts({ q: '8R0807453C' });
 
-    const should = calls[0].body.query.bool.must[0].bool.should;
-    const numberClause = should.find(
-      (c: any) => c.term?.['normalizedPartNumbers'],
-    );
     // A pasted part number must still resolve on its own, so the outer bool
     // stays at minimum_should_match: 1.
-    expect(numberClause).toBeDefined();
+    expect(numbersProbed(calls[0].body, 'normalizedPartNumbers', 60)).toEqual([
+      '8R0807453C',
+    ]);
     expect(calls[0].body.query.bool.must[0].bool.minimum_should_match).toBe(1);
   });
 
@@ -70,13 +84,10 @@ describe('browseParts query construction', () => {
     for (const q of ['3W0121064F', '3W0-121-064-F']) {
       const { service, calls } = stubService([1]);
       const result = await service.browseParts({ q });
-      const should = calls[0].body.query.bool.must[0].bool.should;
-      const exact = should.find(
-        (clause: any) => clause.term?.['normalizedPartNumbers'],
-      );
-
       expect(result.total).toBe(1);
-      exactTerms.push(exact.term['normalizedPartNumbers'].value);
+      exactTerms.push(
+        ...numbersProbed(calls[0].body, 'normalizedPartNumbers', 60),
+      );
     }
 
     expect(exactTerms).toEqual(['3W0121064F', '3W0121064F']);
@@ -86,25 +97,21 @@ describe('browseParts query construction', () => {
     const { service, calls } = stubService([1]);
     await service.browseParts({ q: 'A2115410001' });
 
-    const should = calls[0].body.query.bool.must[0].bool.should;
-    const exact = should.find(
-      (c: any) => c.term?.['normalizedPartNumbers'],
-    );
-    const alt = should.find(
-      (c: any) => c.terms?.['normalizedPartNumbers'],
-    );
-    expect(exact.term['normalizedPartNumbers'].value).toBe(
+    expect(numbersProbed(calls[0].body, 'normalizedPartNumbers', 60)).toEqual([
       'A2115410001',
-    );
-    expect(alt.terms['normalizedPartNumbers']).toEqual(['2115410001']);
+    ]);
+    expect(numbersProbed(calls[0].body, 'normalizedPartNumbers', 40)).toEqual([
+      '2115410001',
+    ]);
   });
 
   it('adds no alternate clause for a number with no other forms', async () => {
     const { service, calls } = stubService([1]);
     await service.browseParts({ q: '8R0807453C' });
 
-    const should = calls[0].body.query.bool.must[0].bool.should;
-    expect(should.find((c: any) => c.terms)).toBeUndefined();
+    expect(numbersProbed(calls[0].body, 'normalizedPartNumbers', 40)).toEqual(
+      [],
+    );
   });
 
   it('does not retry when strict matching finds enough', async () => {
@@ -341,5 +348,201 @@ describe('browseParts query construction', () => {
     expect(makeTerms).toEqual(
       expect.arrayContaining(['Mercedes-Benz', 'Mercedes', 'mercedes benz']),
     );
+  });
+});
+
+/**
+ * Live failures on 2026-12-10 that these lock down
+ * (docs/audits/SEARCH_NAV_AUDIT_AND_PLAN_2026-12-10.md, F1, F4, F10).
+ */
+describe('browseParts identifiers, vehicle and condition', () => {
+  it.each([['52119-60481'], ['52119 60481'], ['OEM 5211960481']])(
+    'probes 5211960481 on the fields every document has for %p',
+    async (q) => {
+      const { service, calls } = stubService([1]);
+      await service.browseParts({ q });
+
+      const body = calls[0].body;
+      expect(numbersProbed(body, 'normalizedPartNumbers', 60)).toEqual([
+        '5211960481',
+      ]);
+      // Most live documents have no normalizedPartNumbers, so the stored
+      // identifier fields must be probed too.
+      expect(numbersProbed(body, 'oeNumbers')).toContain('5211960481');
+      expect(numbersProbed(body, 'manufacturerPartNumber.keyword')).toContain(
+        '5211960481',
+      );
+    },
+  );
+
+  it('matches a stored number whatever separators the seller used', async () => {
+    const { service, calls } = stubService([1]);
+    await service.browseParts({ q: '521190K510' });
+
+    const regexps = shouldOf(calls[0].body).filter((c: any) => c.regexp);
+    const fields = regexps.map((c: any) => Object.keys(c.regexp)[0]);
+    expect(fields).toEqual(
+      expect.arrayContaining(['oeNumbers', 'manufacturerPartNumber.keyword']),
+    );
+    const { value, case_insensitive } = regexps[0].regexp[fields[0]];
+    expect(case_insensitive).toBe(true);
+    expect(new RegExp(`^${value}$`, 'i').test('52119-0K510')).toBe(true);
+  });
+
+  it('finds the number inside a longer query', async () => {
+    const { service, calls } = stubService([1]);
+    const result = await service.browseParts({ q: 'toyota 5211960481 bumper' });
+
+    expect(numbersProbed(calls[0].body, 'oeNumbers')).toContain('5211960481');
+    // Still a descriptive query: the usual term rule applies to its words.
+    expect(multiMatchOf(calls[0].body).minimum_should_match).toBe('3<75%');
+    expect(result.partNumbers).toEqual(['5211960481']);
+    expect(result.identifierQuery).toBe(false);
+  });
+
+  it('requires all text of an identifier-only query and never relaxes it', async () => {
+    const { service, calls } = stubService([0]);
+    const result = await service.browseParts({ q: 'ZZ99-000-XX1' });
+
+    expect(multiMatchOf(calls[0].body).minimum_should_match).toBe('100%');
+    // One search only: no relaxed retry, so an unknown number reports zero.
+    expect(calls).toHaveLength(1);
+    expect(result.total).toBe(0);
+    expect(result.relaxed).toBe(false);
+    expect(result.identifierQuery).toBe(true);
+  });
+
+  it('still relaxes a descriptive query that matches nothing', async () => {
+    const { service, calls } = stubService([0, 12]);
+    const result = await service.browseParts({
+      q: 'front bumper for 2018 audi q7',
+    });
+
+    expect(calls).toHaveLength(2);
+    expect(result.relaxed).toBe(true);
+    expect(result.identifierQuery).toBeUndefined();
+  });
+
+  it('filters by vehicle on the real fitments field, in results and in every facet', async () => {
+    const { service, calls } = stubService([40]);
+    await service.browseParts({
+      vehicleConfigId: 'cfg-1',
+      category: 'Brakes',
+      sort: 'price_desc',
+    });
+
+    const body = calls[0].body;
+    const vehicleTerm = { term: { fitments: 'cfg-1' } };
+    expect(body.query.bool.filter).toContainEqual(vehicleTerm);
+    // The other filters and the sort still apply in vehicle mode.
+    expect(body.query.bool.filter).toContainEqual({
+      terms: { 'category.keyword': ['Brakes'] },
+    });
+    expect(body.sort[0]).toEqual({
+      minPrice: { order: 'desc', missing: '_last' },
+    });
+    for (const facet of ['categories', 'brands', 'makes', 'conditions']) {
+      expect(body.aggs.all.aggs[facet].filter.bool.filter).toContainEqual(
+        vehicleTerm,
+      );
+    }
+    expect(JSON.stringify(body)).not.toContain('fitments.keyword');
+  });
+
+  it('filters condition on the nested offer, alongside price', async () => {
+    const { service, calls } = stubService([10]);
+    await service.browseParts({
+      q: 'alternator',
+      condition: 'NEW',
+      maxPrice: 500,
+      sort: 'price_asc',
+    });
+
+    const body = calls[0].body;
+    const nested = body.query.bool.filter.find((f: any) => f.nested);
+    expect(nested.nested.path).toBe('offers');
+    expect(nested.nested.query.bool.filter).toEqual(
+      expect.arrayContaining([
+        { terms: { 'offers.condition': ['NEW'] } },
+        { range: { 'offers.price': { lte: 500 } } },
+      ]),
+    );
+    // The empty part-level roll-up is no longer used anywhere.
+    expect(JSON.stringify(body)).not.toContain('conditions.keyword');
+    // Price sort follows the cheapest NEW offer, not the part's overall minimum.
+    expect(body.sort[0]['offers.price'].nested.filter.bool.filter).toContainEqual(
+      { terms: { 'offers.condition': ['NEW'] } },
+    );
+  });
+
+  it('does not apply the condition filter to its own facet', async () => {
+    const { service, calls } = stubService([10]);
+    await service.browseParts({ q: 'alternator', condition: 'NEW' });
+
+    const facet = calls[0].body.aggs.all.aggs.conditions;
+    expect(JSON.stringify(facet.filter)).not.toContain('offers.condition');
+    expect(facet.aggs.offers.nested.path).toBe('offers');
+    expect(facet.aggs.offers.aggs.matching.aggs.names.terms.field).toBe(
+      'offers.condition',
+    );
+  });
+
+  it('reports condition counts as parts, not offers', async () => {
+    const { service } = stubService([365], {
+      conditions: {
+        offers: {
+          matching: {
+            names: {
+              buckets: [
+                { key: 'NEW', doc_count: 140, parts: { doc_count: 110 } },
+                { key: 'USED', doc_count: 260, parts: { doc_count: 255 } },
+              ],
+            },
+          },
+        },
+      },
+    });
+
+    const result = await service.browseParts({ q: 'alternator' });
+
+    expect(result.facets.conditions).toEqual([
+      { name: 'NEW', count: 110 },
+      { name: 'USED', count: 255 },
+    ]);
+  });
+});
+
+describe('browseParts facet scope', () => {
+  it('computes facets outside the filtered result set so a facet can exclude itself', async () => {
+    const { service, calls } = stubService([28]);
+    await service.browseParts({ q: 'alternator', make: 'BMW' });
+
+    const body = calls[0].body;
+    expect(body.aggs.all.global).toEqual({});
+    // The results are filtered to BMW ...
+    expect(body.query.bool.filter).toContainEqual({
+      terms: { 'makes.keyword': expect.arrayContaining(['BMW']) },
+    });
+    // ... the makes facet is not, so the other makes stay selectable ...
+    expect(JSON.stringify(body.aggs.all.aggs.makes.filter)).not.toContain(
+      'makes.keyword',
+    );
+    // ... while every other facet still respects the BMW filter.
+    expect(JSON.stringify(body.aggs.all.aggs.brands.filter)).toContain(
+      'makes.keyword',
+    );
+  });
+
+  it('reads facets from the global wrapper', async () => {
+    const { service } = stubService([10], {
+      all: {
+        doc_count: 100,
+        brands: { names: { buckets: [{ key: 'BOSCH', doc_count: 7 }] } },
+      },
+    });
+
+    const result = await service.browseParts({ q: 'alternator' });
+
+    expect(result.facets.brands).toContainEqual({ name: 'BOSCH', count: 7 });
   });
 });

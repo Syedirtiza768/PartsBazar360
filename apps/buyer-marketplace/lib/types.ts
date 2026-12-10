@@ -287,6 +287,10 @@ export interface BrowseResponse {
    * rather than letting the buyer read them as exact hits.
    */
   relaxed?: boolean;
+  /** Part numbers the API read out of the query (normalised). */
+  partNumbers?: string[];
+  /** The query was part numbers only; such a query is never relaxed. */
+  identifierQuery?: boolean;
   /**
    * True when the requested page is beyond the offset result window. The API
    * still returns the true total; the page redirects to the last valid page.
