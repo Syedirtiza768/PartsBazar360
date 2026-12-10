@@ -20,6 +20,8 @@ import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { Pagination } from "@/components/Pagination";
 import { VehicleModeBanner } from "@/components/VehicleModeBanner";
 import { VehicleScopeLink } from "@/components/VehicleScopeLink";
+import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { searchCrumbs } from "@/lib/search-crumbs";
 import {
   SearchAdjustedNotice,
   SearchAlsoSearched,
@@ -312,6 +314,9 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     <div className="mx-auto max-w-wide gutter py-6 sm:py-8">
       {results && params.q && <SearchAdvertisingTracker query={params.q} />}
       <div className="space-y-3">
+        <Breadcrumbs
+          crumbs={searchCrumbs(paramsShape, { vehicleMode: isFitmentMode })}
+        />
         {isFitmentMode ? (
           <VehicleModeBanner
             configId={params.vehicleConfigId!}

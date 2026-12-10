@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is implemented on the branch and is not committed or deployed.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is implemented on the branch and is not committed or deployed.
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -571,7 +571,7 @@ numbers, and the six Arabic and transliterated queries.
 
 Not tested: real devices, Safari, screen readers.
 
-### Slice 5: brand and number labels (implemented, not deployed)
+### Slice 5: brand and number labels (deployed 2026-12-10)
 
 Covers plan item A6.
 
@@ -605,4 +605,53 @@ still show "Used · Used Genuine OEM" above the title, because their stored part
 condition are wrong. The label change stops the card repeating the error in the brand line; it
 does not correct the data.
 
+**Deployed 2026-12-10** with `./update.sh buyer-marketplace` (commit `feb14c5`; the API and worker
+were not restarted, no reindex or data change). Checked on the live site afterwards:
+
+- "alternator": 75 cards, none says "Genuine make". The split is the one seen locally: 34 used
+  parts from a vehicle manufacturer with "Original make" and "OEM no.", 22 used parts with no
+  brand with "OEM no.", 6 used parts with a parts brand with "Brand" and "Part no.", 6
+  aftermarket with "Brand part no.", 3 unclassified with "Brand" or "Part no.".
+- "febi bilstein": all 75 cards say "Brand: FEBI" (or FEBEST); none says "Original make".
+- "toyota camry headlight": the used Toyota parts keep "Original make: Toyota" and "OEM no.".
+- The Bosch product page says "Brand: BOSCH". The filter reads "Genuine / Aftermarket".
+- No console errors.
+
 Not tested: real devices, Safari, screen readers.
+
+### Slice 6: category page sort and empty state, search breadcrumbs (implemented, not deployed)
+
+Covers plan item A5. Storefront only; no API change.
+
+What changed:
+
+- Category, system, brand and vehicle pages have a sort control (newest, price low to high,
+  price high to low). They were fixed to newest first.
+- When the buyer's filters leave nothing, the page stays, shows 0 listings and an empty state
+  with "Clear filters", and keeps the filter controls. It used to be the 404 page.
+- Search results have breadcrumbs.
+
+Checked in the local storefront against the live API, desktop and 375 px:
+
+- `/parts/system/brakes/?sort=price_asc`: 4,828 listings, the first twelve prices ascend (AED
+  5.06 to 5.93), the canonical is still `/parts/system/brakes/`, and the page-2 link keeps
+  `?sort=price_asc`. "Best match" is not offered.
+- `/brands/febest/?condition=REMANUFACTURED`: the page renders with "0 listings match your
+  filters", the "Remanufactured" chip, the empty state and a noindex tag. Before this it was a
+  404.
+- `/brands/zz-not-a-brand/`: still a 404.
+- `/search/?q=brake+pad&categoryGroup=Brakes&brand=BREMBO`: Home, All parts, Brakes, BREMBO,
+  "brake pad", each earlier step linking to the wider search. Plain `/search/`: Home, All parts.
+- Phone: the toolbar shows Filters and Sort side by side.
+
+`next build` succeeds and the landing routes are still rendered on demand, as before. The
+storefront has no test runner, so this slice has no automated tests; the checks above are by
+hand.
+
+Known limit: price sorting on these pages has the same flaw as on search. It compares raw
+numbers across currencies (plan item A8), so a USD-priced part can sit out of order among AED
+ones.
+
+Not tested: how a search engine treats the two robots tags on the filtered-to-nothing page (the
+page's own "index" and the added "noindex"; the stricter one should win); real devices, Safari,
+screen readers.

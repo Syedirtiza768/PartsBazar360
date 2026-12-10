@@ -2,6 +2,32 @@
 
 **Last reviewed:** 2026-12-10
 
+## 2026-12-10 — A category page filtered to nothing shows an empty state, not a 404
+
+**Context:** `TaxonomyLanding` returned a 404 whenever its listing query came back empty. That
+is right for a category, brand or vehicle node with no inventory: an empty indexable page is a
+soft 404. But the same check fired when the buyer's own filters left nothing (Febest filtered to
+"Remanufactured"), which threw them out of the category onto the error page with their filters
+gone. The pages also had no sort control and were fixed to newest first.
+
+**Decision:**
+
+1. A node with no listings and no filters still returns a 404. Nothing changes for crawlers on
+   clean URLs.
+2. When filters are active and the result is empty, the page renders with its heading, filter
+   controls and chips, a count of 0, and an empty state offering "Clear filters". That response
+   carries `<meta name="robots" content="noindex, follow">` so a URL that used to be a 404 does
+   not become an indexable empty page. The canonical is unchanged (the clean landing URL).
+3. Landing pages accept `?sort=newest|price_asc|price_desc` and show the sort control. There is
+   no keyword on these pages, so "Best match" is not offered. Sort is a query parameter like the
+   filters: the canonical URL and the metadata do not depend on it, and `/page/N` links carry it.
+4. Search results show breadcrumbs (Home, All parts, then one step for each single-valued
+   system, category, make and brand filter, then the query). Each step links to a search for
+   that step's filters. Search stays noindex and gets no breadcrumb markup.
+
+**Not changed:** which nodes are indexable, landing-page titles, descriptions, canonicals,
+structured data, and the 15-minute revalidation.
+
 ## 2026-12-10 — "Genuine make" and "OEM no." need a part type and a brand that agree
 
 **Context:** the result card labelled the brand "Genuine make" and the number "OEM no." for every

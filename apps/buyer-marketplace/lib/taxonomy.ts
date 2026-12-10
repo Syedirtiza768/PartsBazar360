@@ -98,6 +98,17 @@ const TAXONOMY_FILTER_KEYS = [
   "includeInterchange",
 ] as const;
 
+/** Sort orders a landing page accepts. There is no keyword, so no "best match". */
+const TAXONOMY_SORTS = ["newest", "price_asc", "price_desc"] as const;
+export type TaxonomySort = (typeof TAXONOMY_SORTS)[number];
+
+/** The sort a landing page should use for a `?sort=` value; newest by default. */
+export function taxonomySort(value: string | undefined): TaxonomySort {
+  return (TAXONOMY_SORTS as readonly string[]).includes(value ?? "")
+    ? (value as TaxonomySort)
+    : "newest";
+}
+
 export async function getTaxonomyListings(
   node: TaxonomyNode,
   options: {
@@ -142,7 +153,9 @@ export async function getTaxonomyListings(
 
   params.set("page", String(Math.max(1, options.page ?? 1)));
   params.set("pageSize", String(options.pageSize ?? 48));
-  params.set("sort", "newest");
+  // Newest unless the buyer picked a price order. The unfiltered page-1
+  // request stays byte-identical to the one getTaxonomyListingTotal makes.
+  params.set("sort", taxonomySort(options.filters?.sort));
 
   try {
     const res = await fetch(`${INTERNAL_API_URL}/search/parts?${params}`, {

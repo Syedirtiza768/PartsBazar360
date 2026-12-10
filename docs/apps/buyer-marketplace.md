@@ -46,6 +46,17 @@ should also use `transaction_id` as its idempotency key.
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
 
+## 2026-12-10 category pages: sort and empty state; search breadcrumbs
+
+- `TaxonomyLanding` shows `SortSelect` (newest, price low to high, price high to low) and passes
+  `?sort=` to the listing query through `taxonomySort` in `lib/taxonomy.ts`. `SortSelect` takes a
+  `path` (default `/search`) and `keyword={false}` to drop "Best match".
+- A landing page whose active filters leave nothing renders an empty state with "Clear
+  filters" and a noindex meta tag. A node with no listings and no filters is still a 404.
+- The search page renders `Breadcrumbs` from `lib/search-crumbs.ts`.
+- On phones the landing toolbar shows Filters and Sort only; the "Refine these listings" label
+  is hidden below `sm` because it was cut to "REFI…".
+
 ## 2026-12-10 brand and number labels
 
 `ProductCard` and `BuyBox` take the words beside a part's brand and number from

@@ -22,6 +22,7 @@ import {
   type SearchParamsShape,
 } from "@/components/FilterSidebar";
 import { SeoLinkCloud } from "@/components/SeoLinkCloud";
+import { SortSelect } from "@/components/SortSelect";
 import { VehicleScopeLink } from "@/components/VehicleScopeLink";
 import { taxonomySeo } from "@/lib/seo";
 import s from "@/components/atelier/atelier.module.css";
@@ -30,6 +31,7 @@ import {
   getSiblingLinks,
   getTaxonomyListingTotal,
   getTaxonomyListings,
+  taxonomySort,
   TAXONOMY_PAGE_SIZE,
   type TaxonomyNode,
 } from "@/lib/taxonomy";
@@ -126,7 +128,14 @@ export async function TaxonomyLanding({
 
   // A node the catalog reports but that returns nothing is a soft 404 waiting
   // to happen: 404 outright rather than publishing an empty indexable grid.
-  if (!results || results.total === 0) notFound();
+  //
+  // That is about the node itself. When the buyer's own filters are what
+  // leave nothing, a 404 throws them out of the category with no way back to
+  // the filters, so that case renders the page with an empty state (marked
+  // noindex below) and the filter controls still in place.
+  const filteredToNothing =
+    !!results && results.total === 0 && countActiveFilters(rawFilterParams) > 0;
+  if (!results || (results.total === 0 && !filteredToNothing)) notFound();
 
   const totalPages = Math.max(
     1,
@@ -170,6 +179,7 @@ export async function TaxonomyLanding({
           : sibling.kind,
   }));
 
+  const sort = taxonomySort(rawFilterParams.sort);
   const rangeStart = (page - 1) * PAGE_SIZE + 1;
   const rangeEnd = Math.min(page * PAGE_SIZE, results.total);
   const facets: FacetsResponse = results.facets ?? {
@@ -212,8 +222,14 @@ export async function TaxonomyLanding({
         <p className="min-w-0 text-sm text-graphite-600 lg:text-right">
           <span className={`${s.figure} block`}>{results.total.toLocaleString()}</span>
           <span className="mt-2 block">
-            {results.total === 1 ? "listing" : "listings"} · showing{" "}
-            {rangeStart.toLocaleString()}–{rangeEnd.toLocaleString()}
+            {filteredToNothing ? (
+              "listings match your filters"
+            ) : (
+              <>
+                {results.total === 1 ? "listing" : "listings"} · showing{" "}
+                {rangeStart.toLocaleString()}–{rangeEnd.toLocaleString()}
+              </>
+            )}
           </span>
         </p>
       </header>
@@ -221,16 +237,21 @@ export async function TaxonomyLanding({
       {hasFacets && (
         <div className="mt-[var(--lx-s1)] space-y-3">
           <div className="sticky top-[7.75rem] z-30 -mx-2 flex min-h-14 items-center justify-between gap-3 border-b border-stone-300 bg-canvas/95 px-2 py-2 backdrop-blur supports-[backdrop-filter]:bg-canvas/85 md:top-[6.5rem]">
-            <p className="min-w-0 truncate text-[11px] font-medium uppercase tracking-[0.16em] text-graphite-600">
+            <p className="hidden min-w-0 truncate text-[11px] font-medium uppercase tracking-[0.16em] text-graphite-600 sm:block">
               Refine these listings
             </p>
-            <FilterDrawer
-              activeCount={countActiveFilters(rawFilterParams)}
-              facets={facets}
-              params={filterParams}
-              resultCount={results.total}
-              path={taxonomyBasePath}
-            />
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
+              <FilterDrawer
+                activeCount={countActiveFilters(rawFilterParams)}
+                facets={facets}
+                params={filterParams}
+                resultCount={results.total}
+                path={taxonomyBasePath}
+              />
+              {/* No keyword on a landing page, so no "Best match". The sort
+                  is a query parameter; the canonical URL does not change. */}
+              <SortSelect current={sort} path={taxonomyBasePath} keyword={false} />
+            </div>
           </div>
           <div className="hidden lg:block">
             <QuickFilterRow
@@ -249,7 +270,21 @@ export async function TaxonomyLanding({
       <VehicleScopeLink params={filterParams} className="mt-[var(--lx-s1)]" />
 
       <section aria-label="Listings" className="pt-[var(--lx-s1)]">
-        {results.items.length === 0 ? (
+        {filteredToNothing ? (
+          <>
+            {/* This URL was a 404 before; keep it out of the index. */}
+            <meta name="robots" content="noindex, follow" />
+            <EmptyState
+              variant="page"
+              icon={<SearchIcon />}
+              title="No listings match these filters"
+              description={`Nothing in ${seo.h1} matches every filter you chose. Remove one above, or clear them all.`}
+            >
+              <Link href={taxonomyBasePath}>Clear filters</Link>
+              <Link href="/search">Browse all parts</Link>
+            </EmptyState>
+          </>
+        ) : results.items.length === 0 ? (
           <EmptyState
             variant="page"
             icon={<SearchIcon />}

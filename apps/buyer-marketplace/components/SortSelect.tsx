@@ -9,15 +9,32 @@ const OPTIONS = [
   { value: "price_desc", label: "Price: high to low" },
 ];
 
-export function SortSelect({ current }: { current: string }) {
+/**
+ * `path` is where the sorted list lives: `/search` by default, or a
+ * category, brand or vehicle landing page. `keyword` says whether there is a
+ * search term to rank by; without one "Best match" means nothing and is left
+ * out.
+ */
+export function SortSelect({
+  current,
+  path = "/search",
+  keyword = true,
+}: {
+  current: string;
+  path?: string;
+  keyword?: boolean;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const options = keyword
+    ? OPTIONS
+    : OPTIONS.filter((option) => option.value !== "relevance");
 
   const handleChange = (value: string) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set("sort", value);
     params.delete("page");
-    router.push(`/search?${params.toString()}`);
+    router.push(`${path}?${params.toString()}`);
   };
 
   return (
@@ -30,7 +47,7 @@ export function SortSelect({ current }: { current: string }) {
           onChange={(e) => handleChange(e.target.value)}
           className="h-11 w-full appearance-none truncate rounded-lg border border-slate-300 bg-white pl-3.5 pr-9 text-base font-medium text-graphite-700 transition-colors hover:border-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/60 sm:h-10 sm:w-auto sm:text-sm"
         >
-          {OPTIONS.map((opt) => (
+          {options.map((opt) => (
             <option key={opt.value} value={opt.value}>
               {opt.label}
             </option>
