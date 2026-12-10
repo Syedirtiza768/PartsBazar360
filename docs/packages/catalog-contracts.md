@@ -35,6 +35,13 @@ Entry points most callers need:
 package's **source**, not `dist/`. Before that mapping existed, a spec was
 silently passing against a stale build.
 
+## Condition words in a search (`src/query-condition.ts`)
+
+`readConditionFromQuery(q)` returns `{ condition, words, query }` when a search names exactly one
+condition ("used alternator", "second hand engine bmw", "brand new shock absorber"), and `null`
+otherwise. The buyer storefront uses it to set the Condition filter. Tests live in
+`apps/api/src/modules/search/query-condition.spec.ts`.
+
 ## Part identity labels (`src/part-identity.ts`)
 
 `partIdentityLabels(partType, brand)` returns the words that may sit beside a part's brand and

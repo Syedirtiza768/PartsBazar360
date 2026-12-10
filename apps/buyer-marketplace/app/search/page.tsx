@@ -8,6 +8,7 @@ import { SearchIcon, CarIcon } from "@repo/ui/icons";
 import {
   absoluteUrl,
   decideFacetIndexability,
+  readConditionFromQuery,
   searchPath,
   taxonomyPath,
   type FacetState,
@@ -26,6 +27,7 @@ import {
   SearchAdjustedNotice,
   SearchAlsoSearched,
   SearchNoMatch,
+  SearchReadAsFilter,
 } from "@/components/SearchNoMatch";
 import { FilterDrawer } from "@/components/FilterDrawer";
 import { QuickFilterRow } from "@/components/FilterSectionsClient";
@@ -68,6 +70,8 @@ interface SearchPageProps {
     includeInterchange?: string;
     /** Currency minPrice and maxPrice were typed in. */
     priceCurrency?: string;
+    /** The search as typed, when a condition word in it was turned into a filter. */
+    was?: string;
     /** "off" = match the buyer's own words only, no equivalent part names. */
     synonyms?: string;
   }>;
@@ -177,6 +181,38 @@ export async function generateMetadata({
 
 export default async function SearchPage({ searchParams }: SearchPageProps) {
   const params = await searchParams;
+
+  // "used alternator" asks for alternators that are used, not for the word
+  // "used" in a title. Read the condition word, and send the buyer to the same
+  // search with the ordinary Condition filter set, where it shows as a chip
+  // they can remove. Skipped when they already chose a condition, or asked for
+  // their exact words.
+  if (params.q && !params.condition && !params.was && params.synonyms !== "off") {
+    const reading = readConditionFromQuery(params.q);
+    if (reading) {
+      const carried: SearchParamsShape = {};
+      for (const [key, value] of Object.entries(params)) {
+        if (typeof value === "string" && value && key !== "page") carried[key] = value;
+      }
+      redirect(
+        buildHref(carried, {
+          q: reading.query,
+          condition: reading.condition,
+          was: params.q,
+        }),
+      );
+    }
+  }
+  // Shown only when the URL really is the reading of `was`, so the note cannot
+  // be made to claim something the page did not do.
+  const readFrom = params.was ? readConditionFromQuery(params.was) : null;
+  const conditionReading =
+    readFrom &&
+    readFrom.query === params.q &&
+    readFrom.condition === params.condition
+      ? readFrom
+      : null;
+
   const isFitmentMode = Boolean(params.vehicleConfigId);
   const page = Math.max(1, params.page ? parseInt(params.page, 10) || 1 : 1);
   const pageSize = resolvePageSize(params.pageSize);
@@ -403,6 +439,14 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
             </span>
             . Spaces, dashes and letter case are ignored.
           </p>
+        )}
+        {conditionReading && params.was && (
+          <SearchReadAsFilter
+            typed={params.was}
+            words={conditionReading.words}
+            condition={conditionReading.condition}
+            params={paramsShape}
+          />
         )}
         {params.q &&
           results &&

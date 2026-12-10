@@ -15,6 +15,10 @@ export * from "./catalog-visibility";
  *  "OEM no."). Shared so the card, the product page and any feed agree. */
 export * from "./part-identity";
 
+/** Reading a condition word ("used", "new") out of a buyer search, so it can
+ *  become the Condition filter. Shared so any client reads it the same way. */
+export * from "./query-condition";
+
 export const PART_TYPES = [
   "GENUINE_OEM",
   "OEM_EQUIVALENT",

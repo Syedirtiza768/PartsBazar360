@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is implemented on the branch and is not committed or deployed.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is implemented on the branch and is not committed or deployed.
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -774,7 +774,7 @@ not restarted, no reindex or data change). Checked on the live site afterwards:
 Not tested: behaviour if a new currency appears that is not in the rate table (it would be
 compared unconverted).
 
-### Slice 9: price filter across currencies (implemented, not deployed)
+### Slice 9: price filter across currencies (deployed 2026-12-10)
 
 Not in the original plan; found while checking slice 8. API and storefront; no reindex.
 
@@ -806,6 +806,56 @@ to 500 produces `?minPrice=100&maxPrice=500&priceCurrency=AED` and the chip "Pri
 The result counts on that page were still the old ones, because the live API does not convert
 yet.
 
-Not tested: the converted results in the deployed storefront (needs the API deployed); typing a
-range while viewing in a currency other than AED, in a browser; real devices, Safari, screen
-readers.
+**Deployed 2026-12-10** with `./update.sh api buyer-marketplace` (commit `a875ed8`; worker left
+running, no reindex or data change). Checked on the live site afterwards:
+
+- `price-filter-check.mjs` re-run (`price-filter-after.txt`): the six filters return 188, 42, 770,
+  6,544, 163 and 137 parts, as predicted, with 0 parts outside the range in each. Read as USD,
+  "alternator, 100 to 500" returns 209 parts, 0 outside.
+- Storefront: "alternator, AED 100 to 500, high to low" shows "188 parts" and 75 cards priced
+  AED 348.85 to 494.87. The Brakes page filtered from AED 1,000 and sorted low to high shows 135
+  listings starting at AED 1,004.39, none below 1,000.
+- Price sort is still in order on the lists measured in slice 8. The 102-query set: 0 changed.
+  No API errors, no console errors.
+
+Not tested: typing a range in a browser while viewing in a currency other than AED (the API side
+of that is tested and was checked live); real devices, Safari, screen readers.
+
+### Slice 10: condition words become the Condition filter (implemented, not deployed)
+
+A part of plan item B2 (query understanding into visible, removable chips) that needs no reindex.
+Storefront and shared package; the API is unchanged.
+
+What changed: a search that names one condition ("used", "second hand", "new", "brand new",
+"remanufactured", "refurbished" and short forms) is sent to the same search with that word
+removed and the Condition filter set. The filter shows as the normal chip, and a note says what
+was read and links to the search as typed.
+
+Checked in the local storefront against the live API, desktop and 375 px:
+
+| Typed | Live today | With slice 10 |
+|---|---|---|
+| used alternator | 84 parts | 247 parts, "Used" chip, note |
+| second hand engine bmw (with a sort) | 0 | 324 parts, sort kept |
+| used bumper bmw x5 | 663 loosely matched | 42 parts |
+| new shape corolla bumper | unchanged | unchanged: "new shape" is not a condition |
+| used alternator, exact words only | 76 | 76: not read |
+| used alternator with "New" already chosen | 0 | 0: the buyer's own filter wins |
+
+The "as typed" link opens `?q=used+alternator&synonyms=off`.
+
+Tests: 10 new tests for the reading rule; all 870 API tests pass. `next build` succeeds. The
+redirect and the note have no automated test (the storefront has no test runner).
+
+Decided against, with reasons in `docs/decisions.md`: turning vehicle makes and years in a search
+into filters. That needs the indexed vehicle data in B1 to B3.
+
+Known limits:
+
+- "remanufactured" and "refurbished" are read, but the catalogue has 9 remanufactured offers
+  and no refurbished ones, so those searches end on the no-match page with "show N without
+  filters".
+- The reading is in the storefront. A request made straight to the API with "used alternator"
+  still searches the word.
+
+Not tested: real devices, Safari, screen readers.

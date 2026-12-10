@@ -2,7 +2,11 @@ import Link from "next/link";
 import { buttonClasses } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty-state";
 import { CarIcon, SearchIcon } from "@repo/ui/icons";
-import { buildHref, type SearchParamsShape } from "@/lib/filter-params";
+import {
+  buildHref,
+  conditionLabel,
+  type SearchParamsShape,
+} from "@/lib/filter-params";
 import type { BrowseRelaxation } from "@/lib/types";
 
 function quoteList(words: string[]): string {
@@ -48,6 +52,44 @@ export function SearchAdjustedNotice({
         “{applied.query}”
       </Link>{" "}
       instead.
+    </p>
+  );
+}
+
+/**
+ * A condition word in the search ("used", "second hand", "new") was turned
+ * into the Condition filter. Says so, and offers the search exactly as typed.
+ * The filter itself is the ordinary chip above, which the buyer can remove.
+ */
+export function SearchReadAsFilter({
+  typed,
+  words,
+  condition,
+  params,
+}: {
+  typed: string;
+  words: string;
+  condition: string;
+  params: SearchParamsShape;
+}) {
+  return (
+    <p className="text-xs text-graphite-600">
+      Read “{words}” as the{" "}
+      <span className="font-semibold text-slate-900">
+        {conditionLabel(condition)}
+      </span>{" "}
+      condition filter.{" "}
+      <Link
+        href={buildHref(params, {
+          q: typed,
+          condition: undefined,
+          synonyms: "off",
+        })}
+        rel="nofollow"
+        className="font-semibold text-brand-600 hover:text-brand-700"
+      >
+        Search for “{typed}” as typed
+      </Link>
     </p>
   );
 }

@@ -46,6 +46,16 @@ should also use `transaction_id` as its idempotency key.
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
 
+## 2026-12-10 condition words in a search
+
+`app/search/page.tsx` calls `readConditionFromQuery` before fetching. When the search names one
+condition and the buyer has not set one (and `synonyms` is not `off`), it redirects to the same
+URL with the word removed, `condition` set and `was` holding the search as typed.
+`SearchReadAsFilter` shows the note and the "as typed" link (which sets `synonyms=off`). `was` is
+not carried by filter, sort or paging links, so the note shows only on the first page after the
+redirect. To change which words are read, edit `CONDITION_PHRASES` and the guard lists in
+`packages/catalog-contracts/src/query-condition.ts`.
+
 ## 2026-12-10 price filter currency
 
 `FilterState` carries `priceCurrency`. `useStagedFilters` sets it to the display currency

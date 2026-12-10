@@ -2,6 +2,47 @@
 
 **Last reviewed:** 2026-12-10
 
+## 2026-12-10 — A condition word in a search becomes the Condition filter
+
+**Context:** "used alternator" asks for alternators that are used. The search required the word
+"used" in the listing. Live on 2026-12-10 (`condition-words.mjs`):
+
+| Typed | As typed | The same search with the condition as a filter |
+|---|---|---|
+| used alternator | 84 | 247 |
+| used headlight | 273 | 1,239 |
+| second hand engine bmw | 0 | 324 |
+| used bumper bmw x5 | 663, loosely matched | 42 |
+| new brake pads toyota camry | 87, loosely matched | 6 |
+
+**Decision:** the storefront search page reads the condition word with
+`readConditionFromQuery` (`packages/catalog-contracts/src/query-condition.ts`) and redirects to
+the same search with the word removed and `condition` set, for example
+`/search?q=alternator&condition=USED&was=used+alternator`. The condition then shows as the
+ordinary filter chip, which the buyer can remove, and facets, counts and sort all follow it. A
+line under the chips says "Read “used” as the Used condition filter" and links to the search
+exactly as typed.
+
+Rules, kept narrow on purpose:
+
+- Words read: used, second hand, secondhand, new, brand new, brandnew, remanufactured, reman,
+  rebuilt, refurbished, refurb, reconditioned.
+- Left alone: "new" before beetle, holland, yorker, shape, model, style, type, generation,
+  version, edition; "like new" and "as new"; "used for / in / on / with / by / to".
+- Left alone: a search naming two different conditions, a search with nothing else in it, and a
+  search where the buyer already chose a condition or asked for exact words (`synonyms=off`).
+
+**Why a redirect in the storefront and not a hidden rule in the API:** the filter becomes real
+URL state, so the chip, the facet selection and paging all agree, and nothing is applied that
+the buyer cannot see and undo. The API is unchanged; other clients can use the same shared
+function.
+
+**Not done: vehicle words.** Turning "bmw" or "2019" into a filter was considered and rejected
+for now. The make field is filled on most listings but not all (searching "audi" finds 13,933
+parts; the Audi make filter 12,188), so a make filter would hide parts, and a year in a search
+cannot be matched against titles that state a range ("2018-2022"). Both need the indexed
+vehicle data planned in B1 to B3.
+
 ## 2026-12-10 — The price filter is read in the buyer's currency and converted per offer
 
 **Context:** found while fixing the price sort below. `minPrice` and `maxPrice` were compared with
