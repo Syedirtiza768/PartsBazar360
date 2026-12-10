@@ -370,7 +370,10 @@ describe('browseParts when the typed query matches nothing', () => {
     const { service, calls } = stubService({});
     const result = await service.browseParts({ q: 'ZZ99-000-XX1' });
 
-    expect(kinds(calls)).toEqual(['search']);
+    // No word analysis and no spelling request for a part number. (The second
+    // request is the lookup of numbers that start with it.)
+    expect(kinds(calls)).not.toContain('words');
+    expect(kinds(calls)).not.toContain('candidates');
     expect(result.relaxation).toBeUndefined();
     expect(result.total).toBe(0);
   });

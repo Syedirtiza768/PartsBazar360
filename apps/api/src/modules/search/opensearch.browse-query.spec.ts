@@ -419,8 +419,11 @@ describe('browseParts identifiers, vehicle and condition', () => {
     const result = await service.browseParts({ q: 'ZZ99-000-XX1' });
 
     expect(multiMatchOf(calls[0].body).minimum_should_match).toBe('100%');
-    // One search only: no relaxed retry, so an unknown number reports zero.
-    expect(calls).toHaveLength(1);
+    // No looser retry, so an unknown number reports zero. The second request
+    // looks for listed numbers that start with it (none in this stub).
+    expect(calls).toHaveLength(2);
+    expect(JSON.stringify(calls[1].body)).toContain('regexp');
+    expect(result.numberSuggestions).toBeUndefined();
     expect(result.total).toBe(0);
     expect(result.relaxed).toBe(false);
     expect(result.identifierQuery).toBe(true);

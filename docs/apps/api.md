@@ -91,6 +91,14 @@ shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
 
+## 2026-12-10 buyer search: partial part numbers
+
+When a part-number-only query on `GET /search/parts` matches nothing, the response may carry
+`numberSuggestions: [{ number, total }]`: up to five listed numbers that start with the typed
+one (`startsWithPattern` and `partialNumberForms` in `search/browse-identifiers.util.ts`), each
+with the total a search for it returns under the same filters. Two extra count-only requests,
+only in that case.
+
 ## 2026-12-10 buyer search: price filter
 
 `GET /search/parts` takes `priceCurrency` (a code in `FX_TO_AED`, default `AED`) alongside

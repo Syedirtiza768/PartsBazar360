@@ -46,6 +46,12 @@ should also use `transaction_id` as its idempotency key.
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
 
+## 2026-12-10 partial part numbers
+
+The "No listing carries …" state on the search page shows `SearchNumberSuggestions`
+(`components/SearchNoMatch.tsx`) when the API returns `numberSuggestions`: "Listed numbers that
+start with 52119604", one button per number with its part count.
+
 ## 2026-12-10 condition words in a search
 
 `app/search/page.tsx` calls `readConditionFromQuery` before fetching. When the search names one

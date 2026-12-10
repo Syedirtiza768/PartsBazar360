@@ -310,6 +310,11 @@ export interface BrowseResponse {
   /** The search itself failed; not the same as an empty result. */
   searchFailed?: boolean;
   /**
+   * For a part-number search that matched nothing: listed numbers that start
+   * with what was typed, with the parts a search for each returns.
+   */
+  numberSuggestions?: Array<{ number: string; total: number }>;
+  /**
    * Words of the query that were also searched under an equivalent name
    * ("headlight" also as "headlamp"), so the page can say what was matched.
    */

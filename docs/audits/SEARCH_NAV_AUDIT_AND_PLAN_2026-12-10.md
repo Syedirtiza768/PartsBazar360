@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is implemented on the branch and is not committed or deployed.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is on `main` (commit `3456594`) and was deployed the same day. Slice 11 (suggestions for a partial part number) is implemented on the branch and is not committed or deployed.
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -821,7 +821,7 @@ running, no reindex or data change). Checked on the live site afterwards:
 Not tested: typing a range in a browser while viewing in a currency other than AED (the API side
 of that is tested and was checked live); real devices, Safari, screen readers.
 
-### Slice 10: condition words become the Condition filter (implemented, not deployed)
+### Slice 10: condition words become the Condition filter (deployed 2026-12-10)
 
 A part of plan item B2 (query understanding into visible, removable chips) that needs no reindex.
 Storefront and shared package; the API is unchanged.
@@ -858,4 +858,53 @@ Known limits:
 - The reading is in the storefront. A request made straight to the API with "used alternator"
   still searches the word.
 
+**Deployed 2026-12-10** with `./update.sh buyer-marketplace` (commit `3456594`; the API and worker
+were not restarted, no reindex or data change). Checked on the live site afterwards:
+
+- "used alternator", "second hand engine bmw" (with a sort) and "brand new shock absorber"
+  answer with a redirect to the filtered search; "new shape corolla bumper", "used alternator"
+  with exact words, "used alternator" with New already chosen, and plain "alternator" do not.
+- "used alternator" lands on 247 parts, all 75 cards on the page are used, with the note. The
+  "as typed" link opens the exact-words search (76 parts).
+- Typing "used headlight" into the header search box and pressing Enter lands on 1,239 used
+  headlights with the note. No console errors.
+- Audit set, with these two queries judged on the storefront: 70 pass, 20 partial, 12 fail (was
+  68, 20, 14). `verdicts-after10.json`.
+
+What still fails (12): four vehicle-plus-part queries, two partial part numbers, and the six
+Arabic and transliterated queries.
+
 Not tested: real devices, Safari, screen readers.
+
+### Slice 11: suggestions for a partial part number (implemented, not deployed)
+
+Closes the last part of F4 that needs no reindex. API and storefront.
+
+What changed: a part-number search that matches nothing lists up to five listed numbers that
+start with what was typed, each with its part count. The typed number is not replaced.
+
+Checked by running the new service code read-only against the live index
+(`browse-partial-out.txt`):
+
+| Typed | Live today | With slice 11 |
+|---|---|---|
+| `52119604` | 0, nothing offered | 0; offers 521196048 (1 part) and 5211960481 (1 part) |
+| `A21282001` | 0 | 0; offers A2128200139 (3 parts) |
+| `2128200` | 0 | 0; offers A2128200139 (3) and two more numbers |
+| `HK83-3C66` | 0 | 0; offers HK833C662BB (2) and others |
+| `1811-Z16`, `37125-HG`, `8R0807453` | 0 | 0; each offers the one full number |
+| `ZZ99-000-XX1`, `9999999999` | 0 | 0, nothing offered: nothing starts with them |
+| `5211960481`, `52119-60481` | the part | unchanged, no extra request |
+
+A no-match number search costs two extra requests and took 0.07 to 0.45 s in total.
+
+Tests: 10 new and 2 updated API tests; all 880 pass. `nest build` and `next build` succeed.
+Local storefront with those suggestions fed in (`slice11-preview.js`), desktop and 375 px: the
+page lists the numbers with counts, and choosing 5211960481 lands on the one part.
+
+Known limits: a fragment under six characters gets no suggestions; a number that appears only
+in a listing title is not found; the suggestions respect the buyer's filters, so a filtered
+search may offer fewer.
+
+Not tested: the suggestions in the deployed storefront (needs the API deployed); real devices,
+Safari, screen readers.

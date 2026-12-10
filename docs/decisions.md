@@ -2,6 +2,25 @@
 
 **Last reviewed:** 2026-12-10
 
+## 2026-12-10 — A partial part number gets suggestions, never a silent completion
+
+**Context:** a search that is only a part number is never loosened, so an unknown number reports
+zero (decision of the same date, below). That left a partial number as a dead end: "52119604"
+returned nothing, although "5211960481" is listed.
+
+**Decision:** when a part-number search matches nothing, `browseParts` looks for stored numbers
+that start with what was typed (`startsWithPattern`: any separators, either letter case, on
+`oeNumbers` and `manufacturerPartNumber.keyword`, inside the buyer's filters). For an all-digit
+number it also tries the `A`-prefixed form. Each number found is counted with the clause a
+search for it would run, and up to five with results are returned as `numberSuggestions`. The
+storefront lists them on the "No listing carries this number" page, each with its part count.
+
+The typed number is never replaced. Several parts can share the first digits of a number, so
+showing one of them as the answer would be a guess.
+
+Limits: at least six characters are needed; a stored value that holds several numbers in one
+field is skipped; a number that appears only in a title is not found.
+
 ## 2026-12-10 — A condition word in a search becomes the Condition filter
 
 **Context:** "used alternator" asks for alternators that are used. The search required the word

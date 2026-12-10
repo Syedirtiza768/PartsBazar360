@@ -23,6 +23,9 @@ import {
   rankAlternatives,
 } from './browse-relaxation.util';
 import {
+  MAX_NUMBER_SUGGESTIONS,
+  partialNumberForms,
+  startsWithPattern,
   analyseBrowseIdentifiers,
   separatorInsensitivePattern,
 } from './browse-identifiers.util';
@@ -103,6 +106,12 @@ export interface BrowseResult {
    * like "no parts match".
    */
   searchFailed?: boolean;
+  /**
+   * For a part-number search that matched nothing: listed numbers that start
+   * with what was typed, each with the parts a search for it returns. A
+   * partial number is never completed silently; the buyer picks.
+   */
+  numberSuggestions?: Array<{ number: string; total: number }>;
   /**
    * Words or phrases of the query that were also searched under an
    * equivalent name ("headlight" also as "headlamp"), so the buyer UI can
@@ -1482,6 +1491,109 @@ export class OpenSearchService implements OnModuleInit {
       }
     };
 
+    /**
+     * Called only when a part-number search matched nothing. Looks for stored
+     * numbers that start with what was typed and counts each one with the same
+     * clause a search for it would run. Two count-only requests; never throws.
+     */
+    const suggestNumbers = async (): Promise<
+      Array<{ number: string; total: number }>
+    > => {
+      try {
+        const forms = partialNumberForms(identifiers.partNumbers);
+        const patterns = forms
+          .map((form) => startsWithPattern(form))
+          .filter((pattern): pattern is string => !!pattern);
+        if (patterns.length === 0) return [];
+        const typed = new Set(forms);
+        const include = patterns.map((pattern) => `(${pattern})`).join('|');
+        const fields = ['oeNumbers', 'manufacturerPartNumber.keyword'];
+
+        const found = await this.client.search({
+          index: this.INDEX_NAME,
+          body: {
+            size: 0,
+            track_total_hits: false,
+            query: {
+              bool: {
+                filter: baseFilters,
+                should: fields.flatMap((field) =>
+                  patterns.map((pattern) => ({
+                    regexp: { [field]: { value: pattern } },
+                  })),
+                ),
+                minimum_should_match: 1,
+              },
+            },
+            aggs: {
+              oe: { terms: { field: 'oeNumbers', include, size: 12 } },
+              mpn: {
+                terms: {
+                  field: 'manufacturerPartNumber.keyword',
+                  include,
+                  size: 12,
+                },
+              },
+            },
+          } as any,
+        });
+        const aggs = (found.body as any).aggregations ?? {};
+        // The same number is often stored with and without dashes; keep one
+        // spelling of each, the most used.
+        const byNumber = new Map<string, { number: string; seen: number }>();
+        for (const bucket of [
+          ...(aggs.oe?.buckets ?? []),
+          ...(aggs.mpn?.buckets ?? []),
+        ]) {
+          const stored = String(bucket.key ?? '').trim();
+          // Some rows hold several numbers in one value ("212-820-00-08,
+          // 2128200008"). That is not one number to suggest.
+          if (/[,;]/.test(stored)) continue;
+          const key = normalizePartNumber(stored);
+          if (!key || typed.has(key)) continue;
+          const seen = Number(bucket.doc_count ?? 0);
+          const current = byNumber.get(key);
+          if (!current || seen > current.seen)
+            byNumber.set(key, { number: stored, seen });
+        }
+        const candidates = [...byNumber.values()]
+          .sort((a, b) => b.seen - a.seen || a.number.localeCompare(b.number))
+          .slice(0, MAX_NUMBER_SUGGESTIONS * 2);
+        if (candidates.length === 0) return [];
+
+        const filters: Record<string, any> = {};
+        candidates.forEach((candidate, i) => {
+          filters[`n${i}`] = clauseFor(candidate.number) ?? { match_none: {} };
+        });
+        const counted = await this.client.search({
+          index: this.INDEX_NAME,
+          body: {
+            size: 0,
+            track_total_hits: false,
+            query: { bool: { filter: baseFilters } },
+            aggs: { numbers: { filters: { filters } } },
+          } as any,
+        });
+        const buckets =
+          (counted.body as any).aggregations?.numbers?.buckets ?? {};
+        return candidates
+          .map((candidate, i) => ({
+            number: candidate.number,
+            total: Number(buckets[`n${i}`]?.doc_count ?? 0),
+          }))
+          .filter((suggestion) => suggestion.total > 0)
+          .sort(
+            (a, b) => b.total - a.total || a.number.localeCompare(b.number),
+          )
+          .slice(0, MAX_NUMBER_SUGGESTIONS);
+      } catch (error) {
+        this.logger.warn(
+          `browseParts number suggestions failed: ${(error as Error)?.message}`,
+        );
+        return [];
+      }
+    };
+
     // Deep-page guard: from + size must stay inside max_result_window or
     // OpenSearch throws. Pages beyond the window return no items — but they
     // must still report the TRUE total (a cheap size:0 count) plus a
@@ -1593,6 +1705,7 @@ export class OpenSearchService implements OnModuleInit {
       let response = await runSearch();
       let relaxed = false;
       let relaxation: BrowseRelaxation | null = null;
+      let numberSuggestions: Array<{ number: string; total: number }> = [];
 
       // A query that matches nothing as typed is handed to `resolveNoMatch`,
       // which may apply a stated adjustment (a spelling fix, or leaving out
@@ -1624,6 +1737,11 @@ export class OpenSearchService implements OnModuleInit {
             response = await runSearch();
             relaxed = true;
           }
+        }
+        // An unknown number stays a zero, but a partial one gets the full
+        // numbers that start with it, for the buyer to choose from.
+        if (strictTotal === 0 && identifiers.identifierOnly) {
+          numberSuggestions = await suggestNumbers();
         }
       }
 
@@ -1694,6 +1812,7 @@ export class OpenSearchService implements OnModuleInit {
         facets,
         relaxed,
         ...(relaxation ? { relaxation } : {}),
+        ...(numberSuggestions.length ? { numberSuggestions } : {}),
         ...(synonymsUsed.length ? { synonyms: synonymsUsed } : {}),
         ...(identifiers.partNumbers.length
           ? {

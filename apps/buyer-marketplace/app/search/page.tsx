@@ -27,6 +27,7 @@ import {
   SearchAdjustedNotice,
   SearchAlsoSearched,
   SearchNoMatch,
+  SearchNumberSuggestions,
   SearchReadAsFilter,
 } from "@/components/SearchNoMatch";
 import { FilterDrawer } from "@/components/FilterDrawer";
@@ -328,6 +329,11 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   // here means "no listing carries this number", and the page says exactly that.
   const isIdentifierQuery = Boolean(results?.identifierQuery && params.q);
   const readNumbers = results?.partNumbers ?? [];
+  // Listed numbers that start with a part number that matched nothing.
+  const numberSuggestions =
+    isIdentifierQuery && results?.total === 0
+      ? (results.numberSuggestions ?? [])
+      : [];
 
   // "Listed for", not "fit": these are catalog compatibility entries, and the
   // cards say "Likely fit" at most. A positive fit claim needs an approved
@@ -512,7 +518,9 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                 isFitmentMode
                   ? "Only parts with a compatibility entry for this exact vehicle are listed here. Many listings have no fitment data yet, so the full catalog may still hold the part: search it by part name or OE number, or ask us to check."
                   : isIdentifierQuery
-                    ? "We looked for this number as a manufacturer number, an OE number and a cross-reference, ignoring spaces, dashes and case. Check the number, or ask us to source it."
+                    ? numberSuggestions.length > 0
+                      ? "No listing carries exactly this number. It may be incomplete: the numbers below are listed and start with it."
+                      : "We looked for this number as a manufacturer number, an OE number and a cross-reference, ignoring spaces, dashes and case. Check the number, or ask us to source it."
                   : interchangeOff && params.q
                     ? "Interchange matching is off, so only this part's own number was searched. A superseded or cross-reference number won't match — try turning interchange on."
                     : params.q
@@ -538,6 +546,13 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                 </>
               ) : (
                 <>
+                  {params.q && numberSuggestions.length > 0 && (
+                    <SearchNumberSuggestions
+                      typed={readNumbers.join(", ") || params.q}
+                      suggestions={numberSuggestions}
+                      params={paramsShape}
+                    />
+                  )}
                   {interchangeOff && params.q && (
                     <Link
                       href={buildHref(paramsShape, {

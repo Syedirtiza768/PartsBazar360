@@ -141,6 +141,51 @@ export function analyseBrowseIdentifiers(raw: string): BrowseIdentifiers {
  * Returns null for values too short to be distinctive or too long to be a
  * part number, so the caller simply omits the clause.
  */
+/** Numbers offered for a partial part number, at most. */
+export const MAX_NUMBER_SUGGESTIONS = 5;
+
+/**
+ * Lucene regular expression for stored numbers that START with `normalized`,
+ * whatever separators the seller used and whatever the letter case. Used to
+ * suggest the full numbers behind a partial one ("52119604" -> "52119-60481").
+ *
+ * Letters are written as two-case classes because the pattern is also used as
+ * a terms-aggregation `include`, which has no case-insensitive switch.
+ *
+ * Returns null for values too short to narrow anything, so a three-digit
+ * fragment does not list half the catalogue.
+ */
+export function startsWithPattern(normalized: string): string | null {
+  const value = normalizePartNumber(normalized);
+  if (
+    value.length < STRONG_IDENTIFIER_LENGTH ||
+    value.length > MAX_PATTERN_LENGTH
+  ) {
+    return null;
+  }
+  const chars = value
+    .split('')
+    .map((char) =>
+      /[A-Z]/.test(char) ? `[${char.toLowerCase()}${char}]` : char,
+    );
+  return `${chars.join('[ \\._/\\-]*')}.*`;
+}
+
+/**
+ * The forms of a typed partial number worth trying as a prefix: itself, and
+ * for an all-digit one the `A`-prefixed form Mercedes numbers are stored in.
+ */
+export function partialNumberForms(partNumbers: string[]): string[] {
+  const forms = new Set<string>();
+  for (const number of partNumbers.slice(0, 2)) {
+    const value = normalizePartNumber(number);
+    if (!value) continue;
+    forms.add(value);
+    if (/^\d+$/.test(value)) forms.add(`A${value}`);
+  }
+  return [...forms];
+}
+
 export function separatorInsensitivePattern(normalized: string): string | null {
   const value = normalizePartNumber(normalized);
   if (

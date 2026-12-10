@@ -57,6 +57,44 @@ export function SearchAdjustedNotice({
 }
 
 /**
+ * A part number matched nothing, but listed numbers start with it. Offered as
+ * choices with their counts; a partial number is never completed for the
+ * buyer, because several parts can share its first digits.
+ */
+export function SearchNumberSuggestions({
+  typed,
+  suggestions,
+  params,
+}: {
+  typed: string;
+  suggestions: Array<{ number: string; total: number }>;
+  params: SearchParamsShape;
+}) {
+  if (suggestions.length === 0) return null;
+  return (
+    <div className="flex w-full flex-col items-center gap-2">
+      <p className="text-xs font-semibold uppercase tracking-wide text-graphite-600">
+        Listed numbers that start with {typed}
+      </p>
+      <ul className="flex flex-wrap items-center justify-center gap-2">
+        {suggestions.map((suggestion) => (
+          <li key={suggestion.number}>
+            <Link
+              href={buildHref(params, { q: suggestion.number })}
+              rel="nofollow"
+              className={buttonClasses({ variant: "outline" })}
+            >
+              <span className="part-number">{suggestion.number}</span>
+              <span className="ml-2">· {partsLabel(suggestion.total)}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
  * A condition word in the search ("used", "second hand", "new") was turned
  * into the Condition filter. Says so, and offers the search exactly as typed.
  * The filter itself is the ordinary chip above, which the buyer can remove.
