@@ -2,6 +2,46 @@
 
 **Last reviewed:** 2026-12-10
 
+## 2026-12-10 — A search that matches nothing says so; adjustments are stated
+
+**Context:** when a buyer query matched nothing, `browseParts` retried it at
+`minimum_should_match: 2<50%`. For a three-word query that is one word. Live on 2026-12-10,
+"iphone 15 case" returned 490 parts, "tesla cybertruck windshield" 607 Tesla fenders and "land
+cruiser headlight" 3,593 parts, all under "No exact matches, showing related parts", with no word
+about what had been dropped. A misspelt word ("alternater") returned a bare zero.
+
+**Decision:** the loose retry is removed. A descriptive query with no match goes through
+`resolveNoMatch` (rules in `browse-relaxation.util.ts`):
+
+1. Count, across the whole buyer-visible catalogue, how many listings mention each word, and ask
+   the index's term suggester for spellings of the rare ones.
+2. Apply a spelling fix when a word is in at most 5 listings, a spelling within two edits scores
+   0.75 or more and is in at least 20 listings (and 20 times as many as the typed word), and the
+   corrected query has results. The response says so (`relaxation.applied.kind = "spelling"`).
+3. Otherwise leave out words no listing mentions, but only when no spelling was on offer for
+   them, the remaining words are the majority (numbers not counted) and they match together
+   (`kind = "dropped"`).
+4. Otherwise return nothing, with `relaxation.alternatives`: up to three shorter searches that
+   do have results, each with its count under the buyer's current filters. Dropping a number
+   (a year) ranks first, then fewer dropped words, then the larger count.
+5. When a vehicle or filters are active, also report how many parts the typed query finds
+   without them (`withoutVehicle`, `withoutFilters`).
+
+Every adjusted or suggested query is run with the same clause builder as a typed one, so it
+still requires all of its words and a count shown beside a suggestion is the count the buyer
+gets on clicking it. A query that is only part numbers is still never adjusted.
+
+A failed search now returns `searchFailed: true` and is not cached, so the storefront shows
+"We couldn't load results" instead of "No parts match".
+
+**Why not keep showing something:** unrelated parts under a "related" label cost trust and hide
+the real answer, which is usually a synonym the listing uses ("headlamp") or a part that is not
+stocked. Synonyms and Arabic terms are plan items B5 and B2; this change makes the zero honest
+and gives the buyer the nearest real searches in the meantime.
+
+**Cost:** two or three extra count-only requests, only for queries that match nothing (30 to
+160 ms in total on the live index).
+
 ## 2026-12-10 — The vehicle picker is built from the search index
 
 **Context:** the picker read the raw vehicle tables. On the live site on 2026-12-10, 84 of the 191

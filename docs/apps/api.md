@@ -91,6 +91,21 @@ shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
 
+## 2026-12-10 buyer search: no-match handling
+
+`GET /search/parts` no longer pads an empty result with loosely related parts. When a
+descriptive query matches nothing, the response carries `relaxation`:
+
+| Field | Meaning |
+|---|---|
+| `applied` | Present when results are shown for an adjusted query: `{ kind: "spelling" \| "dropped", query, corrections?, dropped? }`. `relaxed` is true only in this case |
+| `unknownTerms` | Words of the query no buyer-visible listing mentions |
+| `alternatives` | Up to three shorter searches with results: `{ query, dropped, total }`, counted under the current filters |
+| `withoutVehicle`, `withoutFilters` | Matches for the typed query once the vehicle, or every filter, is removed (only when one is active) |
+
+`searchFailed: true` marks a search that errored; such a response is not cached. Rules and
+thresholds are in `browse-relaxation.util.ts`; reasons in `docs/decisions.md` (2026-12-10).
+
 ## 2026-12-10 vehicle picker catalogue
 
 `modules/vehicle` now serves the picker from an in-memory catalogue (`vehicle-catalog.util.ts`)

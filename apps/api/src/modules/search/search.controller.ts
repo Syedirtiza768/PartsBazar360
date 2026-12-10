@@ -309,7 +309,9 @@ export class SearchController implements OnModuleDestroy {
         `Slow browse: ${Date.now() - t0}ms q=${q || '-'} cat=${category || '-'} page=${pageNum}`,
       );
     }
-    this.cacheSet(cacheK, result, q ? 30 : 45);
+    // A failed search is not a result: caching it would keep showing the
+    // failure after the index has recovered.
+    if (!result.searchFailed) this.cacheSet(cacheK, result, q ? 30 : 45);
     return result;
   }
 

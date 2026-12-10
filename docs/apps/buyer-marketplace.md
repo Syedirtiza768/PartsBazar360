@@ -46,6 +46,22 @@ should also use `transaction_id` as its idempotency key.
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
 
+## 2026-12-10 search: no-match and adjusted states
+
+`components/SearchNoMatch.tsx` renders what the API's `relaxation` object says:
+
+- `SearchAdjustedNotice`: results are for an adjusted query ("No listing matches “hedlight
+  toyota”. Showing results for “headlight toyota” instead." or "No listing mentions
+  “cybertruck”…"). The adjusted query is a link that makes it the search.
+- `SearchNoMatch`: nothing matched. It names the words no listing mentions, or says the words
+  never appear together, or that the vehicle or filters are the reason, and offers "Closest
+  searches" with counts, "Show N parts without your vehicle / without filters", the sourcing
+  request and "Clear".
+- The old "No exact matches, showing related parts" banner is gone.
+- A response with `searchFailed` is treated like a failed request ("We couldn't load results").
+
+Part-number-only queries keep their own zero state ("No listing carries …").
+
 ## 2026-12-10 vehicle picker and vehicle bar
 
 - `VehiclePicker` steps are Make, Model, Year, Engine. It calls `/vehicles/models/:id/years` and

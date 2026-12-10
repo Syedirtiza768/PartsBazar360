@@ -134,33 +134,37 @@ describe('browseParts query construction', () => {
     expect(result.total).toBe(1);
   });
 
-  it('retries relaxed only when strict matching finds nothing at all', async () => {
-    // Strict returns 0 (catalogue genuinely lacks the part), relaxed finds 40.
+  it('never retries with looser matching when strict finds nothing', async () => {
+    // The old fallback re-ran the query at 2<50%, which for three words is
+    // ONE word: "iphone 15 case" came back as 490 "related" parts. What
+    // happens instead is covered in opensearch.no-match.spec.ts.
     const { service, calls } = stubService([0, 40]);
     const result = await service.browseParts({
       q: 'front bumper for 2018 Audi Q7',
     });
 
-    expect(calls).toHaveLength(2);
     expect(multiMatchOf(calls[0].body).minimum_should_match).toBe('3<75%');
-    expect(multiMatchOf(calls[1].body).minimum_should_match).toBe('2<50%');
-    // Surfaced so the UI can say "related parts", not "matches".
-    expect(result.relaxed).toBe(true);
-    expect(result.total).toBe(40);
+    expect(JSON.stringify(calls)).not.toContain('2<50%');
+    // The stub's catalogue knows none of the words, so nothing is shown.
+    expect(result.relaxed).toBe(false);
+    expect(result.total).toBe(0);
+    expect(result.items).toEqual([]);
   });
 
-  it('relaxes on deep pages too, so page 2 agrees with page 1', async () => {
-    // Regression: relaxation used to run only on page 1. Page 1 reported the
-    // relaxed total (e.g. 7,917 "related parts") while page 2 re-ran the
-    // strict query, returned total 0, and rendered "No matching parts".
-    const { service, calls } = stubService([0, 40]);
-    const result = await service.browseParts({ q: 'xyzzy brake pad', page: 2 });
+  it('gives page 2 of a no-match query the same answer as page 1', async () => {
+    // Regression: an adjustment used to run only on page 1, so page 1 showed
+    // thousands of parts and page 2 said "No matching parts".
+    const first = stubService([0]);
+    const page1 = await first.service.browseParts({ q: 'xyzzy brake pad' });
+    const second = stubService([0]);
+    const page2 = await second.service.browseParts({
+      q: 'xyzzy brake pad',
+      page: 2,
+    });
 
-    expect(calls).toHaveLength(2);
-    expect(multiMatchOf(calls[0].body).minimum_should_match).toBe('3<75%');
-    expect(multiMatchOf(calls[1].body).minimum_should_match).toBe('2<50%');
-    expect(result.relaxed).toBe(true);
-    expect(result.total).toBe(40);
+    expect(page2.total).toBe(page1.total);
+    expect(page2.relaxed).toBe(page1.relaxed);
+    expect(page2.relaxation).toEqual(page1.relaxation);
   });
 
   it('keeps strict matching on deep pages when strict results exist', async () => {
@@ -245,17 +249,17 @@ describe('browseParts query construction', () => {
     expect(result.pageOutOfRange).toBe(true);
   });
 
-  it('reports the relaxed total beyond the result window for no-match queries', async () => {
-    const { service, calls } = stubService([0, 40]);
+  it('reports a true zero beyond the result window for no-match queries', async () => {
+    const { service } = stubService([0, 40]);
     const result = await service.browseParts({
       q: 'xyzzy brake pad',
       page: 5000,
       limit: 24,
     });
 
-    expect(calls).toHaveLength(2);
-    expect(result.total).toBe(40);
-    expect(result.relaxed).toBe(true);
+    expect(result.total).toBe(0);
+    expect(result.relaxed).toBeUndefined();
+    expect(result.relaxation).toBeDefined();
     expect(result.pageOutOfRange).toBe(true);
   });
 
@@ -412,14 +416,15 @@ describe('browseParts identifiers, vehicle and condition', () => {
     expect(result.identifierQuery).toBe(true);
   });
 
-  it('still relaxes a descriptive query that matches nothing', async () => {
+  it('analyses a descriptive query that matches nothing', async () => {
     const { service, calls } = stubService([0, 12]);
     const result = await service.browseParts({
       q: 'front bumper for 2018 audi q7',
     });
 
-    expect(calls).toHaveLength(2);
-    expect(result.relaxed).toBe(true);
+    // Unlike an identifier, a descriptive query gets the no-match analysis.
+    expect(calls.length).toBeGreaterThan(1);
+    expect(result.relaxation).toBeDefined();
     expect(result.identifierQuery).toBeUndefined();
   });
 

@@ -1,0 +1,160 @@
+import Link from "next/link";
+import { buttonClasses } from "@repo/ui/button";
+import { EmptyState } from "@repo/ui/empty-state";
+import { CarIcon, SearchIcon } from "@repo/ui/icons";
+import { buildHref, type SearchParamsShape } from "@/lib/filter-params";
+import type { BrowseRelaxation } from "@/lib/types";
+
+function quoteList(words: string[]): string {
+  const quoted = words.map((word) => `“${word}”`);
+  if (quoted.length <= 1) return quoted.join("");
+  return `${quoted.slice(0, -1).join(", ")} or ${quoted[quoted.length - 1]}`;
+}
+
+function partsLabel(total: number): string {
+  return `${total.toLocaleString()} ${total === 1 ? "part" : "parts"}`;
+}
+
+/**
+ * Results are being shown for an adjusted query. Says what was typed, what is
+ * shown instead and why, and lets the buyer make the adjusted query the search.
+ */
+export function SearchAdjustedNotice({
+  typed,
+  relaxation,
+  params,
+}: {
+  typed: string;
+  relaxation: BrowseRelaxation;
+  params: SearchParamsShape;
+}) {
+  const applied = relaxation.applied;
+  if (!applied) return null;
+  const reason =
+    applied.kind === "dropped" && applied.dropped?.length
+      ? `No listing mentions ${quoteList(applied.dropped)}.`
+      : `No listing matches “${typed}”.`;
+  return (
+    <p
+      role="status"
+      className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+    >
+      {reason} Showing results for{" "}
+      <Link
+        href={buildHref(params, { q: applied.query })}
+        rel="nofollow"
+        className="font-semibold underline underline-offset-2"
+      >
+        “{applied.query}”
+      </Link>{" "}
+      instead.
+    </p>
+  );
+}
+
+/**
+ * A descriptive search that matched nothing. Nothing unrelated is shown in
+ * its place: the page says which words no listing mentions (or that the words
+ * never appear together) and offers the closest shorter searches, each with
+ * the number of parts it finds, so the buyer chooses what to give up.
+ */
+export function SearchNoMatch({
+  typed,
+  relaxation,
+  params,
+  inVehicleMode,
+}: {
+  typed: string;
+  relaxation: BrowseRelaxation;
+  params: SearchParamsShape;
+  inVehicleMode: boolean;
+}) {
+  const { unknownTerms, alternatives } = relaxation;
+  const withoutVehicle = relaxation.withoutVehicle ?? 0;
+  const withoutFilters = relaxation.withoutFilters ?? 0;
+
+  // When the same words do match outside the vehicle or the filters, that is
+  // the reason, and saying "the words never appear together" would be wrong.
+  const reason =
+    withoutVehicle > 0
+      ? "No part with a compatibility entry for your vehicle matches. Many listings carry no fitment data, so the full catalog may still hold it."
+      : withoutFilters > 0
+        ? "Nothing matches inside your current filters."
+        : unknownTerms.length
+          ? `No listing mentions ${quoteList(unknownTerms)}.`
+          : alternatives.length
+            ? "Each word appears in listings, but no listing has all of them together."
+            : "No listing has these words together.";
+  const nextStep =
+    withoutVehicle > 0 || withoutFilters > 0
+      ? ""
+      : alternatives.length > 0
+        ? " Try one of the closest searches below, or ask us to source the part."
+        : " Check the spelling, try a part number, or ask us to source the part.";
+
+  return (
+    <EmptyState
+      variant="page"
+      icon={inVehicleMode ? <CarIcon /> : <SearchIcon />}
+      title={`No listing matches “${typed}”`}
+      description={`${reason}${nextStep}`}
+    >
+      {withoutVehicle > 0 && (
+        <Link
+          href={buildHref(params, { vehicleConfigId: undefined })}
+          rel="nofollow"
+          className={buttonClasses()}
+        >
+          Show {partsLabel(withoutVehicle)} without your vehicle
+        </Link>
+      )}
+      {withoutFilters > 0 && (
+        <Link
+          href={buildHref(
+            {
+              q: params.q,
+              vehicleConfigId: params.vehicleConfigId,
+              includeInterchange: params.includeInterchange,
+            },
+            {},
+          )}
+          rel="nofollow"
+          className={buttonClasses({
+            variant: withoutVehicle > 0 ? "outline" : "primary",
+          })}
+        >
+          Show {partsLabel(withoutFilters)} without filters
+        </Link>
+      )}
+      {alternatives.length > 0 && (
+        <div className="flex w-full flex-col items-center gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-graphite-600">
+            Closest searches
+          </p>
+          <ul className="flex flex-wrap items-center justify-center gap-2">
+            {alternatives.map((alternative) => (
+              <li key={alternative.query}>
+                <Link
+                  href={buildHref(params, { q: alternative.query })}
+                  rel="nofollow"
+                  className={buttonClasses({ variant: "outline" })}
+                >
+                  “{alternative.query}” · {partsLabel(alternative.total)}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <Link
+        href={`/support?category=GENERAL&subject=${encodeURIComponent(`Source request: ${typed}`)}`}
+        className={buttonClasses({ variant: "outline" })}
+      >
+        Ask us to source “{typed}”
+      </Link>
+      <Link href="/search" className={buttonClasses({ variant: "outline" })}>
+        Clear search &amp; filters
+      </Link>
+    </EmptyState>
+  );
+}

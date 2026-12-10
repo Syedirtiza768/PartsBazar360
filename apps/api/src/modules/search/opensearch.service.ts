@@ -3,6 +3,18 @@ import { Client } from '@opensearch-project/opensearch';
 import { normalizePartNumber } from '../catalog-import/part-normalization.util';
 import { partNumberVariants } from './query/part-number.util';
 import {
+  AppliedRelaxation,
+  RelaxationAlternative,
+  RelaxationCandidate,
+  SpellingOption,
+  applyCorrections,
+  dropVariants,
+  knownWordsCarryTheQuery,
+  pickCorrections,
+  queryTerms,
+  rankAlternatives,
+} from './browse-relaxation.util';
+import {
   analyseBrowseIdentifiers,
   separatorInsensitivePattern,
 } from './browse-identifiers.util';
@@ -67,11 +79,22 @@ export interface BrowseResult {
   maxPage: number;
   facets: BrowseFacets;
   /**
-   * True when strict matching found almost nothing and the query was retried
-   * with terms optional. These are related parts, not exact ones, and the
-   * buyer UI should say so rather than presenting them as matches.
+   * True when the query as typed matched nothing and the results shown are
+   * for the adjusted query in `relaxation.applied` (a corrected spelling, or
+   * the query without words no listing mentions). The buyer UI must say so.
    */
   relaxed?: boolean;
+  /**
+   * Present when a descriptive query matched nothing as typed: what was
+   * adjusted, which words no listing mentions, and the closest shorter
+   * searches with their counts. See browse-relaxation.util.ts.
+   */
+  relaxation?: BrowseRelaxation;
+  /**
+   * True when the search itself failed. Without it a failure looked exactly
+   * like "no parts match".
+   */
+  searchFailed?: boolean;
   /**
    * True when the requested page sits beyond the offset result window. The
    * response still carries the TRUE total (never a fake 0) so the UI can
@@ -90,6 +113,19 @@ export interface BrowseResult {
   identifierQuery?: boolean;
 }
 
+export interface BrowseRelaxation {
+  /** Set when the results shown are for a different query than the one typed. */
+  applied?: AppliedRelaxation;
+  /** Words of the query that no buyer-visible listing mentions. */
+  unknownTerms: string[];
+  /** Shorter searches that do have results, best first. Empty when one was applied. */
+  alternatives: RelaxationAlternative[];
+  /** Matches for the query as typed once the vehicle restriction is removed. */
+  withoutVehicle?: number;
+  /** Matches for the query as typed once every filter is removed. */
+  withoutFilters?: number;
+}
+
 /** Coerce a query param (string | string[] | comma-list) into a de-duplicated string[]. */
 function asArray(value: string | string[] | undefined | null): string[] {
   if (!value) return [];
@@ -105,19 +141,24 @@ function asArray(value: string | string[] | undefined | null): string[] {
   return out;
 }
 
-/** How strictly the descriptive terms of a browse query must all match. */
-type MatchStrictness = 'strict' | 'relaxed';
-
 /**
  * `3<75%` — require every term of a short query, 75% beyond three terms.
- * `relaxed` is the fallback for when the catalogue genuinely has no such part:
- * strict matching on a long query ("front bumper for 2018 Audi Q7", 6 terms)
- * would otherwise return an empty page rather than close alternatives.
+ *
+ * There is no looser retry any more. The old fallback (`2<50%`) required a
+ * single word of a three-word query, which is how "iphone 15 case" returned
+ * 490 "related" parts. A query that matches nothing is now handled by
+ * `resolveNoMatch` in browseParts, which states what it changed.
  */
-const BROWSE_MSM: Record<MatchStrictness, string> = {
-  strict: '3<75%',
-  relaxed: '2<50%',
-};
+const BROWSE_MSM = '3<75%';
+
+/** The fields the descriptive part of a browse query is matched against. */
+const BROWSE_TEXT_FIELDS = [
+  'title^2',
+  'brand',
+  'category',
+  'manufacturerPartNumber^3',
+  'oeNumbers^2',
+];
 
 @Injectable()
 export class OpenSearchService implements OnModuleInit {
@@ -644,27 +685,22 @@ export class OpenSearchService implements OnModuleInit {
     // `3<75%` reads: with 3 terms or fewer require them ALL, beyond that
     // require 75%. A bare `75%` rounds *down*, which would still let a
     // two-token query match on one token and change nothing here.
-    const buildQClause = (strictness: MatchStrictness): any | null => {
-      if (!hasQuery) return null;
-      const qq = q!.trim();
+    const clauseFor = (text: string | undefined): any | null => {
+      const qq = String(text ?? '').trim();
+      if (!qq) return null;
+      // Read per text: the same builder serves the typed query and the
+      // adjusted or shorter queries tried when it matches nothing.
+      const ids = analyseBrowseIdentifiers(qq);
       const should: any[] = [
         {
           multi_match: {
             query: qq,
-            fields: [
-              'title^2',
-              'brand',
-              'category',
-              'manufacturerPartNumber^3',
-              'oeNumbers^2',
-            ],
+            fields: BROWSE_TEXT_FIELDS,
             // A query that is only identifiers must match all of its text in
             // one field. Under the 75% rule "a 212 820 01 39" matched every
             // listing sharing three of those five groups: six unrelated
             // Mercedes numbers and not the part itself.
-            minimum_should_match: identifiers.identifierOnly
-              ? '100%'
-              : BROWSE_MSM[strictness],
+            minimum_should_match: ids.identifierOnly ? '100%' : BROWSE_MSM,
             _name: 'primary',
           },
         },
@@ -678,11 +714,11 @@ export class OpenSearchService implements OnModuleInit {
       // string, so "52119-60481", "OEM 5211960481" and "toyota 5211960481
       // bumper" all probe 5211960481. A query with no identifier token falls
       // back to the whole normalised string, as before.
-      const exactNumbers = identifiers.partNumbers.length
-        ? identifiers.partNumbers
+      const exactNumbers = ids.partNumbers.length
+        ? ids.partNumbers
         : [normalizePartNumber(qq)].filter(Boolean);
-      const altNumbers = identifiers.partNumbers.length
-        ? identifiers.probes.filter((probe) => !exactNumbers.includes(probe))
+      const altNumbers = ids.partNumbers.length
+        ? ids.probes.filter((probe) => !exactNumbers.includes(probe))
         : partNumberVariants(qq).slice(1);
 
       if (exactNumbers.length) {
@@ -713,7 +749,7 @@ export class OpenSearchService implements OnModuleInit {
       // are probed with the compact form and with a separator-insensitive
       // pattern ("521190K510" finds a stored "52119-0K510").
       const allProbes = [...exactNumbers, ...altNumbers];
-      if (identifiers.partNumbers.length && allProbes.length) {
+      if (ids.partNumbers.length && allProbes.length) {
         should.push({
           terms: { oeNumbers: allProbes, boost: 55, _name: 'primary' },
         });
@@ -754,7 +790,7 @@ export class OpenSearchService implements OnModuleInit {
       return { bool: { should, minimum_should_match: 1 } };
     };
 
-    let qClause = buildQClause('strict');
+    let qClause = clauseFor(hasQuery ? q : undefined);
     let must: any[] = qClause ? [qClause] : [{ match_all: {} }];
 
     // --- filters: AND across dimensions, OR within (terms). ---
@@ -796,8 +832,32 @@ export class OpenSearchService implements OnModuleInit {
     if (makes.length) baseFilters.push({ terms: { 'makes.keyword': makes } });
     if (partTypes.length)
       baseFilters.push({ terms: { 'partType.keyword': partTypes } });
-    if (vehicleConfigId)
-      baseFilters.push({ term: { fitments: vehicleConfigId } });
+    const vehicleFilter = vehicleConfigId
+      ? { term: { fitments: vehicleConfigId } }
+      : null;
+    if (vehicleFilter) baseFilters.push(vehicleFilter);
+    // Buyer visibility only, with none of the buyer's own refinements.
+    const visibilityFilters: any[] = [
+      {
+        nested: {
+          path: 'offers',
+          query: {
+            bool: { filter: [{ exists: { field: 'offers.sellerId' } }] },
+          },
+        },
+      },
+      paymentTestPartFilter(),
+    ];
+    const hasRefinements =
+      cats.length > 0 ||
+      groups.length > 0 ||
+      brands.length > 0 ||
+      makes.length > 0 ||
+      partTypes.length > 0 ||
+      conditions.length > 0 ||
+      sourceTags.length > 0 ||
+      minPrice != null ||
+      maxPrice != null;
 
     // --- sort. Relevance only means something for a keyword; a no-query
     //     browse falls back to newest so the feed is stable, not arbitrary. ---
@@ -927,9 +987,9 @@ export class OpenSearchService implements OnModuleInit {
       }
       return scoped;
     };
-    // Rebuilt per attempt: `facetFilter` closes over `qClause`, which the
-    // relaxed retry below reassigns, and facet counts must describe the result
-    // set the buyer is actually looking at.
+    // Rebuilt per attempt: `facetFilter` closes over `qClause`, which is
+    // reassigned below when an adjusted query is applied, and facet counts
+    // must describe the result set the buyer is actually looking at.
     const buildAggs = () => ({
       categories: {
         filter: {
@@ -1050,6 +1110,276 @@ export class OpenSearchService implements OnModuleInit {
       },
     });
 
+    /**
+     * Called only when the query as typed matched nothing. Works out which
+     * words no listing mentions, whether a spelling fix or leaving those
+     * words out gives results, and otherwise which shorter searches do.
+     * Two or three count-only requests; never throws.
+     */
+    const resolveNoMatch = async (): Promise<BrowseRelaxation | null> => {
+      try {
+        const terms = queryTerms(q ?? '');
+        if (terms.length === 0) return null;
+
+        // Request 1: how many listings mention each word (catalogue-wide, so
+        // "no listing mentions X" is true whatever filters are on), and what
+        // the index offers as a spelling for the rare ones.
+        const termFilters: Record<string, any> = {};
+        terms.forEach((term, i) => {
+          termFilters[`t${i}`] = {
+            multi_match: {
+              query: term,
+              fields: BROWSE_TEXT_FIELDS,
+              minimum_should_match: '100%',
+            },
+          };
+        });
+        const first = await this.client.search({
+          index: this.INDEX_NAME,
+          body: {
+            size: 0,
+            track_total_hits: false,
+            query: { match_none: {} },
+            aggs: {
+              all: {
+                global: {},
+                aggs: {
+                  visible: {
+                    filter: { bool: { filter: visibilityFilters } },
+                    aggs: { terms: { filters: { filters: termFilters } } },
+                  },
+                },
+              },
+            },
+            suggest: {
+              text: terms.join(' '),
+              spelling: {
+                term: {
+                  field: 'title',
+                  suggest_mode: 'popular',
+                  min_word_length: 4,
+                  prefix_length: 1,
+                  max_edits: 2,
+                  size: 3,
+                },
+              },
+            },
+          } as any,
+        });
+        const firstBody = first.body as any;
+        const termBuckets =
+          firstBody.aggregations?.all?.visible?.terms?.buckets ?? {};
+        const counts = new Map<string, number>();
+        terms.forEach((term, i) =>
+          counts.set(term, Number(termBuckets[`t${i}`]?.doc_count ?? 0)),
+        );
+        const spelling = new Map<string, SpellingOption[]>();
+        for (const entry of firstBody.suggest?.spelling ?? []) {
+          if (!entry?.text || !Array.isArray(entry.options)) continue;
+          spelling.set(
+            String(entry.text),
+            entry.options.map((option: any) => ({
+              text: String(option.text),
+              freq: Number(option.freq ?? 0),
+              score: Number(option.score ?? 0),
+            })),
+          );
+        }
+
+        const unknown = terms.filter((term) => (counts.get(term) ?? 0) === 0);
+        const known = terms.filter((term) => (counts.get(term) ?? 0) > 0);
+        const corrections = pickCorrections(terms, counts, spelling);
+
+        // Request 2: count each candidate under the buyer's current filters,
+        // with the same clause a search for it would run, so a count shown
+        // next to a suggestion is the count the buyer gets on clicking it.
+        const corrected: RelaxationCandidate | null = corrections.length
+          ? { query: applyCorrections(terms, corrections), dropped: [] }
+          : null;
+        const withoutUnknown: RelaxationCandidate | null =
+          unknown.length && known.length
+            ? { query: known.join(' '), dropped: unknown }
+            : null;
+        const shorter: RelaxationCandidate[] =
+          known.length >= 2
+            ? dropVariants(known, 1).map((variant) => ({
+                query: variant.query,
+                dropped: [...unknown, ...variant.dropped],
+              }))
+            : [];
+        // The corrected query one word shorter, for when the corrected query
+        // itself finds nothing: "nissan patrol hedlight" has no listing as
+        // "nissan patrol headlight" either, but "nissan headlight" does.
+        const originalOf = new Map(corrections.map((c) => [c.to, c.from]));
+        const correctedShorter: RelaxationCandidate[] =
+          corrected && terms.length >= 2
+            ? dropVariants(corrected.query.split(' '), 1).map((variant) => ({
+                query: variant.query,
+                dropped: variant.dropped.map(
+                  (word) => originalOf.get(word) ?? word,
+                ),
+              }))
+            : [];
+        const countCandidates = async (
+          candidates: RelaxationCandidate[],
+          withScopeCounts: boolean,
+        ) => {
+          const filters: Record<string, any> = {};
+          candidates.forEach((candidate, i) => {
+            filters[`c${i}`] = clauseFor(candidate.query) ?? {
+              match_none: {},
+            };
+          });
+          const typed = clauseFor(q) ?? { match_none: {} };
+          const wantVehicle = withScopeCounts && !!vehicleFilter;
+          const wantFilters = withScopeCounts && hasRefinements;
+          if (!candidates.length && !wantVehicle && !wantFilters) {
+            return {
+              totals: [] as RelaxationAlternative[],
+              withoutVehicle: undefined as number | undefined,
+              withoutFilters: undefined as number | undefined,
+            };
+          }
+          const response = await this.client.search({
+            index: this.INDEX_NAME,
+            body: {
+              size: 0,
+              track_total_hits: false,
+              query: { match_none: {} },
+              aggs: {
+                all: {
+                  global: {},
+                  aggs: {
+                    ...(candidates.length
+                      ? {
+                          scoped: {
+                            filter: { bool: { filter: baseFilters } },
+                            aggs: { candidates: { filters: { filters } } },
+                          },
+                        }
+                      : {}),
+                    ...(wantVehicle
+                      ? {
+                          withoutVehicle: {
+                            filter: {
+                              bool: {
+                                must: [typed],
+                                filter: baseFilters.filter(
+                                  (filter) => filter !== vehicleFilter,
+                                ),
+                              },
+                            },
+                          },
+                        }
+                      : {}),
+                    ...(wantFilters
+                      ? {
+                          withoutFilters: {
+                            filter: {
+                              bool: {
+                                must: [typed],
+                                filter: [
+                                  ...visibilityFilters,
+                                  ...(vehicleFilter ? [vehicleFilter] : []),
+                                ],
+                              },
+                            },
+                          },
+                        }
+                      : {}),
+                  },
+                },
+              },
+            } as any,
+          });
+          const all = (response.body as any).aggregations?.all ?? {};
+          const buckets = all.scoped?.candidates?.buckets ?? {};
+          return {
+            totals: candidates.map((candidate, i) => ({
+              ...candidate,
+              total: Number(buckets[`c${i}`]?.doc_count ?? 0),
+            })),
+            withoutVehicle: all.withoutVehicle?.doc_count as number | undefined,
+            withoutFilters: all.withoutFilters?.doc_count as number | undefined,
+          };
+        };
+
+        const roundOne = [
+          ...(corrected ? [corrected] : []),
+          ...(withoutUnknown ? [withoutUnknown] : []),
+          ...shorter,
+          ...correctedShorter,
+        ];
+        const counted = await countCandidates(roundOne, true);
+        const totalOf = (candidate: RelaxationCandidate | null) =>
+          candidate
+            ? (counted.totals.find((c) => c.query === candidate.query)?.total ??
+              0)
+            : 0;
+
+        let applied: AppliedRelaxation | undefined;
+        if (corrected && totalOf(corrected) > 0) {
+          applied = {
+            kind: 'spelling',
+            query: corrected.query,
+            corrections,
+          };
+        } else if (
+          // A word with a likely spelling is a word the buyer meant. Leaving
+          // it out and showing the rest ("honda civic" for "honda civic
+          // alternater") answers a different question, so that case gets the
+          // alternatives below instead.
+          corrections.length === 0 &&
+          withoutUnknown &&
+          totalOf(withoutUnknown) > 0 &&
+          knownWordsCarryTheQuery(terms, unknown)
+        ) {
+          applied = {
+            kind: 'dropped',
+            query: withoutUnknown.query,
+            dropped: unknown,
+          };
+        }
+
+        let alternatives: RelaxationAlternative[] = [];
+        if (!applied) {
+          let pool = counted.totals;
+          // Nothing one word shorter matches either: try two words shorter
+          // and the single words, so there is always somewhere to go.
+          if (!pool.some((c) => c.total > 0) && known.length >= 3) {
+            const deeper = [
+              ...(known.length >= 4 && known.length <= 6
+                ? dropVariants(known, 2)
+                : []),
+              ...dropVariants(known, known.length - 1),
+            ].map((variant) => ({
+              query: variant.query,
+              dropped: [...unknown, ...variant.dropped],
+            }));
+            pool = (await countCandidates(deeper, false)).totals;
+          }
+          alternatives = rankAlternatives(pool);
+        }
+
+        return {
+          ...(applied ? { applied } : {}),
+          unknownTerms: unknown,
+          alternatives,
+          ...(typeof counted.withoutVehicle === 'number'
+            ? { withoutVehicle: counted.withoutVehicle }
+            : {}),
+          ...(typeof counted.withoutFilters === 'number'
+            ? { withoutFilters: counted.withoutFilters }
+            : {}),
+        };
+      } catch (error) {
+        this.logger.warn(
+          `browseParts no-match analysis failed: ${(error as Error)?.message}`,
+        );
+        return null;
+      }
+    };
+
     // Deep-page guard: from + size must stay inside max_result_window or
     // OpenSearch throws. Pages beyond the window return no items — but they
     // must still report the TRUE total (a cheap size:0 count) plus a
@@ -1079,14 +1409,17 @@ export class OpenSearchService implements OnModuleInit {
         let countRes = await countQuery(qClause);
         let total = totalOf(countRes);
         let relaxed = false;
-        // Same relaxation rule as in-window pages: a query whose strict set is
-        // empty reports its relaxed total, so a deep relaxed URL agrees with
-        // page 1 instead of contradicting it.
+        let relaxation: BrowseRelaxation | null = null;
+        // Same rule as in-window pages: when an adjusted query is applied, a
+        // deep URL reports that query's total, so it agrees with page 1
+        // instead of contradicting it.
         if (hasQuery && total === 0 && !identifiers.identifierOnly) {
-          const relaxedClause = buildQClause('relaxed');
-          countRes = await countQuery(relaxedClause);
-          total = totalOf(countRes);
-          relaxed = true;
+          relaxation = await resolveNoMatch();
+          if (relaxation?.applied) {
+            countRes = await countQuery(clauseFor(relaxation.applied.query));
+            total = totalOf(countRes);
+            relaxed = total > 0;
+          }
         }
         return {
           items: [],
@@ -1097,6 +1430,7 @@ export class OpenSearchService implements OnModuleInit {
           maxPage,
           facets: emptyFacets(),
           ...(relaxed ? { relaxed } : {}),
+          ...(relaxation ? { relaxation } : {}),
           pageOutOfRange: true,
         };
       } catch (error) {
@@ -1110,6 +1444,7 @@ export class OpenSearchService implements OnModuleInit {
           maxPage,
           facets: emptyFacets(),
           pageOutOfRange: true,
+          searchFailed: true,
         };
       }
     }
@@ -1129,7 +1464,7 @@ export class OpenSearchService implements OnModuleInit {
                 // Score-only preference for listings with a photo. This sits
                 // in the OUTER bool, where `should` alongside a `must`
                 // contributes to score without widening the match set — the
-                // same clause inside `buildQClause`'s bool would satisfy its
+                // same clause inside `clauseFor`'s bool would satisfy its
                 // `minimum_should_match: 1` and make every imaged listing
                 // match every query.
                 //
@@ -1155,35 +1490,38 @@ export class OpenSearchService implements OnModuleInit {
 
       let response = await runSearch();
       let relaxed = false;
+      let relaxation: BrowseRelaxation | null = null;
 
-      // Strict matching is right when the catalogue has the part and wrong when
-      // it does not — "front bumper for 2018 Audi Q7" would return an empty
-      // page rather than close alternatives. An empty strict result set is
-      // retried relaxed on EVERY page: relaxing only page 1 made page 1 report
-      // the relaxed total while page 2+ re-ran the strict query, returned
-      // total 0, and rendered "No matching parts" one click after showing
-      // thousands of related parts.
+      // A query that matches nothing as typed is handed to `resolveNoMatch`,
+      // which may apply a stated adjustment (a spelling fix, or leaving out
+      // words no listing mentions) and otherwise returns the closest shorter
+      // searches. It runs on EVERY page: adjusting only page 1 made page 1
+      // report one total while page 2+ re-ran the typed query, returned
+      // total 0, and rendered "No matching parts" one click later.
       //
-      // Only a genuinely empty result set triggers the retry. Padding a thin
-      // one is worse than leaving it thin: a pasted part number legitimately
-      // returns a single hit, and treating that as "no exact matches, showing
-      // related parts" mislabels a perfect match as a failure. `hits.total` is
-      // page-independent, so the strict check is just as accurate on deep
-      // pages as on page 1.
+      // Only a genuinely empty result set triggers it. Padding a thin one is
+      // worse than leaving it thin: a pasted part number legitimately returns
+      // a single hit, and treating that as a failed search mislabels a perfect
+      // match. `hits.total` is page-independent, so the check is just as
+      // accurate on deep pages as on page 1.
       if (hasQuery) {
         const strictTotalRaw = response.body.hits.total;
         const strictTotal =
           typeof strictTotalRaw === 'number'
             ? strictTotalRaw
             : Number(strictTotalRaw?.value || 0);
-        // A query that is only part numbers is never relaxed. Relaxing
-        // "ZZ99-000-XX1" returned 170 parts that merely shared a "000" group;
-        // for an identifier the honest answer is "no part with this number".
+        // A query that is only part numbers is never adjusted. The old retry
+        // turned "ZZ99-000-XX1" into 170 parts that merely shared a "000"
+        // group; for an identifier the honest answer is "no part with this
+        // number".
         if (strictTotal === 0 && !identifiers.identifierOnly) {
-          qClause = buildQClause('relaxed');
-          must = qClause ? [qClause] : [{ match_all: {} }];
-          response = await runSearch();
-          relaxed = true;
+          relaxation = await resolveNoMatch();
+          if (relaxation?.applied) {
+            qClause = clauseFor(relaxation.applied.query);
+            must = qClause ? [qClause] : [{ match_all: {} }];
+            response = await runSearch();
+            relaxed = true;
+          }
         }
       }
 
@@ -1194,6 +1532,9 @@ export class OpenSearchService implements OnModuleInit {
         typeof totalRaw !== 'number' && totalRaw?.relation === 'gte'
           ? 'gte'
           : 'eq';
+      // The adjusted query was counted a moment ago; if it now finds nothing
+      // (the index moved), do not claim results are being shown for it.
+      if (relaxed && total === 0) relaxed = false;
 
       const aggsBody = (response.body.aggregations?.all ??
         response.body.aggregations ??
@@ -1238,6 +1579,7 @@ export class OpenSearchService implements OnModuleInit {
         maxPage,
         facets,
         relaxed,
+        ...(relaxation ? { relaxation } : {}),
         ...(identifiers.partNumbers.length
           ? {
               partNumbers: identifiers.partNumbers,
@@ -1255,6 +1597,7 @@ export class OpenSearchService implements OnModuleInit {
         limit: size,
         maxPage,
         facets: emptyFacets(),
+        searchFailed: true,
       };
     }
   }

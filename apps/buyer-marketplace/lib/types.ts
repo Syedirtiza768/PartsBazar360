@@ -270,6 +270,25 @@ export interface BrowseFacets {
   sourceTags: Facet[];
 }
 
+/** What the API found out about a descriptive query that matched nothing. */
+export interface BrowseRelaxation {
+  /** Set when the results shown are for a different query than the one typed. */
+  applied?: {
+    kind: "spelling" | "dropped";
+    query: string;
+    corrections?: Array<{ from: string; to: string }>;
+    dropped?: string[];
+  };
+  /** Words of the query that no listing mentions. */
+  unknownTerms: string[];
+  /** Shorter searches that do have results, best first. */
+  alternatives: Array<{ query: string; dropped: string[]; total: number }>;
+  /** Matches for the typed query once the vehicle restriction is removed. */
+  withoutVehicle?: number;
+  /** Matches for the typed query once every filter is removed. */
+  withoutFilters?: number;
+}
+
 export interface BrowseResponse {
   items: Part[];
   total: number;
@@ -282,11 +301,14 @@ export interface BrowseResponse {
   /** Post-filter facets scoped to the active search/filters — consistent counts. */
   facets?: BrowseFacets;
   /**
-   * The catalog had almost no exact match, so the API re-ran the query with
-   * terms optional. These are related parts, not matches, and the page says so
-   * rather than letting the buyer read them as exact hits.
+   * The query as typed matched nothing and the results are for the adjusted
+   * query in `relaxation.applied`. The page says what was changed.
    */
   relaxed?: boolean;
+  /** Present when a descriptive query matched nothing as typed. */
+  relaxation?: BrowseRelaxation;
+  /** The search itself failed; not the same as an empty result. */
+  searchFailed?: boolean;
   /** Part numbers the API read out of the query (normalised). */
   partNumbers?: string[];
   /** The query was part numbers only; such a query is never relaxed. */

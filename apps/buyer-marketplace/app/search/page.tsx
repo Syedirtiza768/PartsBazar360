@@ -20,6 +20,7 @@ import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { Pagination } from "@/components/Pagination";
 import { VehicleModeBanner } from "@/components/VehicleModeBanner";
 import { VehicleScopeLink } from "@/components/VehicleScopeLink";
+import { SearchAdjustedNotice, SearchNoMatch } from "@/components/SearchNoMatch";
 import { FilterDrawer } from "@/components/FilterDrawer";
 import { QuickFilterRow } from "@/components/FilterSectionsClient";
 import {
@@ -98,7 +99,10 @@ async function getResults(
       },
     );
     if (!res.ok) return null;
-    return res.json();
+    const body = (await res.json()) as BrowseResponse;
+    // The API answers 200 with a flag when the search itself failed, so a
+    // failure is not shown as "no parts match".
+    return body?.searchFailed ? null : body;
   } catch {
     return null;
   }
@@ -259,8 +263,13 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const resultCount = results?.total;
   const interchangeOff = params.includeInterchange === "false";
   const isAtLeast = results?.totalRelation === "gte";
-  // Only meaningful for a keyword search — a filter-only browse is never relaxed.
-  const isRelaxed = Boolean(results?.relaxed && params.q && results.total > 0);
+  // Set when the typed query matched nothing and the API is showing results
+  // for a stated adjustment (a spelling fix, or the query without words no
+  // listing mentions). Only meaningful for a keyword search.
+  const relaxation = params.q ? results?.relaxation : undefined;
+  const isAdjusted = Boolean(
+    results?.relaxed && relaxation?.applied && results.total > 0,
+  );
   // The query was only part numbers: the API does not relax those, so a zero
   // here means "no listing carries this number", and the page says exactly that.
   const isIdentifierQuery = Boolean(results?.identifierQuery && params.q);
@@ -377,15 +386,12 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
             <QuickFilterRow facets={facets} params={paramsShape} resultCount={resultCount} />
           </div>
         )}
-        {isRelaxed && (
-          <p
-            role="status"
-            className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
-          >
-            No exact matches for{" "}
-            <span className="font-semibold">“{params.q}”</span> — showing
-            related parts.
-          </p>
+        {isAdjusted && relaxation && params.q && (
+          <SearchAdjustedNotice
+            typed={params.q}
+            relaxation={relaxation}
+            params={paramsShape}
+          />
         )}
       </div>
 
@@ -405,6 +411,16 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                 Try again
               </Link>
             </EmptyState>
+          ) : results.items.length === 0 &&
+            relaxation &&
+            params.q &&
+            !isIdentifierQuery ? (
+            <SearchNoMatch
+              typed={params.q}
+              relaxation={relaxation}
+              params={paramsShape}
+              inVehicleMode={isFitmentMode}
+            />
           ) : results.items.length === 0 ? (
             <EmptyState
               variant="page"

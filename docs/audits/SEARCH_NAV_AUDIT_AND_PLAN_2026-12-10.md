@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is implemented on branch `agent/search-nav-2026-12-10` and is not committed or deployed.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is implemented on the branch and is not committed or deployed.
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -335,7 +335,7 @@ was left running, and no reindex or data change was made). Checked on the live s
 Seen but not changed: on a phone the result count beside the Filters button is cut to "2..".
 Not tested: checkout and signed-in pages, real devices, Safari, screen readers.
 
-### Slice 2: vehicle picker and vehicle bar (implemented, not deployed)
+### Slice 2: vehicle picker and vehicle bar (deployed 2026-12-10)
 
 Covers plan item A4 and the rest of A3 that does not need an owner decision.
 
@@ -391,7 +391,85 @@ after merging. Every generation has a start and an end year. Reading the index t
 table lookups 3.7 s, so the first picker request after an API start waits about 4.5 s and later
 ones are served from memory.
 
+**Deployed 2026-12-10** with `./update.sh api buyer-marketplace` (commit `02ae76a`; worker left
+running, no reindex or data change). Checked on the live site afterwards (`veh4.mjs`, output in
+`veh4-out.txt`):
+
+| Measure | Before | After |
+|---|---|---|
+| Makes offered | 191 | 96 |
+| Makes with no selectable model | 84 | 0 |
+| Makes listed under two spellings | 10 pairs | 0 |
+| Models duplicated inside a make | 60 | 0 |
+| Slowest model list | 7.4 s | 0.7 s |
+| Steps to a Camry | 50 generations | 45 years, then 1 to 3 engine entries |
+
+- 222 models sampled across every make: each has years, each sampled year has at least one
+  engine entry, and the part count shown for the entry equals what live vehicle search returns
+  for it (0 differences).
+- Live storefront, desktop and 375 px: Kia, Sportage, 2018 offers three entries (406, 25 and 3
+  parts) and "Shop parts for this vehicle" lands on 406 parts; the Febest brand page then offers
+  "Show the 158 listed for Kia Sportage" and its canonical URL is unchanged; no console errors.
+- The first catalogue build after the API restart took 10.8 s (logged by `VehicleService`), slower
+  than the 4.5 s measured beforehand because the API was still starting. It happens once per API
+  start; later refreshes run in the background. API memory after the build: 171 MB. No errors in
+  the API log.
+- The older generation routes still answer, for browsers on the previous bundle.
+
+Seen but not changed: `FORD USA` is still listed beside `Ford` (different names, so not merged).
+
 Not tested: the fallback path on a real index outage; real devices, Safari, screen readers.
 
 Still open in A3: cards show nothing when a part has no fitment data for the saved vehicle
 (2026-08-15 decision, owner's call).
+
+### Slice 3: honest no-match and adjusted states (implemented, not deployed)
+
+Covers plan item A2, and brings forward the spelling part of F7 because the index's own term
+suggester does it without a dictionary or a reindex.
+
+What changed: the "related parts" retry is gone. A query that matches nothing either gets a
+stated adjustment (a spelling fix, or leaving out a word no listing mentions) or an honest zero
+with the closest shorter searches and their counts. Rules are in `docs/decisions.md`.
+
+Checked by running the new service code read-only against the live index (`bundle-browse.js`
+packs the compiled service; output in `browse-live-out.txt`):
+
+| Query | Live today | With slice 3 |
+|---|---|---|
+| `hedlight toyota` | 0 | 13, shown for "headlight toyota", stated |
+| `alternater`, `radiater` | 0 | 365 and 1,333, spelling stated |
+| `mercedez headlight`, `bumber bmw`, `shok absorber` | 0 | 117, 278 and 2,076, spelling stated |
+| `bmw x5 radiater` | 0 | 22 |
+| `iphone 15 case` | 490 "related" | 0; offers "case" (280) and "iphone" (3) |
+| `tesla cybertruck windshield` | 607 "related" Tesla fenders | 0; "No listing mentions cybertruck"; offers "windshield" (555), "tesla" (52) |
+| `bugatti chiron turbo` | 122 "related" | 0; names both unknown words; offers "turbo" (122) |
+| `land cruiser headlight` | 3,593 "related" | 0; offers "land cruiser" (73), "land headlight" (46) |
+| `camry 2019 radiator` | 5,637 "related" | 0; offers "camry radiator" (10), "2019 radiator" (55), "camry 2019" (14) |
+| `second hand engine bmw` | 371 "related" | 0; offers "engine bmw" (358) |
+| `nissan patrol hedlight` | 0 | 0; offers "nissan patrol" (28), "nissan headlight" (9) |
+| `alternator` for Camry 2018 | 0 | 0; "Show 365 parts without your vehicle" |
+| `alternator`, brand Febest, used | 0 | 0; "Show 365 parts without filters" |
+| Arabic queries, `asdfghjkl`, `xyz` | 0 | 0; says no listing mentions the words |
+
+Unchanged, as intended: `brake pad` 2,022, `lexus lx570 grille` 4, `front bumper for 2018 Audi
+Q7` 20, `wiper blade` 151, `52119-60481` 1, `ZZ99-000-XX1` 0 with no analysis. A no-match query
+costs 2 to 4 searches and took 30 to 160 ms.
+
+Tests: 36 new API tests (rules, and the service against a stub catalogue seeded with the live
+counts above); all 807 pass. `nest build` and `next build` succeed. The storefront states were
+checked locally at desktop and 375 px with the analysis above fed in (`slice3-preview.js`): the
+adjusted notice, the closest-search buttons, the vehicle and filter messages.
+
+Known limits:
+
+- The real cause of several zeros is vocabulary: listings say "headlamp", so "land cruiser
+  headlight" and "nissan patrol headlight" still find nothing as typed. That is B5.
+- A compound typo with no near spelling in the index ("landcruzer", "controlarm", "kamri") gets a
+  zero with suggestions, not a fix.
+- A spelling fix is taken from listing titles, so it can only suggest words sellers have used.
+- Not done from A2: "nearest category". Category names did not match query words well enough to
+  be worth showing.
+
+Not tested: the adjusted states in the deployed storefront (needs the API deployed); the
+`searchFailed` path against a real index outage; real devices, Safari, screen readers.
