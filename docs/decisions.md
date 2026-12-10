@@ -2,6 +2,33 @@
 
 **Last reviewed:** 2026-12-10
 
+## 2026-12-10 — Home page entry points; the trade entry is an enquiry for now
+
+**Context:** the home page offered search, the vehicle picker and systems. Its "By manufacturer"
+list was the first sixteen brand names in alphabetical order, which on 2026-12-10 opened with
+"1623703186" and "2896B LEFT REAR BRAKE CALIPER LAND ROVER DISCOVERY". The `/vehicles/<make>`
+pages existed but nothing on the home page linked to them. There was no way in for a workshop
+buyer, and on phones the account and watchlist icons were hidden.
+
+**Decision:**
+
+1. Section III lists vehicle makes that have a landing page (`/seo/taxonomy?kind=make`,
+   indexable only), largest first, sixteen of them, each linking to its `/vehicles/<make>` page.
+   Below it, up to eight parts brands, largest first, taken from the brand facet after removing
+   values that are not brands, vehicle makes, and values that contain a vehicle make.
+2. The hero says that part numbers work with or without dashes and spaces and that several can
+   be pasted, which is what the search has done since the part-number change above.
+3. Workshop and trade buyers get a section on the home page, a footer link and a menu link. All
+   three open the support form with the subject "Trade enquiry: parts list". There is no trade
+   account, trade price or quotation document yet (owner decision D1 and D2, plan item C4), and
+   the copy says so.
+4. On phones the header shows the account icon always and the watchlist icon from 360 px up.
+   Under 360 px there is no room for both beside the cart; the watchlist stays in the menu.
+
+**Why an enquiry and not a trade page:** promising trade pricing or invoices before they exist
+would be a claim the site cannot keep. The enquiry reaches the same team by a route that works
+today.
+
 ## 2026-12-10 — A category page filtered to nothing shows an empty state, not a 404
 
 **Context:** `TaxonomyLanding` returned a 404 whenever its listing query came back empty. That

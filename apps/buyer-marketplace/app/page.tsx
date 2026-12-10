@@ -4,10 +4,14 @@ import {
   absoluteUrl,
   brandPath,
   categoryGroupPath,
+  isMeaningfulBrand,
+  isVehicleMakeName,
+  makePath,
   partTypeFromLegacy,
 } from "@repo/catalog-contracts";
 import { buttonClasses } from "@repo/ui/button";
 import { INTERNAL_API_URL } from "@/lib/api";
+import { getTaxonomy } from "@/lib/taxonomy";
 import { CINEMA } from "@/lib/luxury-campaign";
 import { Arrow } from "@/components/luxury/Arrow";
 import { EbayStoreLink } from "@/components/EbayStoreLink";
@@ -127,12 +131,37 @@ function SectionHead({
   );
 }
 
+/** Where a workshop or trade buyer sends a parts list. There is no trade
+ *  account yet, so this is an enquiry to the same support desk. */
+const TRADE_ENQUIRY_HREF = `/support?category=GENERAL&subject=${encodeURIComponent("Trade enquiry: parts list")}`;
+
 export default async function Home() {
-  const [featured, facets, vehicleMakes] = await Promise.all([
+  const [featured, facets, vehicleMakes, makeNodes] = await Promise.all([
     getFeaturedParts(),
     getFacets(),
     getVehicleMakes(),
+    // Vehicle makes that have a landing page, so every link below resolves.
+    getTaxonomy({ kind: "make", indexableOnly: true }),
   ]);
+
+  // Largest first. The list used to be the first sixteen brand names in
+  // alphabetical order, which opened with stray values such as "1623703186".
+  const shopMakes = [...makeNodes]
+    .filter((node) => node.productCount > 0)
+    .sort((a, b) => b.productCount - a.productCount || a.name.localeCompare(b.name))
+    .slice(0, 16);
+  // Parts brands: named brands that are not vehicle manufacturers and do not
+  // merely repeat one ("GMC ACADIA"), largest first.
+  const partsBrands = facets.brands
+    .filter(
+      (brand) =>
+        isMeaningfulBrand(brand.name) &&
+        /[a-z]/i.test(brand.name) &&
+        !isVehicleMakeName(brand.name) &&
+        !brand.name.split(/\s+/).some((word) => isVehicleMakeName(word)),
+    )
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    .slice(0, 8);
 
   const feed = featured
     ? [
@@ -157,6 +186,10 @@ export default async function Home() {
             </p>
             <div className="mt-10 max-w-2xl">
               <HeroSearch />
+              <p className={`${s.muted} mt-3 text-sm leading-relaxed`}>
+                Have a part number? Type it with or without dashes and spaces,
+                or paste several separated by commas.
+              </p>
             </div>
             <div className="mt-8 flex flex-wrap items-center gap-x-8 gap-y-4">
               <Link href="/luxury" className={s.link}>
@@ -309,32 +342,57 @@ export default async function Home() {
         <RecentlyViewed />
       </div>
 
-      {/* ── III. Manufacturer brands ─────────────────────── */}
-      {facets.brands.length > 0 && (
-        <section className={`border-t ${s.rule}`}>
+      {/* ── III. Vehicle makes, then parts brands ─────────── */}
+      {(shopMakes.length > 0 || partsBrands.length > 0) && (
+        <section className={`border-t ${s.rule}`} aria-labelledby="makes-heading">
           <div className={`mx-auto max-w-wide gutter ${s.section}`}>
             <SectionHead
               numeral="III"
-              label="By manufacturer"
+              label="By vehicle make"
               title="Know the badge? Start there."
+              id="makes-heading"
             />
-            <ul className={`${s.afterHead} grid grid-cols-1 sm:grid-cols-2 sm:gap-x-10 lg:grid-cols-4`}>
-              {facets.brands.slice(0, 16).map((brand) => (
-                <li key={brand.name} className={`border-t ${s.rule}`}>
-                  <Link
-                    href={brandPath(brand.name)}
-                    className="group flex min-w-0 items-baseline justify-between gap-3 py-4"
-                  >
-                    <span className={`${s.ink} min-w-0 break-anywhere font-light underline decoration-transparent underline-offset-4 transition-colors group-hover:decoration-current`}>
-                      {brand.name}
-                    </span>
-                    <span className={`${s.muted} shrink-0 text-xs tabular-nums`}>
-                      {brand.count.toLocaleString()}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            {shopMakes.length > 0 && (
+              <ul className={`${s.afterHead} grid grid-cols-1 sm:grid-cols-2 sm:gap-x-10 lg:grid-cols-4`}>
+                {shopMakes.map((make) => (
+                  <li key={make.slug} className={`border-t ${s.rule}`}>
+                    <Link
+                      href={makePath(make.name)}
+                      className="group flex min-w-0 items-baseline justify-between gap-3 py-4"
+                    >
+                      <span className={`${s.ink} min-w-0 break-anywhere font-light underline decoration-transparent underline-offset-4 transition-colors group-hover:decoration-current`}>
+                        {make.name}
+                      </span>
+                      <span className={`${s.muted} shrink-0 text-xs tabular-nums`}>
+                        {make.productCount.toLocaleString()}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {partsBrands.length > 0 && (
+              <div className="mt-[var(--lx-s2)]">
+                <p className={s.label}>By parts brand</p>
+                <ul className="mt-4 flex flex-wrap gap-x-8 gap-y-3">
+                  {partsBrands.map((brand) => (
+                    <li key={brand.name}>
+                      <Link
+                        href={brandPath(brand.name)}
+                        className="group inline-flex items-baseline gap-2"
+                      >
+                        <span className={`${s.ink} font-light underline decoration-transparent underline-offset-4 transition-colors group-hover:decoration-current`}>
+                          {brand.name}
+                        </span>
+                        <span className={`${s.muted} text-xs tabular-nums`}>
+                          {brand.count.toLocaleString()}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -365,6 +423,24 @@ export default async function Home() {
               </li>
             ))}
           </ol>
+        </div>
+      </section>
+
+      {/* ── V. Workshops and trade buyers ─────────────────── */}
+      <section className={`border-t ${s.rule}`} aria-labelledby="trade-heading">
+        <div className={`mx-auto max-w-wide gutter ${s.section}`}>
+          <SectionHead
+            numeral="V"
+            label="Workshops and trade"
+            title="Buying for a workshop? Send us the list."
+            id="trade-heading"
+            description="Send part numbers, or the vehicle and what it needs, and our team replies with what is in stock. There is no separate trade account yet: you check out the same way as any buyer."
+            action={
+              <Link href={TRADE_ENQUIRY_HREF} className={s.buttonLine}>
+                Send a parts list <Arrow className="h-4 w-4" />
+              </Link>
+            }
+          />
         </div>
       </section>
     </div>

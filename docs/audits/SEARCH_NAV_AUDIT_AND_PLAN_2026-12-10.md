@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is implemented on the branch and is not committed or deployed.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is implemented on the branch and is not committed or deployed.
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -619,7 +619,7 @@ were not restarted, no reindex or data change). Checked on the live site afterwa
 
 Not tested: real devices, Safari, screen readers.
 
-### Slice 6: category page sort and empty state, search breadcrumbs (implemented, not deployed)
+### Slice 6: category page sort and empty state, search breadcrumbs (deployed 2026-12-10)
 
 Covers plan item A5. Storefront only; no API change.
 
@@ -652,6 +652,64 @@ Known limit: price sorting on these pages has the same flaw as on search. It com
 numbers across currencies (plan item A8), so a USD-priced part can sit out of order among AED
 ones.
 
+**Deployed 2026-12-10** with `./update.sh buyer-marketplace` (commit `5e5d18b`; the API and worker
+were not restarted, no reindex or data change). Checked on the live site afterwards:
+
+| URL | Status | Robots | Canonical |
+|---|---|---|---|
+| `/brands/febest/` | 200 | index, follow | itself |
+| `/brands/febest/?condition=REMANUFACTURED` | 200 (was 404) | index, follow plus the added noindex, follow | `/brands/febest/` |
+| `/brands/zz-not-a-brand/` | 404 | noindex | none |
+| `/parts/system/brakes/?sort=price_asc` | 200 | index, follow | `/parts/system/brakes/` |
+| `/parts/system/brakes/page/2/?sort=price_asc` | 200 | noindex, follow | `/parts/system/brakes/page/2/` |
+| `/search/?q=brake+pad` | 200 | noindex, follow | `/search/` |
+
+- Brakes sorted by price: the first ten prices ascend (AED 5.06 to 5.83) and the page-2 link
+  keeps the sort.
+- Febest filtered to Remanufactured shows the empty state; "Clear filters" returns to 17,227
+  listings.
+- Search breadcrumbs read Home, All parts, Brakes, BREMBO, "brake pad", with working links, on
+  desktop and at 375 px. No console errors.
+
+Still open from earlier: on a phone the search toolbar count is cut to "2..".
+
 Not tested: how a search engine treats the two robots tags on the filtered-to-nothing page (the
 page's own "index" and the added "noindex"; the stricter one should win); real devices, Safari,
 screen readers.
+
+### Slice 7: home entry points and phone header (implemented, not deployed)
+
+Covers plan item A7. Storefront only; no API change.
+
+What changed:
+
+- Home section III is now "By vehicle make": the sixteen makes with the most listings that have a
+  landing page (Audi 11,647, BMW 8,861, Volkswagen 7,504 and so on), then eight parts brands
+  (FEBEST, FEBI, BOSCH, BREMBO, HENGST, HELLA, ELRING, BLUE PRINT). The old list was sixteen
+  alphabetical brand values starting with "1623703186".
+- Under the hero search: "Have a part number? Type it with or without dashes and spaces, or paste
+  several separated by commas."
+- New section V, "Buying for a workshop? Send us the list.", plus a footer link and a menu link.
+  They open the support form with the subject filled in. The copy states that there is no trade
+  account yet.
+- Phone header: account and watchlist icons are shown (watchlist from 360 px up).
+- Phone search toolbar: the count shows in full ("2,022 parts"); it used to be cut to "2..".
+
+Checked in the local storefront against the live API:
+
+- All 24 new make and brand links return 200 on the live site.
+- The trade link opens the support form with "General question" selected and the subject
+  "Trade enquiry: parts list".
+- At 320, 360 and 375 px there is no sideways scroll. At 375 and 360 px the header shows
+  watchlist, account and cart at 44 by 44 px; at 320 px it shows account and cart.
+- `next build` succeeds. The storefront has no test runner, so the checks are by hand.
+
+Known limits:
+
+- The parts-brand row depends on the brand column. "ACADIA" (169 listings, a GMC model in the
+  brand column) is ninth by count and is only kept out by the row showing eight. The fix is the
+  data repair in C1.
+- The trade entry is an enquiry form. Trade accounts, quotations and invoices are C4.
+- The home page still shows two search boxes on a phone (header and hero). Not changed.
+
+Not tested: real devices, Safari, screen readers.

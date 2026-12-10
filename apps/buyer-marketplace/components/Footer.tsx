@@ -45,6 +45,7 @@ const GROUPS: Array<{ title: string; links: Array<[string, string]> }> = [
       ["/support?category=FITMENT", "Fitment check"],
       ["/support?category=ORDER_ISSUE", "Order issue"],
       ["/support?category=RETURNS", "Returns & refunds"],
+      ["/support?category=GENERAL&subject=Trade%20enquiry%3A%20parts%20list", "Workshop & trade enquiries"],
       ["/shipping-policy", "Shipping policy"],
       ["/blog", "Buyer blog"],
     ],

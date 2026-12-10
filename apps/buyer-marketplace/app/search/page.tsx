@@ -362,14 +362,16 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
         </div>
 
         <div className="sticky top-[7.75rem] z-30 -mx-2 flex min-h-14 items-center justify-between gap-3 border-y border-slate-200 bg-white/95 px-2 py-2 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-white/85 md:top-[6.5rem]">
-          <p className="min-w-0 truncate text-sm font-semibold text-slate-900" aria-live="polite">
+          {/* The count never shrinks: on a phone it was cut to "2..". The
+              sort control gives way instead. */}
+          <p className="shrink-0 whitespace-nowrap text-sm font-semibold text-slate-900" aria-live="polite">
             {results === null
               ? "Results unavailable"
               : isFitmentMode
                 ? `${results.total.toLocaleString()} possible ${results.total === 1 ? "match" : "matches"}`
                 : `${results.total.toLocaleString()}${isAtLeast ? "+" : ""} ${results.total === 1 ? "part" : "parts"}`}
           </p>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
             {showFilters && (
               <FilterDrawer
                 activeCount={activeFilterCount}

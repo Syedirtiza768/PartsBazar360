@@ -46,6 +46,18 @@ should also use `transaction_id` as its idempotency key.
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
 
+## 2026-12-10 home entry points and phone header
+
+- `app/page.tsx` section III: vehicle makes from `getTaxonomy({ kind: "make", indexableOnly:
+  true })`, largest first, linking with `makePath`; then parts brands from the brand facet,
+  filtered with `isMeaningfulBrand` and `isVehicleMakeName`. Do not go back to
+  `facets.brands.slice(0, 16)`: that list is alphabetical and starts with stray values.
+- Section V and the footer and menu links send trade buyers to
+  `/support?category=GENERAL&subject=Trade enquiry: parts list` (`TRADE_ENQUIRY_HREF`). Replace
+  the target when a trade account exists.
+- `Header`: account icon on every width, watchlist icon from 360 px (`min-[360px]:flex`).
+- Search toolbar: the result count no longer shrinks; the sort control does.
+
 ## 2026-12-10 category pages: sort and empty state; search breadcrumbs
 
 - `TaxonomyLanding` shows `SortSelect` (newest, price low to high, price high to low) and passes

@@ -691,6 +691,10 @@ export function Header({ categories }: { categories: HeaderFacet[] }) {
     ["/account/purchases", "Purchases"],
     ["/account/messages", "Messages"],
     ["/support", "Support"],
+    [
+      "/support?category=GENERAL&subject=Trade%20enquiry%3A%20parts%20list",
+      "Workshop & trade enquiries",
+    ],
     ...(isAuthenticated
       ? ([["/account", "Account"]] as Array<[string, string]>)
       : ([
@@ -759,13 +763,14 @@ export function Header({ categories }: { categories: HeaderFacet[] }) {
                 label="Watchlist"
                 count={watchCount}
                 icon={<HeartIcon className="h-5 w-5" />}
-                className="hidden sm:flex"
+                // The narrowest phones (under 360 px) have room for account and
+                // cart only; the watchlist stays in the menu there.
+                className="hidden min-[360px]:flex"
               />
               <ActionLink
                 href={isAuthenticated ? "/account" : "/login"}
                 label={authReady && isAuthenticated ? user?.name?.split(" ")[0] || "Account" : "Sign in"}
                 icon={<UserIcon className="h-5 w-5" />}
-                className="hidden sm:flex"
               />
               <ActionLink href="/cart" label="Cart" count={itemCount} icon={<CartIcon className="h-5 w-5" />} />
             </div>
