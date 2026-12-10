@@ -2,6 +2,34 @@
 
 **Last reviewed:** 2026-12-10
 
+## 2026-12-10 — Price sort compares offers in one currency
+
+**Context:** offers keep the currency the seller priced them in. On 2026-12-10 the buyer index
+held about 78,000 offers in USD and 29,000 in AED. `browseParts` sorted by the bare number
+(`minPrice`, or `offers.price` when an offer filter was active), so a USD 150 part (AED 551) sat
+between AED 149 and AED 151 ones. Across the first 200 results, "alternator, high to low" was out
+of order in 32 places and "low to high" in 14.
+
+**Decision:** both price sorts use one script sort over the nested offers: the cheapest offer
+that passes the active offer filters, with its price multiplied by the AED rate for its currency
+(`FX_TO_AED` in `checkout/currency.util.ts`, the same table checkout uses). An offer with no
+currency is read as AED, as the storefront does when it shows the price; a currency missing
+from the table is left unconverted; an offer with no price sorts last in either direction. The
+plan expected this to need a converted price in the index and a reindex. It did not.
+
+**Cost:** the whole-catalogue price sort (106,671 parts) took 0.3 to 0.5 s on the live index,
+facets included; a keyword search with a price sort took 0.04 to 0.2 s.
+
+**Rates:** the table is fixed and approximate, as it already was for display and checkout. A
+change to it reorders results at the next deploy.
+
+**Not fixed, found while checking this:** the price *filter* has the same flaw. `minPrice` and
+`maxPrice` are compared with the bare number, and the storefront does not say which currency the
+buyer is typing in. "alternator" filtered to 100 to 500 returned parts priced up to AED 1,689
+(USD 460). Fixing it means sending the buyer's display currency with the filter and converting
+the range per offer currency, in the query and in the card price logic. Proposed as the next
+slice.
+
 ## 2026-12-10 — Home page entry points; the trade entry is an enquiry for now
 
 **Context:** the home page offered search, the vehicle picker and systems. Its "By manufacturer"

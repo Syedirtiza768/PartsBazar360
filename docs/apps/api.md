@@ -91,6 +91,14 @@ shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
 
+## 2026-12-10 buyer search: price sort
+
+`sort=price_asc` and `sort=price_desc` on `GET /search/parts` order by the cheapest offer that
+passes the active offer filters, converted to AED with `FX_TO_AED` (`OFFER_PRICE_IN_AED_SCRIPT` in
+`opensearch.service.ts`, a nested `_script` sort). The top-level `minPrice` field is no longer
+used for sorting: it has no currency. `minPrice` / `maxPrice` filters still compare the bare
+number (see `docs/decisions.md`, 2026-12-10).
+
 ## 2026-12-10 buyer search: synonyms
 
 `GET /search/parts` also matches listings that name a part differently. The vocabulary is

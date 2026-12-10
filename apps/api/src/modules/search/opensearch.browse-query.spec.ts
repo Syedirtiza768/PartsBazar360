@@ -200,8 +200,10 @@ describe('browseParts query construction', () => {
 
     await service.browseParts({ q: 'brake pad', sort: 'price_desc' });
 
-    expect(calls[0].body.sort[0]).toEqual({
-      minPrice: { order: 'desc', missing: '_last' },
+    expect(calls[0].body.sort[0]._script).toMatchObject({
+      type: 'number',
+      order: 'desc',
+      mode: 'min',
     });
     expect(calls[0].body.sort[0]).not.toHaveProperty('hasImage');
   });
@@ -217,12 +219,19 @@ describe('browseParts query construction', () => {
     });
 
     expect(calls[0].body.sort[0]).toEqual({
-      'offers.price': expect.objectContaining({
+      _script: expect.objectContaining({
         order: 'asc',
         mode: 'min',
         nested: expect.objectContaining({ path: 'offers' }),
       }),
     });
+    // The sort looks at the same offers the filter kept.
+    expect(calls[0].body.sort[0]._script.nested.filter.bool.filter).toEqual(
+      expect.arrayContaining([
+        { terms: { 'offers.sourceTag': ['YNTD'] } },
+        { range: { 'offers.price': { gte: 10 } } },
+      ]),
+    );
     const offerFilter = calls[0].body.query.bool.filter.find(
       (clause: any) => clause.nested?.path === 'offers',
     );
@@ -443,9 +452,7 @@ describe('browseParts identifiers, vehicle and condition', () => {
     expect(body.query.bool.filter).toContainEqual({
       terms: { 'category.keyword': ['Brakes'] },
     });
-    expect(body.sort[0]).toEqual({
-      minPrice: { order: 'desc', missing: '_last' },
-    });
+    expect(body.sort[0]._script).toMatchObject({ order: 'desc', mode: 'min' });
     for (const facet of ['categories', 'brands', 'makes', 'conditions']) {
       expect(body.aggs.all.aggs[facet].filter.bool.filter).toContainEqual(
         vehicleTerm,
@@ -475,7 +482,7 @@ describe('browseParts identifiers, vehicle and condition', () => {
     // The empty part-level roll-up is no longer used anywhere.
     expect(JSON.stringify(body)).not.toContain('conditions.keyword');
     // Price sort follows the cheapest NEW offer, not the part's overall minimum.
-    expect(body.sort[0]['offers.price'].nested.filter.bool.filter).toContainEqual(
+    expect(body.sort[0]._script.nested.filter.bool.filter).toContainEqual(
       { terms: { 'offers.condition': ['NEW'] } },
     );
   });
@@ -549,5 +556,84 @@ describe('browseParts facet scope', () => {
     const result = await service.browseParts({ q: 'alternator' });
 
     expect(result.facets.brands).toContainEqual({ name: 'BOSCH', count: 7 });
+  });
+});
+
+describe('browseParts price sort across currencies', () => {
+  const sortOf = async (opts: Parameters<OpenSearchService['browseParts']>[0]) => {
+    const { service, calls } = stubService([100]);
+    await service.browseParts(opts);
+    return calls[0].body.sort;
+  };
+
+  it('compares offers in one currency instead of by the bare number', async () => {
+    // Live on 2026-12-10: about 78,000 offers in USD and 29,000 in AED. Sorting
+    // the raw numbers put a USD 150 part (AED 551) between AED 149 and AED 151.
+    const sort = await sortOf({ q: 'alternator', sort: 'price_asc' });
+    const script = sort[0]._script;
+
+    expect(script.type).toBe('number');
+    expect(script.script.lang).toBe('painless');
+    expect(script.script.source).toContain("doc['offers.price'].value * rate");
+    expect(script.script.source).toContain("doc['offers.currency']");
+    expect(script.script.params.rates).toMatchObject({
+      AED: 1,
+      USD: 3.6725,
+      EUR: 3.98,
+      GBP: 4.65,
+      SAR: 0.979,
+    });
+    // Never the currency-less roll-up field.
+    expect(JSON.stringify(sort)).not.toContain('minPrice');
+  });
+
+  it('reads an offer with no currency as AED and leaves an unknown one unconverted', async () => {
+    const sort = await sortOf({ sort: 'price_asc' });
+    const source: string = sort[0]._script.script.source;
+    expect(source).toContain("doc['offers.currency'].size() == 0 ? 'AED'");
+    expect(source).toContain('params.rates.containsKey(currency) ? params.rates[currency] : 1.0');
+    expect(source).toContain('.toUpperCase()');
+  });
+
+  it('prices a part by its cheapest offer in both directions', async () => {
+    const asc = await sortOf({ sort: 'price_asc' });
+    const desc = await sortOf({ sort: 'price_desc' });
+    expect(asc[0]._script).toMatchObject({ order: 'asc', mode: 'min' });
+    expect(desc[0]._script).toMatchObject({ order: 'desc', mode: 'min' });
+  });
+
+  it('puts an offer with no price last whichever way the list runs', async () => {
+    const asc = await sortOf({ sort: 'price_asc' });
+    const desc = await sortOf({ sort: 'price_desc' });
+    expect(asc[0]._script.script.params.missing).toBeGreaterThan(1e12);
+    expect(desc[0]._script.script.params.missing).toBeLessThan(0);
+    expect(asc[0]._script.script.source).toContain(
+      "if (doc['offers.price'].size() == 0) { return params.missing; }",
+    );
+  });
+
+  it('always looks only at buyer-visible offers, with or without an offer filter', async () => {
+    const plain = await sortOf({ sort: 'price_asc' });
+    expect(plain[0]._script.nested).toEqual({
+      path: 'offers',
+      filter: { bool: { filter: [{ exists: { field: 'offers.sellerId' } }] } },
+    });
+    const used = await sortOf({ sort: 'price_asc', condition: 'USED' });
+    expect(used[0]._script.nested.filter.bool.filter).toContainEqual({
+      terms: { 'offers.condition': ['USED'] },
+    });
+  });
+
+  it('keeps the date and id tiebreaks, and leaves the other sorts alone', async () => {
+    const price = await sortOf({ sort: 'price_asc' });
+    expect(price.slice(1)).toEqual([
+      { createdAt: { order: 'desc' } },
+      { id: { order: 'asc' } },
+    ]);
+    const newest = await sortOf({ sort: 'newest' });
+    expect(JSON.stringify(newest)).not.toContain('_script');
+    const relevance = await sortOf({ q: 'alternator' });
+    expect(relevance[0]).toEqual({ _score: { order: 'desc' } });
+    expect(JSON.stringify(relevance)).not.toContain('_script');
   });
 });

@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Client } from '@opensearch-project/opensearch';
 import { normalizePartNumber } from '../catalog-import/part-normalization.util';
 import { partNumberVariants } from './query/part-number.util';
+import { FX_TO_AED } from '../checkout/currency.util';
 import {
   SynonymSegment,
   analyseSynonyms,
@@ -162,6 +163,21 @@ function asArray(value: string | string[] | undefined | null): string[] {
  * `resolveNoMatch` in browseParts, which states what it changed.
  */
 const BROWSE_MSM = '3<75%';
+
+/**
+ * An offer's price in AED, for sorting. Offers are stored in the currency the
+ * seller priced them in (about 78,000 USD and 29,000 AED on 2026-12-10), and
+ * the price sort compared the bare numbers, so a USD 150 part (AED 551) sat
+ * between AED 149 and AED 151 ones. An offer with no currency is read as AED,
+ * which is what the storefront does when it displays it; a currency missing
+ * from the table is left unconverted.
+ */
+const OFFER_PRICE_IN_AED_SCRIPT = [
+  "if (doc['offers.price'].size() == 0) { return params.missing; }",
+  "def currency = doc['offers.currency'].size() == 0 ? 'AED' : doc['offers.currency'].value.toUpperCase();",
+  "def rate = params.rates.containsKey(currency) ? params.rates[currency] : 1.0;",
+  "return doc['offers.price'].value * rate;",
+].join(' ');
 
 /** The fields the descriptive part of a browse query is matched against. */
 const BROWSE_TEXT_FIELDS = [
@@ -963,25 +979,32 @@ export class OpenSearchService implements OnModuleInit {
     // this tied to the live mapping rather than assuming a .keyword child.
     const idTiebreak = { id: { order: 'asc' } };
 
+    // A part's price is its cheapest offer that matches the active offer
+    // filters (condition, price, source tag), compared in one currency. The
+    // nested filter always applies: with no offer filter chosen it is just
+    // "offers that exist", so this one clause replaces the old split between
+    // the nested sort and the top-level `minPrice` field, which carries no
+    // currency and could not be converted.
     const offerPriceSort = (order: 'asc' | 'desc') => ({
-      'offers.price': {
+      _script: {
+        type: 'number',
         order,
         mode: 'min',
-        missing: '_last',
         nested: {
           path: 'offers',
           filter: { bool: { filter: offerFilter } },
         },
+        script: {
+          lang: 'painless',
+          source: OFFER_PRICE_IN_AED_SCRIPT,
+          params: {
+            rates: FX_TO_AED,
+            // An offer with no price goes last in either direction.
+            missing: order === 'asc' ? 1e15 : -1,
+          },
+        },
       },
     });
-
-    // When an offer-level filter is active the price to sort by is the
-    // cheapest MATCHING offer, not the part's overall minimum.
-    const offerScoped =
-      sourceTags.length > 0 ||
-      conditions.length > 0 ||
-      minPrice != null ||
-      maxPrice != null;
 
     const sortClause: any[] = useRelevance
       ? // Deliberately NOT images-first: on a part-number query an exact
@@ -997,17 +1020,13 @@ export class OpenSearchService implements OnModuleInit {
         ]
       : sort === 'price_asc'
         ? [
-            offerScoped
-              ? offerPriceSort('asc')
-              : { minPrice: { order: 'asc', missing: '_last' } },
+            offerPriceSort('asc'),
             { createdAt: { order: 'desc' } },
             idTiebreak,
           ]
         : sort === 'price_desc'
           ? [
-              offerScoped
-                ? offerPriceSort('desc')
-                : { minPrice: { order: 'desc', missing: '_last' } },
+              offerPriceSort('desc'),
               { createdAt: { order: 'desc' } },
               idTiebreak,
             ]

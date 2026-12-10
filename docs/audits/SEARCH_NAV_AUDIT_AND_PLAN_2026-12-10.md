@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is implemented on the branch and is not committed or deployed.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is implemented on the branch and is not committed or deployed.
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -677,7 +677,7 @@ Not tested: how a search engine treats the two robots tags on the filtered-to-no
 page's own "index" and the added "noindex"; the stricter one should win); real devices, Safari,
 screen readers.
 
-### Slice 7: home entry points and phone header (implemented, not deployed)
+### Slice 7: home entry points and phone header (deployed 2026-12-10)
 
 Covers plan item A7. Storefront only; no API change.
 
@@ -712,4 +712,51 @@ Known limits:
 - The trade entry is an enquiry form. Trade accounts, quotations and invoices are C4.
 - The home page still shows two search boxes on a phone (header and hero). Not changed.
 
+**Deployed 2026-12-10** with `./update.sh buyer-marketplace` (commit `6c8703f`; the API and worker
+were not restarted, no reindex or data change). Checked on the live site afterwards:
+
+- Home: the sixteen makes (Audi 11,647 to Cadillac 1,578) and the eight parts brands are listed,
+  the part-number line is under the hero search, and the trade section and the footer link both
+  point at the support form with the subject filled in.
+- Phone (375 px): the header shows watchlist, account and cart; the search toolbar reads
+  "2,176 parts" in full; no sideways scroll; no console errors.
+
 Not tested: real devices, Safari, screen readers.
+
+### Slice 8: price sort across currencies (implemented, not deployed)
+
+Covers plan item A8. API only; no storefront change and, contrary to the plan's expectation, no
+reindex.
+
+What changed: both price sorts compare each part's cheapest matching offer in one currency
+(AED) instead of comparing the bare numbers of USD and AED offers.
+
+Measured over the first 200 results of each list (`price-order.mjs` on the live site before;
+the new service code run read-only against the live index after, output in
+`browse-price-out.txt`):
+
+| List | Out-of-order places before | After |
+|---|---|---|
+| alternator, low to high | 14 | 0 |
+| alternator, high to low | 32 | 0 |
+| brake pad, low to high | 2 | 0 |
+| whole catalogue, low to high | 1 | 0 |
+| bumper bmw, high to low | 1 | 0 |
+| Brakes system, low to high | 0 | 0 |
+| alternator, used only, low to high | 0 | 0 |
+
+Also in order after: whole catalogue high to low, alternator new only, page 2 of a sorted list,
+a sorted list inside a price filter, and a sorted vehicle-mode list. The counts understate the
+old problem, because they only count neighbours in the wrong order; the cheapest USD parts were
+also pages away from where they belonged.
+
+Speed on the live index: whole catalogue 0.3 to 0.5 s with facets; keyword searches 0.04 to
+0.2 s. The first request after a restart compiles the script and took 0.65 s.
+
+Tests: 6 new and 4 updated API tests; all 842 pass. `nest build` succeeds.
+
+Found while checking, not fixed: the price filter compares bare numbers too. "alternator" with
+a 100 to 500 filter returned parts up to AED 1,689 (USD 460). See `docs/decisions.md`.
+
+Not tested: the sort in the deployed storefront (needs the API deployed); behaviour if a new
+currency appears that is not in the rate table (it would be compared unconverted).
