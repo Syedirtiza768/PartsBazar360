@@ -74,7 +74,11 @@ export function ActiveFilterChips({
         : chip.field === "price"
           ? buildHref(
               params,
-              { minPrice: undefined, maxPrice: undefined },
+              {
+                minPrice: undefined,
+                maxPrice: undefined,
+                priceCurrency: undefined,
+              },
               path,
             )
           : buildHref(

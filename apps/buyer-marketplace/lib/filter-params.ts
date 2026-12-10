@@ -60,6 +60,12 @@ export type FilterState = Record<FacetField, string[]> & {
   includeInterchange: boolean;
   minPrice: string;
   maxPrice: string;
+  /**
+   * The currency the price range was typed in. Offers are stored in several
+   * currencies, so the range means nothing without it. Empty until a range
+   * is set.
+   */
+  priceCurrency: string;
 };
 
 export function buildHref(
@@ -138,6 +144,7 @@ export function paramsToFilterState(params: SearchParamsShape): FilterState {
   out.includeInterchange = params.includeInterchange !== "false";
   out.minPrice = params.minPrice ?? "";
   out.maxPrice = params.maxPrice ?? "";
+  out.priceCurrency = hasPriceFilter(params) ? priceCurrencyOf(params) : "";
   return out;
 }
 
@@ -146,7 +153,8 @@ export function filterStateKey(state: FilterState): string {
     MULTI_SELECT_FIELDS.map(
       (field) => `${field}:${[...state[field]].sort().join("|")}`,
     ).join(";") +
-    `;interchange:${state.includeInterchange};min:${state.minPrice};max:${state.maxPrice}`
+    `;interchange:${state.includeInterchange};min:${state.minPrice};max:${state.maxPrice}` +
+    `;cur:${state.minPrice || state.maxPrice ? state.priceCurrency : ""}`
   );
 }
 
@@ -159,11 +167,25 @@ export function filterStateToHref(
     includeInterchange: state.includeInterchange ? undefined : "false",
     minPrice: state.minPrice.trim() || undefined,
     maxPrice: state.maxPrice.trim() || undefined,
+    // Sent only with a range, so URLs without a price filter are unchanged.
+    priceCurrency:
+      state.minPrice.trim() || state.maxPrice.trim()
+        ? state.priceCurrency || DEFAULT_PRICE_CURRENCY
+        : undefined,
   };
   for (const field of MULTI_SELECT_FIELDS) {
     overrides[field] = state[field].length ? state[field].join(",") : undefined;
   }
   return buildHref(base, overrides, path);
+}
+
+/** Currency a price range is read in when the URL does not say. */
+export const DEFAULT_PRICE_CURRENCY = "AED";
+
+/** The currency a URL's price range was typed in. */
+export function priceCurrencyOf(params: SearchParamsShape): string {
+  const code = params.priceCurrency?.trim().toUpperCase();
+  return code && /^[A-Z]{3}$/.test(code) ? code : DEFAULT_PRICE_CURRENCY;
 }
 
 export function hasPriceFilter(params: SearchParamsShape): boolean {
@@ -173,23 +195,28 @@ export function hasPriceFilter(params: SearchParamsShape): boolean {
 export function priceFilterLabel(params: SearchParamsShape): string | null {
   const min = params.minPrice?.trim();
   const max = params.maxPrice?.trim();
-  if (min && max) return `Price ${min}-${max}`;
-  if (min) return `Price from ${min}`;
-  if (max) return `Price up to ${max}`;
+  // The currency is the one the range was typed in, which can differ from
+  // the currency prices are being shown in.
+  const currency = priceCurrencyOf(params);
+  if (min && max) return `Price ${currency} ${min}-${max}`;
+  if (min) return `Price from ${currency} ${min}`;
+  if (max) return `Price up to ${currency} ${max}`;
   return null;
 }
 
 export function priceStateLabel(
-  state: Pick<FilterState, "minPrice" | "maxPrice">,
+  state: Pick<FilterState, "minPrice" | "maxPrice"> & {
+    priceCurrency?: string;
+  },
 ): string | null {
   const min = state.minPrice.trim();
   const max = state.maxPrice.trim();
-  // Keep the staged group summary in the same format as the applied chip.
-  // Currency is rendered by the active marketplace currency context on cards;
-  // hard-coding `$` here made the filter UI disagree with the AED catalogue.
-  if (min && max) return `Price ${min}-${max}`;
-  if (min) return `Price from ${min}`;
-  if (max) return `Price up to ${max}`;
+  // Keep the staged group summary in the same format as the applied chip,
+  // currency included: the range is in the currency it was typed in.
+  const currency = state.priceCurrency || DEFAULT_PRICE_CURRENCY;
+  if (min && max) return `Price ${currency} ${min}-${max}`;
+  if (min) return `Price from ${currency} ${min}`;
+  if (max) return `Price up to ${currency} ${max}`;
   return null;
 }
 
@@ -299,6 +326,7 @@ export function clearFiltersHref(
     includeInterchange: undefined,
     minPrice: undefined,
     maxPrice: undefined,
+    priceCurrency: undefined,
   };
   for (const field of MULTI_SELECT_FIELDS) overrides[field] = undefined;
   return buildHref(params, overrides, path);

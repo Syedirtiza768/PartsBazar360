@@ -9,6 +9,7 @@
  * because an unmatchable token was simply ignored.
  */
 import { OpenSearchService } from './opensearch.service';
+import { offerPriceRangeQuery } from './offer-price.util';
 
 type Captured = { body: any };
 
@@ -229,7 +230,7 @@ describe('browseParts query construction', () => {
     expect(calls[0].body.sort[0]._script.nested.filter.bool.filter).toEqual(
       expect.arrayContaining([
         { terms: { 'offers.sourceTag': ['YNTD'] } },
-        { range: { 'offers.price': { gte: 10 } } },
+        offerPriceRangeQuery(10, undefined, 'AED'),
       ]),
     );
     const offerFilter = calls[0].body.query.bool.filter.find(
@@ -238,7 +239,7 @@ describe('browseParts query construction', () => {
     expect(offerFilter.nested.query.bool.filter).toEqual(
       expect.arrayContaining([
         { terms: { 'offers.sourceTag': ['YNTD'] } },
-        { range: { 'offers.price': { gte: 10 } } },
+        offerPriceRangeQuery(10, undefined, 'AED'),
       ]),
     );
   });
@@ -476,7 +477,7 @@ describe('browseParts identifiers, vehicle and condition', () => {
     expect(nested.nested.query.bool.filter).toEqual(
       expect.arrayContaining([
         { terms: { 'offers.condition': ['NEW'] } },
-        { range: { 'offers.price': { lte: 500 } } },
+        offerPriceRangeQuery(undefined, 500, 'AED'),
       ]),
     );
     // The empty part-level roll-up is no longer used anywhere.
@@ -635,5 +636,76 @@ describe('browseParts price sort across currencies', () => {
     const relevance = await sortOf({ q: 'alternator' });
     expect(relevance[0]).toEqual({ _score: { order: 'desc' } });
     expect(JSON.stringify(relevance)).not.toContain('_script');
+  });
+});
+
+describe('browseParts price filter across currencies', () => {
+  const bodyOf = async (opts: Parameters<OpenSearchService['browseParts']>[0]) => {
+    const { service, calls } = stubService([100]);
+    await service.browseParts(opts);
+    return calls[0].body;
+  };
+  const offerFilterOf = (body: any): any[] =>
+    body.query.bool.filter.find((f: any) => f.nested?.path === 'offers').nested
+      .query.bool.filter;
+
+  it('converts the range for each offer currency instead of comparing bare numbers', async () => {
+    // Live on 2026-12-10: "alternator, 100 to 500" returned parts priced up
+    // to AED 1,689, because a USD 460 offer has the number 460.
+    const body = await bodyOf({ q: 'alternator', minPrice: 100, maxPrice: 500 });
+    const range = offerFilterOf(body).find((f: any) => f.bool?.should);
+
+    expect(range).toEqual(offerPriceRangeQuery(100, 500, 'AED'));
+    const usd = range.bool.should.find((c: any) =>
+      c.bool.filter?.[0]?.terms?.['offers.currency']?.includes('USD'),
+    );
+    // AED 100 to 500 is USD 27.23 to 136.15.
+    expect(usd.bool.filter[1]).toEqual({
+      range: { 'offers.price': { gte: 27.2294, lte: 136.147 } },
+    });
+  });
+
+  it('reads the range in the currency the buyer typed it in', async () => {
+    const body = await bodyOf({ minPrice: 100, maxPrice: 500, priceCurrency: 'usd' });
+    const range = offerFilterOf(body).find((f: any) => f.bool?.should);
+    expect(range).toEqual(offerPriceRangeQuery(100, 500, 'USD'));
+    const aed = range.bool.should.find((c: any) =>
+      c.bool.filter?.[0]?.terms?.['offers.currency']?.includes('AED'),
+    );
+    // USD 100 to 500 is AED 367.25 to 1,836.25.
+    expect(aed.bool.filter[1]).toEqual({
+      range: { 'offers.price': { gte: 367.25, lte: 1836.25 } },
+    });
+  });
+
+  it('falls back to AED for a currency it does not know', async () => {
+    const body = await bodyOf({ maxPrice: 200, priceCurrency: 'XYZ' });
+    expect(offerFilterOf(body)).toContainEqual(
+      offerPriceRangeQuery(undefined, 200, 'AED'),
+    );
+  });
+
+  it('applies the same converted range to the sort and to every other facet', async () => {
+    const body = await bodyOf({ q: 'alternator', maxPrice: 500, sort: 'price_asc' });
+    const range = offerPriceRangeQuery(undefined, 500, 'AED');
+
+    expect(body.sort[0]._script.nested.filter.bool.filter).toContainEqual(range);
+    for (const facet of ['brands', 'categories', 'makes', 'partTypes']) {
+      const nested = body.aggs.all.aggs[facet].filter.bool.filter.find(
+        (f: any) => f.nested?.path === 'offers',
+      );
+      expect(nested.nested.query.bool.filter).toContainEqual(range);
+    }
+    // The condition facet counts offers, so it carries the range on the offer.
+    expect(
+      body.aggs.all.aggs.conditions.aggs.offers.aggs.matching.filter.bool.filter,
+    ).toContainEqual(range);
+  });
+
+  it('adds no price clause when no range is set', async () => {
+    const body = await bodyOf({ q: 'alternator', priceCurrency: 'USD' });
+    expect(offerFilterOf(body)).toEqual([
+      { exists: { field: 'offers.sellerId' } },
+    ]);
   });
 });

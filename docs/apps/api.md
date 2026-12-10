@@ -91,6 +91,14 @@ shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
 
+## 2026-12-10 buyer search: price filter
+
+`GET /search/parts` takes `priceCurrency` (a code in `FX_TO_AED`, default `AED`) alongside
+`minPrice` and `maxPrice`. The range is converted for each offer currency by
+`offerPriceRangeQuery` (`search/offer-price.util.ts`) and applied to results, facets and the
+price sort; `sanitizeSearchItems` takes the same `priceCurrency` so card offers respect it.
+`priceCurrency` is part of the result cache key only when a range is set.
+
 ## 2026-12-10 buyer search: price sort
 
 `sort=price_asc` and `sort=price_desc` on `GET /search/parts` order by the cheapest offer that

@@ -46,6 +46,14 @@ should also use `transaction_id` as its idempotency key.
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
 
+## 2026-12-10 price filter currency
+
+`FilterState` carries `priceCurrency`. `useStagedFilters` sets it to the display currency
+(`useCurrency`) when the buyer first types a range; `filterStateToHref` writes it to the URL only
+when a range is set; `priceFilterLabel` and `priceStateLabel` show it ("Price AED 100-500"); the
+inputs read "Min (AED)" / "Max (AED)". The search page and the landing pages forward the
+parameter to the API. Removing the price chip or clearing filters removes it.
+
 ## 2026-12-10 home entry points and phone header
 
 - `app/page.tsx` section III: vehicle makes from `getTaxonomy({ kind: "make", indexableOnly:

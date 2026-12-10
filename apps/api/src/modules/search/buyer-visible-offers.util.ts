@@ -8,6 +8,10 @@ import {
   canonicalizeVehicleMakes,
 } from '../catalog-import/catalog-identity.util';
 import { isDeadCatalogImagePath } from './image-url.util';
+import { offerPriceIn, resolvePriceCurrency } from './offer-price.util';
+
+/** Half a cent: a converted price on the boundary stays inside the range. */
+const PRICE_EPSILON = 0.005;
 
 const HIDDEN_SELLER_IDS = new Set(['seed-febest-inventory-supplier']);
 
@@ -95,6 +99,8 @@ export type OfferFilterConstraints = {
   conditions?: string[];
   minPrice?: number;
   maxPrice?: number;
+  /** Currency the price range is typed in. Default AED. */
+  priceCurrency?: string;
 };
 
 const PUBLIC_SEARCH_FIELDS = [
@@ -371,11 +377,25 @@ export function sanitizeSearchItem<T extends SearchItemLike>(
         const tag = String(offer.sourceTag || '').toUpperCase();
         if (!selectedTags.has(tag)) return false;
       }
-      if (constraints.minPrice != null && price < constraints.minPrice) {
-        return false;
-      }
-      if (constraints.maxPrice != null && price > constraints.maxPrice) {
-        return false;
+      // The range is in the buyer's currency; the offer may not be.
+      if (constraints.minPrice != null || constraints.maxPrice != null) {
+        const inBuyerCurrency = offerPriceIn(
+          price,
+          offer.currency,
+          resolvePriceCurrency(constraints.priceCurrency),
+        );
+        if (
+          constraints.minPrice != null &&
+          inBuyerCurrency < constraints.minPrice - PRICE_EPSILON
+        ) {
+          return false;
+        }
+        if (
+          constraints.maxPrice != null &&
+          inBuyerCurrency > constraints.maxPrice + PRICE_EPSILON
+        ) {
+          return false;
+        }
       }
       return true;
     })

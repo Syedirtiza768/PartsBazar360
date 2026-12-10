@@ -27,6 +27,7 @@ import {
   sanitizeBuyerText,
   sanitizeSearchItems,
 } from './buyer-visible-offers.util';
+import { resolvePriceCurrency } from './offer-price.util';
 import { buildPartShippingSummary } from '../checkout/part-shipping-summary.util';
 import {
   partRequiresSpecialHandling,
@@ -203,6 +204,9 @@ export class SearchController implements OnModuleDestroy {
     @Query('sourceTag') sourceTag?: string,
     @Query('minPrice') minPrice?: string,
     @Query('maxPrice') maxPrice?: string,
+    // The currency minPrice and maxPrice are typed in (the buyer's display
+    // currency). Offers are stored in several currencies.
+    @Query('priceCurrency') priceCurrencyParam?: string,
     @Query('sort') sort?: BrowseSort,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
@@ -233,6 +237,7 @@ export class SearchController implements OnModuleDestroy {
       Number.isFinite(limitNum) && limitNum > 0 ? limitNum : 24;
     const priceMin = parsePriceParam(minPrice);
     const priceMax = parsePriceParam(maxPrice);
+    const priceCurrency = resolvePriceCurrency(priceCurrencyParam);
     const isCountOnly = countOnly === 'true';
     const conditionList = condition
       ? String(condition)
@@ -252,6 +257,9 @@ export class SearchController implements OnModuleDestroy {
       sourceTag,
       minPrice: priceMin,
       maxPrice: priceMax,
+      // Only part of the key when a price filter is set.
+      priceCurrency:
+        priceMin != null || priceMax != null ? priceCurrency : undefined,
       sort,
       page: pageNum,
       limit: resolvedLimit,
@@ -276,6 +284,7 @@ export class SearchController implements OnModuleDestroy {
       sourceTag,
       minPrice: priceMin,
       maxPrice: priceMax,
+      priceCurrency,
       sort,
       page: pageNum,
       limit: resolvedLimit,
@@ -296,6 +305,7 @@ export class SearchController implements OnModuleDestroy {
       conditions: conditionList,
       minPrice: priceMin,
       maxPrice: priceMax,
+      priceCurrency,
     });
     await this.seoSlugs.attachSlugs(visible);
     result.items = visible;

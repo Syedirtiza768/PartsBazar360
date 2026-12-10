@@ -2,6 +2,39 @@
 
 **Last reviewed:** 2026-12-10
 
+## 2026-12-10 — The price filter is read in the buyer's currency and converted per offer
+
+**Context:** found while fixing the price sort below. `minPrice` and `maxPrice` were compared with
+the bare number on each offer, and the storefront never said which currency the buyer was
+typing in. Live on 2026-12-10, in the first results of each filtered search:
+
+- "alternator, 100 to 500": 199 parts, 103 of them outside the range once converted (one at AED
+  1,689, which is USD 460).
+- "alternator, up to 200": 227 parts, 185 outside.
+- "bumper bmw, from 500": 30 parts returned; 163 parts are actually AED 500 or more.
+
+**Decision:**
+
+1. The storefront sends `priceCurrency` with a price range: the currency the buyer is viewing
+   prices in when they type it. The inputs are labelled "Min (AED)" and "Max (AED)" and the chip
+   reads "Price AED 100-500". A range already applied keeps its currency if the buyer switches
+   display currency afterwards, and the chip keeps saying which.
+2. The API turns the range into one indexed range per offer currency
+   (`offerPriceRangeQuery` in `search/offer-price.util.ts`), using `FX_TO_AED`. No script runs
+   for the filter. The same clause is used in the result query, in every facet, in the condition
+   facet's offer scope and in the price sort's nested filter, so counts, facets and order agree.
+3. The card's offer filter (`sanitizeSearchItem`) converts the same way, so a card never shows
+   an offer outside the range.
+4. A URL with a range and no `priceCurrency` is read as AED, the storefront's default. An
+   unknown code is read as AED too.
+
+An offer with no currency is treated as AED and an unknown currency as unconverted, the same as
+the sort.
+
+**Not changed:** the rate table is fixed and approximate, as before. Parts with offers in more
+than one currency were not found in a 1,391-part sample, so the card's "lowest offer" logic,
+which takes the smallest bare number, was left alone.
+
 ## 2026-12-10 — Price sort compares offers in one currency
 
 **Context:** offers keep the currency the seller priced them in. On 2026-12-10 the buyer index

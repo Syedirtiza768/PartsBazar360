@@ -3,6 +3,7 @@ import { Client } from '@opensearch-project/opensearch';
 import { normalizePartNumber } from '../catalog-import/part-normalization.util';
 import { partNumberVariants } from './query/part-number.util';
 import { FX_TO_AED } from '../checkout/currency.util';
+import { offerPriceRangeQuery, resolvePriceCurrency } from './offer-price.util';
 import {
   SynonymSegment,
   analyseSynonyms,
@@ -713,6 +714,11 @@ export class OpenSearchService implements OnModuleInit {
     vehicleConfigId?: string;
     minPrice?: number;
     maxPrice?: number;
+    /**
+     * The currency `minPrice` and `maxPrice` are typed in. Offers are stored
+     * in several currencies, so the range is converted for each. Default AED.
+     */
+    priceCurrency?: string;
     sort?: BrowseSort;
     page?: number;
     limit?: number;
@@ -901,12 +907,13 @@ export class OpenSearchService implements OnModuleInit {
     const offerFilter: any[] = [{ exists: { field: 'offers.sellerId' } }];
     if (sourceTags.length)
       offerFilter.push({ terms: { 'offers.sourceTag': sourceTags } });
-    if (minPrice != null || maxPrice != null) {
-      const offerPriceRange: Record<string, number> = {};
-      if (minPrice != null) offerPriceRange.gte = minPrice;
-      if (maxPrice != null) offerPriceRange.lte = maxPrice;
-      offerFilter.push({ range: { 'offers.price': offerPriceRange } });
-    }
+    // One range in the buyer's currency, converted for each offer currency.
+    const priceCurrency = resolvePriceCurrency(opts.priceCurrency);
+    const priceRangeFilter =
+      minPrice != null || maxPrice != null
+        ? offerPriceRangeQuery(minPrice, maxPrice, priceCurrency)
+        : null;
+    if (priceRangeFilter) offerFilter.push(priceRangeFilter);
     // Condition is a property of an offer, and the part-level `conditions`
     // roll-up is empty on every live document (0 of 106,671 on 2026-12-10), so
     // the old `conditions.keyword` filter returned nothing for NEW and for
@@ -1046,12 +1053,8 @@ export class OpenSearchService implements OnModuleInit {
       const scopedOffers: any[] = [{ exists: { field: 'offers.sellerId' } }];
       if (!skip('sourceTag') && sourceTags.length)
         scopedOffers.push({ terms: { 'offers.sourceTag': sourceTags } });
-      if (!skip('price') && (minPrice != null || maxPrice != null)) {
-        const offerPriceRange: Record<string, number> = {};
-        if (minPrice != null) offerPriceRange.gte = minPrice;
-        if (maxPrice != null) offerPriceRange.lte = maxPrice;
-        scopedOffers.push({ range: { 'offers.price': offerPriceRange } });
-      }
+      if (!skip('price') && priceRangeFilter)
+        scopedOffers.push(priceRangeFilter);
       if (!skip('condition') && conditions.length)
         scopedOffers.push({ terms: { 'offers.condition': conditions } });
       const f: any[] = [
@@ -1083,12 +1086,7 @@ export class OpenSearchService implements OnModuleInit {
       const scoped: any[] = [{ exists: { field: 'offers.sellerId' } }];
       if (sourceTags.length)
         scoped.push({ terms: { 'offers.sourceTag': sourceTags } });
-      if (minPrice != null || maxPrice != null) {
-        const offerPriceRange: Record<string, number> = {};
-        if (minPrice != null) offerPriceRange.gte = minPrice;
-        if (maxPrice != null) offerPriceRange.lte = maxPrice;
-        scoped.push({ range: { 'offers.price': offerPriceRange } });
-      }
+      if (priceRangeFilter) scoped.push(priceRangeFilter);
       return scoped;
     };
     // Rebuilt per attempt: `facetFilter` closes over `qClause`, which is

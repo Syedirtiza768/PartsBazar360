@@ -66,6 +66,8 @@ interface SearchPageProps {
     page?: string;
     pageSize?: string;
     includeInterchange?: string;
+    /** Currency minPrice and maxPrice were typed in. */
+    priceCurrency?: string;
     /** "off" = match the buyer's own words only, no equivalent part names. */
     synonyms?: string;
   }>;
@@ -87,6 +89,8 @@ async function getResults(
   if (params.sourceTag) qs.set("sourceTag", params.sourceTag);
   if (params.minPrice) qs.set("minPrice", params.minPrice);
   if (params.maxPrice) qs.set("maxPrice", params.maxPrice);
+  if ((params.minPrice || params.maxPrice) && params.priceCurrency)
+    qs.set("priceCurrency", params.priceCurrency);
   if (params.sort) qs.set("sort", params.sort);
   if (params.page) qs.set("page", params.page);
   // Only send when the buyer opted out — the API defaults interchange on.
@@ -230,6 +234,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           sourceTag: params.sourceTag,
           minPrice: params.minPrice,
           maxPrice: params.maxPrice,
+          priceCurrency: params.priceCurrency,
           sort: params.sort,
           includeInterchange: params.includeInterchange,
           synonyms: params.synonyms === "off" ? "off" : undefined,
@@ -252,6 +257,8 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     sourceTag: params.sourceTag,
     minPrice: params.minPrice,
     maxPrice: params.maxPrice,
+    priceCurrency:
+      params.minPrice || params.maxPrice ? params.priceCurrency : undefined,
     sort: params.sort,
     includeInterchange: params.includeInterchange,
     synonyms: params.synonyms === "off" ? "off" : undefined,

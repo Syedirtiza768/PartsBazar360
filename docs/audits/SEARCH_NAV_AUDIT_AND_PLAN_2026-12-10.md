@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is implemented on the branch and is not committed or deployed.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is implemented on the branch and is not committed or deployed.
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -723,7 +723,7 @@ were not restarted, no reindex or data change). Checked on the live site afterwa
 
 Not tested: real devices, Safari, screen readers.
 
-### Slice 8: price sort across currencies (implemented, not deployed)
+### Slice 8: price sort across currencies (deployed 2026-12-10)
 
 Covers plan item A8. API only; no storefront change and, contrary to the plan's expectation, no
 reindex.
@@ -758,5 +758,54 @@ Tests: 6 new and 4 updated API tests; all 842 pass. `nest build` succeeds.
 Found while checking, not fixed: the price filter compares bare numbers too. "alternator" with
 a 100 to 500 filter returned parts up to AED 1,689 (USD 460). See `docs/decisions.md`.
 
-Not tested: the sort in the deployed storefront (needs the API deployed); behaviour if a new
-currency appears that is not in the rate table (it would be compared unconverted).
+**Deployed 2026-12-10** with `./update.sh api` (commit `ab54dbc`; the storefront and worker were
+not restarted, no reindex or data change). Checked on the live site afterwards:
+
+- `price-order.mjs` re-run (`price-order-after.txt`): all seven lists are in order, 0 out-of-order
+  places in the first 200 results of each.
+- Storefront: "alternator, low to high" shows 75 cards in ascending order (AED 15.96 to 332.62);
+  the Brakes system page sorted high to low is in descending order.
+- The 102-query set re-run: 0 changed. This slice touches sort order only.
+- Speed, end to end from outside: a keyword search sorted by price takes about 0.27 s, the same
+  as an unsorted one. The whole catalogue sorted by price takes 0.5 to 0.7 s (1.4 s for the
+  first request after the restart), against about 0.35 s for newest first. One slow-search
+  warning was logged, for that first request. No errors in the API log.
+
+Not tested: behaviour if a new currency appears that is not in the rate table (it would be
+compared unconverted).
+
+### Slice 9: price filter across currencies (implemented, not deployed)
+
+Not in the original plan; found while checking slice 8. API and storefront; no reindex.
+
+What changed: a price range is read in the currency the buyer typed it in and converted for each
+offer's currency, in results, facets, sort and card prices. The filter says which currency it
+is in.
+
+Measured on the first results of each filtered search (`price-filter-check.mjs` on the live
+site before, output in `price-filter-before.txt`; the new service code run read-only against the
+live index after, output in `browse-range-out.txt`):
+
+| Filter (AED) | Before: parts, and how many were outside the range | After: parts, outside |
+|---|---|---|
+| alternator, 100 to 500 | 199, 103 outside (highest AED 1,689) | 188, 0 |
+| alternator, up to 200 | 227, 185 outside | 42, 0 |
+| brake pad, 50 to 150 | 852, 115 of 400 checked outside | 770, 0 of 200 checked |
+| whole catalogue, 1,000 to 2,000 | 1,443, 321 of 400 checked outside | 6,544, 0 of 200 checked |
+| bumper bmw, from 500 | 30, 0 outside, but most matching parts missing | 163, 0 |
+| alternator, used, 100 to 500 | 135, 90 outside | 137, 0 |
+
+Also after: the same range read as USD returns 209 parts, 0 outside; a filtered list sorted low
+to high runs from AED 100.66 to 494.87 in order; the condition facet under a price range adds up
+to the total (51 new and 137 used, 188); a search with no range is unchanged. Filtered requests
+took 0.06 to 0.28 s.
+
+Tests: 18 new and 2 updated API tests; all 860 pass. `nest build` and `next build` succeed.
+Local storefront against the live API: the inputs read "Min (AED)" and "Max (AED)"; applying 100
+to 500 produces `?minPrice=100&maxPrice=500&priceCurrency=AED` and the chip "Price AED 100-500".
+The result counts on that page were still the old ones, because the live API does not convert
+yet.
+
+Not tested: the converted results in the deployed storefront (needs the API deployed); typing a
+range while viewing in a currency other than AED, in a browser; real devices, Safari, screen
+readers.

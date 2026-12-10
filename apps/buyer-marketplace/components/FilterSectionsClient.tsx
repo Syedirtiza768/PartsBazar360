@@ -19,6 +19,7 @@ import {
 import { cn } from "@repo/ui/cn";
 import { Sheet } from "@repo/ui/sheet";
 import { API_BASE_URL } from "@/lib/api";
+import { useCurrency } from "@/lib/currency-context";
 import type { FacetsResponse, CategoryGroupFacet, Facet } from "@/lib/types";
 import {
   FILTER_GROUPS,
@@ -51,6 +52,8 @@ export type StagedFilterController = {
   clearField: (field: FacetField) => void;
   clearGroup: (groupId: FilterGroupId) => void;
   updatePrice: (next: { minPrice?: string; maxPrice?: string }) => void;
+  /** The currency the price range is being typed in. */
+  priceCurrency: string;
   toggleInterchange: () => void;
   apply: () => void;
   reset: () => void;
@@ -73,6 +76,9 @@ export function useStagedFilters({
   path?: string;
 }): StagedFilterController {
   const router = useRouter();
+  // A new range is typed in the currency the buyer is viewing prices in. A
+  // range already applied keeps the currency it was typed in.
+  const { currency: displayCurrency } = useCurrency();
   const applied = useMemo(() => paramsToFilterState(params), [params]);
   const appliedKey = filterStateKey(applied);
   const [pending, setPending] = useState<FilterState>(applied);
@@ -165,7 +171,8 @@ export function useStagedFilters({
     setPending((prev) => {
       if (groupId === "category")
         return { ...prev, category: [], categoryGroup: [] };
-      if (groupId === "price") return { ...prev, minPrice: "", maxPrice: "" };
+      if (groupId === "price")
+        return { ...prev, minPrice: "", maxPrice: "", priceCurrency: "" };
       if (groupId === "interchange")
         return { ...prev, includeInterchange: true };
       return { ...prev, [groupId]: [] };
@@ -173,7 +180,11 @@ export function useStagedFilters({
   };
 
   const updatePrice = (next: { minPrice?: string; maxPrice?: string }) => {
-    setPending((prev) => ({ ...prev, ...next }));
+    setPending((prev) => ({
+      ...prev,
+      ...next,
+      priceCurrency: prev.priceCurrency || displayCurrency,
+    }));
   };
 
   const toggleInterchange = () => {
@@ -203,6 +214,7 @@ export function useStagedFilters({
     clearField,
     clearGroup,
     updatePrice,
+    priceCurrency: pending.priceCurrency || displayCurrency,
     toggleInterchange,
     apply,
     reset: () => setPending(applied),
@@ -552,11 +564,14 @@ function CategoryOptions({
 function PriceOptions({
   minPrice,
   maxPrice,
+  currency,
   error,
   onChange,
 }: {
   minPrice: string;
   maxPrice: string;
+  /** Shown beside the inputs, so the buyer knows what the numbers mean. */
+  currency: string;
   error: string | null;
   onChange: (next: { minPrice?: string; maxPrice?: string }) => void;
 }) {
@@ -564,7 +579,7 @@ function PriceOptions({
     <div className="grid grid-cols-2 gap-2 px-2.5 py-1.5">
       <label className="min-w-0">
         <span className="mb-1 block text-[11px] font-semibold uppercase text-graphite-500">
-          Min
+          Min ({currency})
         </span>
         <input
           inputMode="decimal"
@@ -578,7 +593,7 @@ function PriceOptions({
       </label>
       <label className="min-w-0">
         <span className="mb-1 block text-[11px] font-semibold uppercase text-graphite-500">
-          Max
+          Max ({currency})
         </span>
         <input
           inputMode="decimal"
@@ -672,6 +687,7 @@ function FilterGroupBody({
       <PriceOptions
         minPrice={pending.minPrice}
         maxPrice={pending.maxPrice}
+        currency={controller.priceCurrency}
         error={controller.priceError}
         onChange={controller.updatePrice}
       />

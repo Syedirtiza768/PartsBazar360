@@ -95,6 +95,7 @@ const TAXONOMY_FILTER_KEYS = [
   "sourceTag",
   "minPrice",
   "maxPrice",
+  "priceCurrency",
   "includeInterchange",
 ] as const;
 
