@@ -1,6 +1,6 @@
 # @repo/catalog-contracts
 
-**Last reviewed:** 2026-10-09
+**Last reviewed:** 2026-12-10
 
 Shared types/schemas for the parts catalog, consumed by [[../apps/api]], [[../apps/buyer-marketplace]], [[../apps/seller-portal]], and [[../apps/admin-portal]] (notably **not** [[../apps/workshop-portal]] — see that note).
 
@@ -34,6 +34,15 @@ Entry points most callers need:
 **Note on tests:** `apps/api`'s jest maps `@repo/catalog-contracts` to this
 package's **source**, not `dist/`. Before that mapping existed, a spec was
 silently passing against a stale build.
+
+## Part identity labels (`src/part-identity.ts`)
+
+`partIdentityLabels(partType, brand)` returns the words that may sit beside a part's brand and
+number: "Genuine make" / "Original make" / "Brand", and "OEM no." / "Brand part no." / "Part no.".
+The genuine and OEM wording needs a part type of `GENUINE_OEM` or `SALVAGE_OEM` and a brand
+that is a vehicle manufacturer (`isVehicleMakeName`) or absent. To recognise another
+manufacturer, add it to `VEHICLE_MAKES` in that file. Tests live in
+`apps/api/src/modules/search/part-identity.spec.ts`, because the API has the test runner.
 
 ## Buyer fitment evidence gate
 

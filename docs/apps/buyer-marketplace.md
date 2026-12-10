@@ -46,6 +46,15 @@ should also use `transaction_id` as its idempotency key.
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
 
+## 2026-12-10 brand and number labels
+
+`ProductCard` and `BuyBox` take the words beside a part's brand and number from
+`partIdentityLabels(partType, brand)` in `@repo/catalog-contracts`. "Genuine make", "Original
+make" and "OEM no." appear only when the part type says genuine or used genuine and the brand is
+a vehicle manufacturer or absent; otherwise "Brand" and "Part no.". Do not add a local default
+that claims genuine. The provenance filter is titled "Genuine / Aftermarket" (`FILTER_GROUPS` in
+`lib/filter-params.ts`); its parameter is still `partType`.
+
 ## 2026-12-10 search: "Also searched" note
 
 When the API reports `synonyms`, the search page shows "Also searched: hood for “bonnet”." with

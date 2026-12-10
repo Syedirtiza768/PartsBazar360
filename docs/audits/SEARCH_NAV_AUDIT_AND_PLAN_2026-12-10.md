@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is implemented on the branch and is not committed or deployed.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is implemented on the branch and is not committed or deployed.
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -496,7 +496,7 @@ numbers.
 Not tested: the `searchFailed` path against a real index outage; real devices, Safari, screen
 readers.
 
-### Slice 4: synonyms and regional terms at query time (implemented, not deployed)
+### Slice 4: synonyms and regional terms at query time (deployed 2026-12-10)
 
 Brings forward the synonym part of B5. The owner chose this ahead of the label fixes on
 2026-12-10 because it was the largest remaining group of failures, and it turned out not to need
@@ -545,5 +545,64 @@ Known limits:
 - The twelve added regional groups are my reading of UK, US and Gulf trade usage and have not
   been reviewed by anyone in the business.
 
-Not tested: the expanded results in the deployed storefront (needs the API deployed); real
-devices, Safari, screen readers.
+**Deployed 2026-12-10** with `./update.sh api buyer-marketplace` (commit `b205f10`; worker left
+running, no reindex or data change). Checked on the live site afterwards:
+
+- Live API (`live-check4.mjs`, output in `live-check4-out.txt`): every pair in the table above
+  returns the predicted counts, and `synonyms=off` returns the old count for each (4, 2, 65, 0, 1,
+  7). The condition facet adds up to the total on every query checked. Unrelated queries and
+  part numbers are unchanged. Requests take 0.22 to 0.55 s. Buyer responses still carry no
+  seller, SKU, feed-tag or donor fields.
+- The 102-query set re-run: 68 pass, 20 partial, 14 fail (after slice 3: 58, 20, 24; before any
+  change: 35, 14, 53). Results in `o1-after4.json`, `verdicts-after4.json`,
+  `query-results-after4.md`.
+- Live storefront, desktop and 375 px: "number plate light" shows 43 parts with the "Also
+  searched" note; "Use my exact words only" returns the honest zero page with a link back;
+  "bonnet audi a6" shows 44. No console errors and no API errors in the log.
+
+One side effect, kept: "tesla cybertruck windshield" used to be a zero with suggestions. With
+"windscreen" now equivalent to "windshield", leaving out the unknown word finds one Tesla
+windscreen washer pump, so the page shows that single part under "No listing mentions
+cybertruck. Showing results for tesla windshield instead."
+
+What still fails (14): four vehicle-plus-part queries and two condition-word queries that need
+the query parser ("used alternator" still wants the word "used" in the title), two partial part
+numbers, and the six Arabic and transliterated queries.
+
+Not tested: real devices, Safari, screen readers.
+
+### Slice 5: brand and number labels (implemented, not deployed)
+
+Covers plan item A6.
+
+What was wrong, measured on the live catalogue (`labels-probe.mjs`, output in
+`labels-probe-out.txt`): the brand facet covers 81,333 of 106,671 parts, and 10,208 of those
+carried a wrong brand label on their card.
+
+| Part type | Listings with a brand | Wrong label before | Now |
+|---|---|---|---|
+| Unclassified | 3,451 | "Genuine make" on all of them | "Brand" |
+| Used genuine | 52,615 | "Original make" on 6,742 with a parts brand (FEBI, STELLOX, LEMFORDER, BOSCH) | "Brand" on those; "Original make" kept on 45,873 |
+| Genuine | 17 | "Genuine make" on 6 with a parts brand | "Brand" on those |
+| Remanufactured | 9 | "Genuine make" on all (NAPA) | "Brand" |
+| Aftermarket | 25,241 | none | unchanged |
+
+The number label follows the same rule: "OEM no." stays where the brand is a vehicle
+manufacturer or the listing has no brand; it becomes "Part no." where the claim was wrong.
+
+Also: the "Part Type" filter is now titled "Genuine / Aftermarket".
+
+Checked: 8 new tests for the rule; all 836 API tests pass; `nest build` and `next build` succeed.
+Local storefront against the live API, desktop and 375 px: of 75 "alternator" cards, 34 used
+parts from a vehicle manufacturer keep "Original make" and "OEM no.", 22 used parts with no
+brand keep "OEM no.", 6 used parts with a parts brand now say "Brand" and "Part no.", the
+unclassified Bosch parts say "Brand", and the aftermarket ones are unchanged. The Bosch product
+page says "Brand: BOSCH". This slice is storefront-only, so what was checked locally is what
+will be deployed.
+
+Left for C1 (data repair, needs approval): the 6,742 used-genuine listings with a parts brand
+still show "Used · Used Genuine OEM" above the title, because their stored part type and
+condition are wrong. The label change stops the card repeating the error in the brand line; it
+does not correct the data.
+
+Not tested: real devices, Safari, screen readers.

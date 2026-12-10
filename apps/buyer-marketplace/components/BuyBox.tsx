@@ -25,7 +25,7 @@ import {
   offerCurrency,
   buyerVisibleOffers,
 } from "@/lib/format";
-import { partTypeFromLegacy } from "@repo/catalog-contracts";
+import { partIdentityLabels, partTypeFromLegacy } from "@repo/catalog-contracts";
 import type { PartShippingQuote } from "@/lib/use-part-shipping-quote";
 import type { PurchaseActionPolicy } from "@/lib/purchase-action-policy";
 import { FitmentBadge } from "./FitmentBadge";
@@ -415,14 +415,10 @@ export function BuyBox({ part, heading }: { part: Part; heading?: string }) {
     part.partSource || best?.partSource,
     part.partType || best?.partType,
   );
-  const identityLabel =
-    partType === "AFTERMARKET"
-      ? "Aftermarket brand"
-      : partType === "SALVAGE_OEM"
-        ? "Original make"
-        : partType === "GENUINE_OEM"
-          ? "Genuine vehicle make"
-          : "Brand";
+  // "Genuine" and "OEM" wording only when the part type says so AND the
+  // brand is a vehicle manufacturer (see @repo/catalog-contracts part-identity).
+  const identity = partIdentityLabels(partType, part.brand);
+  const identityLabel = identity.brandLong;
 
   // Record this visit for the recently-viewed rail.
   useEffect(() => {
@@ -486,9 +482,7 @@ export function BuyBox({ part, heading }: { part: Part; heading?: string }) {
         (part.oeNumbers && part.oeNumbers.length > 0)) && (
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-graphite-600">
-            {partType === "AFTERMARKET"
-              ? "Brand part number"
-              : "OEM part number"}
+            {identity.numberLong}
           </p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {(part.manufacturerPartNumber

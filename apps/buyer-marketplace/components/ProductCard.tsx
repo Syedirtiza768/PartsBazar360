@@ -19,7 +19,11 @@ import { fitmentForConfig } from "@/lib/fitment";
 import { useGarage, vehicleShortLabel } from "@/lib/garage-context";
 import { prewarmEnrichment } from "@/lib/enrichment-client";
 import type { Part } from "@/lib/types";
-import { partTypeFromLegacy, partTypeLabel } from "@repo/catalog-contracts";
+import {
+  partIdentityLabels,
+  partTypeFromLegacy,
+  partTypeLabel,
+} from "@repo/catalog-contracts";
 
 /**
  * Marketplace product card. Shows, in priority order: image, fitment status
@@ -90,6 +94,9 @@ export function ProductCard({
     bestOffer?.partType || part.partType,
   );
   const isAftermarket = partType === "AFTERMARKET";
+  // "Genuine make" and "OEM no." only when the part type says so AND the brand
+  // is a vehicle manufacturer; otherwise the neutral "Brand" and "Part no.".
+  const identity = partIdentityLabels(partType, part.brand);
   // Condition and provenance as one quiet line (Atelier) instead of two
   // pills — the genuine / used / aftermarket distinction stays explicit.
   const provenance = [
@@ -98,7 +105,6 @@ export function ProductCard({
   ]
     .filter(Boolean)
     .join(" · ");
-  const isSalvage = partType === "SALVAGE_OEM";
   const referenceMakes = [
     ...new Set(
       (part.oemCrossReferences || [])
@@ -218,12 +224,7 @@ export function ProductCard({
         <div className="mt-1.5 flex-1 space-y-1">
           {part.brand && (
             <p className="text-xs text-graphite-600">
-              {isAftermarket
-                ? "Brand"
-                : isSalvage
-                  ? "Original make"
-                  : "Genuine make"}
-              :{" "}
+              {identity.brand}:{" "}
               <span className="font-semibold text-slate-700">{part.brand}</span>
             </p>
           )}
@@ -231,7 +232,7 @@ export function ProductCard({
             <p className="flex items-center gap-1 text-xs text-graphite-600">
               <TagIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
               <span className="hidden shrink-0 xs:inline">
-                {isAftermarket ? "Brand part no." : "OEM no."}
+                {identity.number}
               </span>
               <span className="part-number min-w-0 truncate">
                 {identityNumber}

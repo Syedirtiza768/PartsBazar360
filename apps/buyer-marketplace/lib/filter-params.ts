@@ -46,7 +46,9 @@ export const FILTER_GROUPS: Array<{
   // First, because new-versus-used is the first thing most buyers decide.
   { id: "condition", title: "Condition", quick: true },
   { id: "category", title: "Category", quick: true },
-  { id: "partType", title: "Part Type", quick: true },
+  // Named for what it filters: provenance (genuine, used genuine, aftermarket),
+  // not the kind of part. "Part Type" sent buyers looking for brake pads here.
+  { id: "partType", title: "Genuine / Aftermarket", quick: true },
   { id: "brand", title: "Brand", quick: true },
   { id: "make", title: "Vehicle Make", quick: true },
   { id: "sourceTag", title: "Inventory", quick: true },

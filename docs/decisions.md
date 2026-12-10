@@ -2,6 +2,39 @@
 
 **Last reviewed:** 2026-12-10
 
+## 2026-12-10 — "Genuine make" and "OEM no." need a part type and a brand that agree
+
+**Context:** the result card labelled the brand "Genuine make" and the number "OEM no." for every
+part that was not marked aftermarket or used, and "Original make" for every used part. Live on
+2026-12-10 (`labels-probe.mjs`, brand facet per part type):
+
+- 3,451 unclassified listings with a brand were shown as "Genuine make": FEBEST 1,400, MEYLE
+  185, BOSCH 128, FEBI 121 and others.
+- 6,742 used-genuine listings whose brand is not a vehicle manufacturer were shown as "Original
+  make": FEBI 2,230, STELLOX 1,947, LEMFORDER 342, BOSCH 326 and others.
+- 9 remanufactured NAPA parts and 6 "genuine" Bosch, Brembo and Topdrive parts likewise.
+
+**Decision:** one shared rule, `partIdentityLabels(partType, brand)` in
+`packages/catalog-contracts/src/part-identity.ts`, used by the card and the product page:
+
+| Part type | Brand | Brand label | Number label |
+|---|---|---|---|
+| Aftermarket | any | Brand / Aftermarket brand | Brand part no. |
+| Genuine | vehicle manufacturer, or none | Genuine make | OEM no. |
+| Used genuine | vehicle manufacturer, or none | Original make | OEM no. |
+| Genuine or used genuine | anything else | Brand | Part no. |
+| Unclassified and every other type | any | Brand | Part no. |
+
+A listing with no brand keeps its part type's wording, because nothing on it contradicts the
+type. A contradicted claim is withheld, not replaced: the part is not relabelled aftermarket.
+
+The filter titled "Part Type" is renamed "Genuine / Aftermarket", which is what it filters.
+
+**Not fixed here, and it should be:** those 6,742 listings still carry the "Used · Used Genuine
+OEM" line, because their part type and condition are wrong in the data. FEBI and STELLOX are new
+aftermarket parts. Correcting the stored type and condition is plan item C1 (a data change,
+which needs its own approval and a backup).
+
 ## 2026-12-10 — Synonyms are applied at query time on the live buyer search
 
 **Context:** sellers name the same part differently, and the buyer search matched only the
