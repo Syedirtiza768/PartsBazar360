@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CarIcon } from "@repo/ui/icons";
+import { cn } from "@repo/ui/cn";
 import { API_BASE_URL } from "@/lib/api";
 import { buildHref, type SearchParamsShape } from "@/lib/filter-params";
 import { useGarage, vehicleShortLabel } from "@/lib/garage-context";
@@ -15,8 +16,18 @@ import { useGarage, vehicleShortLabel } from "@/lib/garage-context";
  * The vehicle is offered, not applied silently: most listings carry no fitment
  * data, so narrowing every search would hide parts that may well fit. The
  * buyer sees the count first and chooses.
+ *
+ * Also used on category, brand and make landing pages: `params` is then the
+ * page's own scope, and the link leads to the same listings on /search
+ * narrowed to the vehicle (landing-page URLs stay free of vehicle parameters).
  */
-export function VehicleScopeLink({ params }: { params: SearchParamsShape }) {
+export function VehicleScopeLink({
+  params,
+  className,
+}: {
+  params: SearchParamsShape;
+  className?: string;
+}) {
   const { activeVehicle, ready } = useGarage();
   const [count, setCount] = useState<number | null>(null);
   const configId = activeVehicle?.configId;
@@ -53,7 +64,12 @@ export function VehicleScopeLink({ params }: { params: SearchParamsShape }) {
 
   const label = vehicleShortLabel(activeVehicle);
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <div
+      className={cn(
+        "flex flex-col gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
+        className,
+      )}
+    >
       <p className="flex items-center gap-2 text-sm text-graphite-700">
         <CarIcon className="h-4 w-4 shrink-0 text-graphite-600" />
         <span>

@@ -1260,6 +1260,64 @@ export class OpenSearchService implements OnModuleInit {
   }
 
   /**
+   * How many buyer-visible parts list each vehicle configuration.
+   *
+   * The vehicle picker is built from this, so a make, model, year or engine
+   * is only offered when vehicle search (the `fitments` term filter in
+   * `browseParts`) returns something for it. The visibility filter is the one
+   * `browseParts` starts from, so the counts match what a buyer then sees.
+   */
+  async vehicleConfigPartCounts(): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    let after: Record<string, any> | undefined;
+    // 40,096 configurations on 2026-12-10; the page cap is a runaway guard.
+    for (let page = 0; page < 200; page++) {
+      const response = await this.client.search({
+        index: this.INDEX_NAME,
+        body: {
+          size: 0,
+          track_total_hits: false,
+          query: {
+            bool: {
+              filter: [
+                {
+                  nested: {
+                    path: 'offers',
+                    query: {
+                      bool: {
+                        filter: [{ exists: { field: 'offers.sellerId' } }],
+                      },
+                    },
+                  },
+                },
+                paymentTestPartFilter(),
+              ],
+            },
+          },
+          aggs: {
+            configs: {
+              composite: {
+                size: 5000,
+                sources: [{ id: { terms: { field: 'fitments' } } }],
+                ...(after ? { after } : {}),
+              },
+            },
+          },
+        },
+      });
+      const agg = (response.body as any).aggregations?.configs;
+      const buckets: any[] = agg?.buckets ?? [];
+      for (const bucket of buckets) {
+        const id = bucket?.key?.id;
+        if (typeof id === 'string' && id) counts.set(id, bucket.doc_count ?? 0);
+      }
+      if (!agg?.after_key || buckets.length === 0) break;
+      after = agg.after_key;
+    }
+    return counts;
+  }
+
+  /**
    * Lightweight autocomplete suggestions. Returns the top matching parts,
    * categories, and brands for a partial query. Designed to be called on
    * every keystroke (debounced client-side) so it must be sub-100ms.

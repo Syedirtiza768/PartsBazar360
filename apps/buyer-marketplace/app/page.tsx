@@ -169,7 +169,7 @@ export default async function Home() {
           <div className="min-w-0 border-t border-stone-300 py-10 lg:border-l lg:border-t-0 lg:py-28 lg:pl-[var(--lx-s2)]">
             <p className={s.label}>Your vehicle</p>
             <h2 className={`${s.heading} mt-4 !text-[clamp(1.6rem,1.2rem+1.2vw,2.2rem)]`}>
-              Set it once. Every listing checks the fit.
+              Set it once. See what is listed for it.
             </h2>
             <div className="mt-8">
               <VehiclePicker
@@ -348,7 +348,7 @@ export default async function Home() {
           </div>
           <ol className="min-w-0">
             {[
-              ["Save a vehicle", "Choose make, model, generation and engine. Switch vehicles without losing your search."],
+              ["Save a vehicle", "Choose make, model, year and engine. Switch vehicles without losing your search."],
               ["Compare compatible listings", "Filter the catalog, inspect condition and part numbers, then compare seller terms."],
               ["Verify before purchase", "Fitment status follows the item into cart and checkout, including uncertainty warnings."],
               ["Manage each seller order", "Seller shipments stay separate, with support, returns and issue reporting tied to the purchase."],

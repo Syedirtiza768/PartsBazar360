@@ -18,24 +18,46 @@ interface Model {
   id: string;
   name: string;
 }
-interface Generation {
-  id: string;
-  name: string;
-  startYear?: number | null;
-  endYear?: number | null;
+interface YearOption {
+  /** A four-digit year, or "undated" for entries with no year range. */
+  value: string;
+  label: string;
 }
 interface Config {
   id: string;
   trim?: string | null;
   engine?: string | null;
   transmission?: string | null;
+  generationId: string;
+  generationName: string;
+  startYear?: number | null;
+  endYear?: number | null;
+  /** Parts in the catalog that list this configuration. */
+  partCount?: number;
 }
 
-type FieldKey = "makes" | "models" | "generations" | "configs";
+type FieldKey = "makes" | "models" | "years" | "configs";
 
-function configLabel(c: Config): string {
-  const engine = c.engine || "Standard";
-  return [engine, c.transmission, c.trim].filter(Boolean).join(" · ");
+/**
+ * One option per stored configuration. An entry with no engine or trim is
+ * labelled as such instead of "Standard", and an entry that comes from a
+ * multi-year range says so, because two entries can cover the same year.
+ */
+export function configLabel(c: Config): string {
+  const spec =
+    [c.engine, c.transmission, c.trim].filter(Boolean).join(" · ") ||
+    "Engine not specified";
+  const range =
+    c.startYear && c.endYear && c.endYear !== c.startYear
+      ? ` (${c.startYear}–${c.endYear} range)`
+      : c.startYear && !c.endYear
+        ? ` (${c.startYear} onwards)`
+        : "";
+  const parts =
+    c.partCount && c.partCount > 0
+      ? ` — ${c.partCount.toLocaleString()} ${c.partCount === 1 ? "part" : "parts"}`
+      : "";
+  return `${spec}${range}${parts}`;
 }
 
 async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T[]> {
@@ -49,7 +71,8 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T[]> {
 }
 
 /**
- * Guided Make → Model → Generation → Engine flow. Completing it saves the
+ * Guided Make → Model → Year → Engine flow. The lists come from the vehicle
+ * configurations the catalog has parts for, so every option leads somewhere. Completing it saves the
  * vehicle to the device garage and makes it the active vehicle, so fitment
  * context follows the buyer through search, product pages, and cart.
  *
@@ -71,12 +94,12 @@ export function VehiclePicker({
 
   const [makes, setMakes] = useState<VehicleMakeOption[]>(initialMakes ?? []);
   const [models, setModels] = useState<Model[]>([]);
-  const [generations, setGenerations] = useState<Generation[]>([]);
+  const [years, setYears] = useState<YearOption[]>([]);
   const [configs, setConfigs] = useState<Config[]>([]);
 
   const [makeId, setMakeId] = useState("");
   const [modelId, setModelId] = useState("");
-  const [genId, setGenId] = useState("");
+  const [year, setYear] = useState("");
   const [configId, setConfigId] = useState("");
 
   const [loading, setLoading] = useState<Partial<Record<FieldKey, boolean>>>({
@@ -86,10 +109,10 @@ export function VehiclePicker({
 
   const makeIdRef = useRef(makeId);
   const modelIdRef = useRef(modelId);
-  const genIdRef = useRef(genId);
+  const yearRef = useRef(year);
   makeIdRef.current = makeId;
   modelIdRef.current = modelId;
-  genIdRef.current = genId;
+  yearRef.current = year;
 
   const aborts = useRef<Partial<Record<FieldKey, AbortController>>>({});
 
@@ -145,17 +168,17 @@ export function VehiclePicker({
 
   useEffect(() => {
     setModels([]);
-    setGenerations([]);
+    setYears([]);
     setConfigs([]);
     setModelId("");
-    setGenId("");
+    setYear("");
     setConfigId("");
     setErrorField((prev) =>
-      prev === "models" || prev === "generations" || prev === "configs" ? null : prev,
+      prev === "models" || prev === "years" || prev === "configs" ? null : prev,
     );
-    setLoading((prev) => ({ ...prev, models: false, generations: false, configs: false }));
+    setLoading((prev) => ({ ...prev, models: false, years: false, configs: false }));
     aborts.current.models?.abort();
-    aborts.current.generations?.abort();
+    aborts.current.years?.abort();
     aborts.current.configs?.abort();
     if (!makeId) return;
     void loadField<Model>("models", `/vehicles/makes/${makeId}/models`, setModels);
@@ -163,21 +186,17 @@ export function VehiclePicker({
   }, [makeId, loadField]);
 
   useEffect(() => {
-    setGenerations([]);
+    setYears([]);
     setConfigs([]);
-    setGenId("");
+    setYear("");
     setConfigId("");
-    setErrorField((prev) => (prev === "generations" || prev === "configs" ? null : prev));
-    setLoading((prev) => ({ ...prev, generations: false, configs: false }));
-    aborts.current.generations?.abort();
+    setErrorField((prev) => (prev === "years" || prev === "configs" ? null : prev));
+    setLoading((prev) => ({ ...prev, years: false, configs: false }));
+    aborts.current.years?.abort();
     aborts.current.configs?.abort();
     if (!modelId) return;
-    void loadField<Generation>(
-      "generations",
-      `/vehicles/models/${modelId}/generations`,
-      setGenerations,
-    );
-    return () => aborts.current.generations?.abort();
+    void loadField<YearOption>("years", `/vehicles/models/${modelId}/years`, setYears);
+    return () => aborts.current.years?.abort();
   }, [modelId, loadField]);
 
   useEffect(() => {
@@ -186,14 +205,21 @@ export function VehiclePicker({
     setErrorField((prev) => (prev === "configs" ? null : prev));
     setLoading((prev) => ({ ...prev, configs: false }));
     aborts.current.configs?.abort();
-    if (!genId) return;
+    // modelId is read from the ref: changing the model clears the year first,
+    // so this effect only needs to follow the year.
+    if (!year || !modelIdRef.current) return;
     void loadField<Config>(
       "configs",
-      `/vehicles/generations/${genId}/configurations`,
-      setConfigs,
+      `/vehicles/models/${modelIdRef.current}/years/${encodeURIComponent(year)}/configurations`,
+      (items) => {
+        setConfigs(items);
+        // One entry for the year: nothing to choose between.
+        const only = items.length === 1 ? items[0] : undefined;
+        if (only) setConfigId(only.id);
+      },
     );
     return () => aborts.current.configs?.abort();
-  }, [genId, loadField]);
+  }, [year, loadField]);
 
   const handleRetry = () => {
     if (!errorField) return;
@@ -210,18 +236,18 @@ export function VehiclePicker({
       );
       return;
     }
-    if (errorField === "generations" && modelIdRef.current) {
-      void loadField<Generation>(
-        "generations",
-        `/vehicles/models/${modelIdRef.current}/generations`,
-        setGenerations,
+    if (errorField === "years" && modelIdRef.current) {
+      void loadField<YearOption>(
+        "years",
+        `/vehicles/models/${modelIdRef.current}/years`,
+        setYears,
       );
       return;
     }
-    if (errorField === "configs" && genIdRef.current) {
+    if (errorField === "configs" && modelIdRef.current && yearRef.current) {
       void loadField<Config>(
         "configs",
-        `/vehicles/generations/${genIdRef.current}/configurations`,
+        `/vehicles/models/${modelIdRef.current}/years/${encodeURIComponent(yearRef.current)}/configurations`,
         setConfigs,
       );
     }
@@ -230,16 +256,17 @@ export function VehiclePicker({
   const buildVehicle = (): Omit<SavedVehicle, "id" | "addedAt"> | null => {
     const make = makes.find((m) => m.id === makeId);
     const model = models.find((m) => m.id === modelId);
-    const gen = generations.find((g) => g.id === genId);
     const config = configs.find((c) => c.id === configId);
-    if (!make || !model || !gen || !config) return null;
+    if (!make || !model || !config) return null;
+    // The saved vehicle keeps the configuration's own generation and year
+    // range, not the year picked on the way to it.
     return {
       configId: config.id,
       makeName: make.name,
       modelName: model.name,
-      generationName: gen.name,
-      startYear: gen.startYear ?? null,
-      endYear: gen.endYear ?? null,
+      generationName: config.generationName,
+      startYear: config.startYear ?? null,
+      endYear: config.endYear ?? null,
       trim: config.trim ?? null,
       engine: config.engine ?? null,
       transmission: config.transmission ?? null,
@@ -270,7 +297,7 @@ export function VehiclePicker({
 
   const makesLoading = Boolean(loading.makes);
   const modelsLoading = Boolean(loading.models);
-  const gensLoading = Boolean(loading.generations);
+  const yearsLoading = Boolean(loading.years);
   const configsLoading = Boolean(loading.configs);
 
   const makePlaceholder = makesLoading ? "Loading makes…" : "Select make…";
@@ -281,14 +308,14 @@ export function VehiclePicker({
       : models.length === 0
         ? "No models available"
         : "Select model…";
-  const genPlaceholder = !modelId
-    ? "Select generation…"
-    : gensLoading
-      ? "Loading generations…"
-      : generations.length === 0
-        ? "No generations available"
-        : "Select generation…";
-  const configPlaceholder = !genId
+  const yearPlaceholder = !modelId
+    ? "Select year…"
+    : yearsLoading
+      ? "Loading years…"
+      : years.length === 0
+        ? "No years available"
+        : "Select year…";
+  const configPlaceholder = !year
     ? "Select engine…"
     : configsLoading
       ? "Loading engines…"
@@ -304,14 +331,14 @@ export function VehiclePicker({
   const steps = [
     { n: 1, done: !!makeId, active: !makeId, loading: makesLoading },
     { n: 2, done: !!modelId, active: !!makeId && !modelId, loading: modelsLoading },
-    { n: 3, done: !!genId, active: !!modelId && !genId, loading: gensLoading },
-    { n: 4, done: !!configId, active: !!genId && !configId, loading: configsLoading },
+    { n: 3, done: !!year, active: !!modelId && !year, loading: yearsLoading },
+    { n: 4, done: !!configId, active: !!year && !configId, loading: configsLoading },
   ];
 
   return (
     <section
       aria-label="Select your vehicle"
-      aria-busy={makesLoading || modelsLoading || gensLoading || configsLoading}
+      aria-busy={makesLoading || modelsLoading || yearsLoading || configsLoading}
       className={cn(
         "border bg-white",
         variant === "hero"
@@ -385,23 +412,22 @@ export function VehiclePicker({
         </Select>
 
         <Select
-          label="Generation / years"
-          value={genId}
-          onChange={(e) => setGenId(e.target.value)}
-          disabled={!modelId || gensLoading}
+          label="Year"
+          value={year}
+          onChange={(e) => setYear(e.target.value)}
+          disabled={!modelId || yearsLoading}
           hint={
             !modelId
               ? "Choose a model first"
-              : gensLoading
-                ? "Loading generations…"
+              : yearsLoading
+                ? "Loading years…"
                 : undefined
           }
         >
-          <option value="">{genPlaceholder}</option>
-          {generations.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.name}
-              {g.startYear ? ` (${g.startYear}–${g.endYear ?? "now"})` : ""}
+          <option value="">{yearPlaceholder}</option>
+          {years.map((y) => (
+            <option key={y.value} value={y.value}>
+              {y.label}
             </option>
           ))}
         </Select>
@@ -410,13 +436,15 @@ export function VehiclePicker({
           label="Engine / trim"
           value={configId}
           onChange={(e) => setConfigId(e.target.value)}
-          disabled={!genId || configsLoading}
+          disabled={!year || configsLoading}
           hint={
-            !genId
-              ? "Choose a generation first"
+            !year
+              ? "Choose a year first"
               : configsLoading
                 ? "Loading engines…"
-                : undefined
+                : configs.length > 1
+                  ? "More than one catalog entry covers this year. Pick the one that matches your vehicle."
+                  : undefined
           }
         >
           <option value="">{configPlaceholder}</option>
@@ -455,7 +483,8 @@ export function VehiclePicker({
 
       <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-graphite-600">
         <ShieldCheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
-        Your vehicle is remembered on this device, and every listing shows whether it fits.
+        Your vehicle is remembered on this device. Listings with compatibility data for it are
+        marked; most listings carry none, so confirm fit before ordering.
       </p>
     </section>
   );

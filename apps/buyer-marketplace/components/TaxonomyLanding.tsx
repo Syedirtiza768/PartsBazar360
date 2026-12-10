@@ -22,6 +22,7 @@ import {
   type SearchParamsShape,
 } from "@/components/FilterSidebar";
 import { SeoLinkCloud } from "@/components/SeoLinkCloud";
+import { VehicleScopeLink } from "@/components/VehicleScopeLink";
 import { taxonomySeo } from "@/lib/seo";
 import s from "@/components/atelier/atelier.module.css";
 import type { FacetsResponse } from "@/lib/types";
@@ -242,6 +243,10 @@ export async function TaxonomyLanding({
           <ActiveFilterChips params={rawFilterParams} path={taxonomyBasePath} />
         </div>
       )}
+
+      {/* Renders only for a buyer with a saved vehicle. The link goes to
+          /search, so this page's canonical URL never gains a vehicle parameter. */}
+      <VehicleScopeLink params={filterParams} className="mt-[var(--lx-s1)]" />
 
       <section aria-label="Listings" className="pt-[var(--lx-s1)]">
         {results.items.length === 0 ? (

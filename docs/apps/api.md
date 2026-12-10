@@ -91,6 +91,25 @@ shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
 
+## 2026-12-10 vehicle picker catalogue
+
+`modules/vehicle` now serves the picker from an in-memory catalogue (`vehicle-catalog.util.ts`)
+built from the search index, not from fitment rows in Postgres. `VehicleModule` imports
+`SearchModule` for `OpenSearchService.vehicleConfigPartCounts()`.
+
+| Route | Returns |
+|---|---|
+| `GET /vehicles/makes` | Makes that have at least one configuration with parts, duplicate spellings merged |
+| `GET /vehicles/makes/:makeId/models` | Models of the make group, duplicate spellings merged |
+| `GET /vehicles/models/:modelId/years` | `[{ value, label }]`, newest first; `undated` when a generation has no years |
+| `GET /vehicles/models/:modelId/years/:year/configurations` | Configurations whose generation covers the year, with `generationName`, `startYear`, `endYear` and `partCount`, most parts first |
+| `GET /vehicles/models/:modelId/generations`, `GET /vehicles/generations/:id/configurations` | The older steps, still table-backed, kept for browsers on the previous bundle |
+
+The catalogue is built on the first picker request (not at start-up, because the worker and CLI
+tools load the module too), cached 10 minutes and served stale during a refresh. If the index is
+unreachable the make and model routes fall back to the vehicle tables and the year routes are
+derived from generation rows. Reasons are in `docs/decisions.md` (2026-12-10).
+
 ## 2026-12-10 buyer search: one browse query
 
 `GET /search/parts` now runs every request through `OpenSearchService.browseParts`.

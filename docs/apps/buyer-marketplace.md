@@ -46,6 +46,19 @@ should also use `transaction_id` as its idempotency key.
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
 
+## 2026-12-10 vehicle picker and vehicle bar
+
+- `VehiclePicker` steps are Make, Model, Year, Engine. It calls `/vehicles/models/:id/years` and
+  `/vehicles/models/:id/years/:year/configurations`. Each engine option is one stored
+  configuration and shows its part count; an entry with no engine or trim reads "Engine not
+  specified", and an entry from a multi-year range says so. A year with one entry selects it.
+- The saved vehicle keeps the configuration's own generation name and year range.
+- `VehicleScopeLink` (the "show the N listed for your vehicle" bar) also renders on category,
+  system, brand and make landing pages. Its link goes to `/search`, so landing-page URLs and
+  canonicals never carry a vehicle parameter.
+- Copy no longer promises that every listing is checked: home ("Set it once. See what is listed
+  for it."), the picker footer and the garage intro.
+
 ## 2026-12-10 search: condition filter, vehicle mode, part-number states
 
 Audit and plan: `docs/audits/SEARCH_NAV_AUDIT_AND_PLAN_2026-12-10.md`.

@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done and slice 1 is implemented on branch `agent/search-nav-2026-12-10` (section 7). Slice 1 is not deployed.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is implemented on branch `agent/search-nav-2026-12-10` and is not committed or deployed.
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -279,7 +279,7 @@ A fresh worktree cut from `origin/main`. The current checkout is 27 commits behi
 This corrects two statements in section 3: the fitment data is present in the live index (F1 was a
 query bug alone), and the newer index does carry fitments (F9).
 
-### Slice 1: part numbers, vehicle filter, condition filter (implemented, not deployed)
+### Slice 1: part numbers, vehicle filter, condition filter (deployed 2026-12-10)
 
 Covers plan items A1 and the API side of A3, and brings forward the condition filter from B4,
 because step 0 showed all three are code-only.
@@ -313,4 +313,85 @@ misspellings, Arabic, relaxed "related" results for descriptive queries).
 
 Tests: all 745 API tests pass, including the new identifier, vehicle, condition and facet cases. The storefront type-checks and
 lints clean and was run locally against the live API to confirm the pages render and send the new
-parameters. End-to-end behaviour in the storefront cannot be seen until the API change is deployed.
+parameters.
+
+**Deployed 2026-12-10** with `./update.sh api buyer-marketplace` (commit `13c1cf2`; the worker
+was left running, and no reindex or data change was made). Checked on the live site afterwards:
+
+- The 102-query set re-run against the live API: 48 pass, 14 partial, 40 fail (before: 35, 14,
+  53). All 15 queries whose verdict changed are part-number cases; 82 of the 102 returned exactly
+  what they did before. Results in `o1-after.json`, `verdicts-after.json` and
+  `query-results-after.md`; `compare.mjs` prints the differences.
+- Live API filter checks (`live-check.mjs`): the numbers in the table above hold. Alternator new
+  130, used 235, both 365; catalogue new 29,145, used 77,517; Camry 2018 58 parts, sorted by price
+  and paged; alternator with make BMW 28 with all 35 makes still offered. Responses take
+  0.2 to 0.7 s. Buyer responses still carry no seller, SKU, feed-tag or donor fields.
+- Live storefront, desktop and 375 px: `52119-60481` shows the part with the "Read as part
+  number" note; `ZZ99-000-XX1` shows "No listing carries this part number" with the sourcing
+  link; the Condition group and its chip work; vehicle mode shows 58 parts with sort, the new
+  wording and a "Show all parts" link that keeps the query; a search with a saved vehicle offers
+  "Show the 58 listed for Toyota Camry". No console errors, no API errors in the logs.
+
+Seen but not changed: on a phone the result count beside the Filters button is cut to "2..".
+Not tested: checkout and signed-in pages, real devices, Safari, screen readers.
+
+### Slice 2: vehicle picker and vehicle bar (implemented, not deployed)
+
+Covers plan item A4 and the rest of A3 that does not need an owner decision.
+
+What the live picker looked like before (read-only, `veh3.mjs`, results in `o5-makes.json`):
+
+| Measure | Live on 2026-12-10 |
+|---|---|
+| Makes offered | 191 |
+| Makes with no selectable model | 84 (for example `TOYOTA`, `NISSAN`, `LEXUS`, `Range Rover`, `-`, `Accent`) |
+| Makes listed twice under two spellings | 10 pairs (for example `KIA` and `Kia`, `Mercedes Benz` and `Mercedes-Benz`) |
+| Models duplicated inside a make | 60 of 2,799 |
+| Time to load one make's models | up to 7.4 s (Jaguar, Infiniti, Ford, Chevrolet, Chrysler) |
+| "Generations" for one model | Camry 50, Corolla 65, Golf 56 |
+
+What changed:
+
+- The picker's lists come from the vehicle configurations the search index has parts for, so
+  every make, model, year and engine option returns parts, and the lists are served from memory.
+- Duplicate spellings of a make or a model are merged for display. No database rows change.
+- Steps are Make, Model, Year, Engine. Each engine option is one stored configuration with its
+  part count.
+- The "show the N listed for your vehicle" bar also appears on category, system, brand and make
+  pages.
+- Copy that promised "every listing checks the fit" is corrected on the home page, the picker and
+  the garage.
+
+How it was checked:
+
+- 26 new API tests (catalogue merging, year coverage, fallback to the tables, stale-while-refresh,
+  the index aggregation). All 771 API tests pass. `nest build` and `next build` succeed.
+- Real data sample (`slice2-data.mjs`): 801 configurations across 16 models, pulled from the live
+  picker API, each with its live vehicle-search count. All 801 return at least one part, which
+  supports building the picker from the index. The new catalogue code run over that sample
+  (`slice2-check-out.txt`) merges `KIA` with `Kia`, `Skoda` with `Škoda`, `VW` with
+  `Volkswagen` and `LX 570` with `LX570`; Camry shows 45 years instead of 50 generations; a
+  year has a median of 2 engine options (most 9).
+- Local storefront against the live API, with the picker routes answered by the new catalogue
+  code over that sample (`slice2-preview.js`), desktop and 375 px: Toyota, Camry, 2018 offers two
+  entries (340 parts and 58 parts) and "Shop parts for this vehicle" lands on 340 parts; Skoda
+  Citigo 2018 has one entry and selects it; a search for "brake pad" then offers "Show the 3
+  listed for Toyota Camry"; the Febest brand page offers "Show the 65 listed for Toyota Camry"
+  and its canonical URL is unchanged.
+
+Found on the way: the same car often exists as two or three configurations from different
+sources, each with its own parts (Camry 2018: 340 and 58; LX570 2018: 133 and 1). A buyer who
+picks one does not see the other's parts. Joining them is a fitment decision, so it is left for
+B3 and decision D4; the part counts in the picker at least show which entry has stock.
+
+Full-data check (read-only, approved by the owner, `catalog-proto.js`, output in
+`catalog-proto-out.txt`): the index lists 39,963 configurations with parts and all of them resolve
+in the vehicle tables. That is 107 makes, 97 after merging spellings, and 2,799 models, 2,677
+after merging. Every generation has a start and an end year. Reading the index took 0.6 s and the
+table lookups 3.7 s, so the first picker request after an API start waits about 4.5 s and later
+ones are served from memory.
+
+Not tested: the fallback path on a real index outage; real devices, Safari, screen readers.
+
+Still open in A3: cards show nothing when a part has no fitment data for the saved vehicle
+(2026-08-15 decision, owner's call).

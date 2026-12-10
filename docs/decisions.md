@@ -2,6 +2,42 @@
 
 **Last reviewed:** 2026-12-10
 
+## 2026-12-10 — The vehicle picker is built from the search index
+
+**Context:** the picker read the raw vehicle tables. On the live site on 2026-12-10, 84 of the 191
+makes it offered had no selectable model (`TOYOTA`, `NISSAN`, `LEXUS`, `Range Rover`, `-`,
+`Accent`, `Volkswagen Group` and others), ten makes appeared twice under different spellings
+(`KIA` and `Kia`, `Mercedes Benz` and `Mercedes-Benz`, `Skoda` and `Škoda`), 60 models were
+duplicated inside a make (`LX 570` and `LX570`), a model's "generation" list was one entry per
+year plus overlapping ranges (Camry: 50), and each model list took up to 7 seconds because it
+checked fitment rows in Postgres.
+
+**Decision:**
+
+1. `VehicleService` builds an in-memory catalogue from the vehicle configurations the buyer
+   index lists parts for (`OpenSearchService.vehicleConfigPartCounts`, a composite aggregation on
+   `fitments` under the browse visibility filter) joined to the vehicle tables by id. The index
+   is what vehicle search filters on, so an option in the picker always returns parts.
+2. Makes and models are merged when their names match after lower-casing and removing accents,
+   spaces and punctuation (`vehicle-catalog.util.ts`). The spelling with the most parts is the
+   one shown, and any member id answers for the group. `VW` is the one alias (to Volkswagen).
+   No rows are changed in the database.
+3. The picker steps are Make, Model, Year, Engine. A configuration is offered under a year only
+   when its own generation row covers that year. Each option is still exactly one stored
+   configuration and shows how many parts list it.
+4. The catalogue is cached for 10 minutes and served stale while it refreshes. If the index
+   cannot be read, the service falls back to the previous table queries.
+
+**Why not merge the duplicate configurations too:** two configurations often describe the same
+car from different sources (Camry 2018: one with 340 parts, one with 58). Showing them as one
+vehicle means deciding that a part listed for one fits the other, which is a fitment inference.
+That belongs to the tiered vehicle mode (plan item B3, owner decision D4) and to a data repair,
+not to the picker.
+
+**Not done here:** the duplicate rows stay in the vehicle tables (a data repair needs its own
+approval). Cards still show nothing for a part with no fitment data for the saved vehicle; that
+follows the 2026-08-15 decision and is the owner's to revisit.
+
 ## 2026-12-10 — Buyer search: vehicle is a filter, condition lives on the offer, identifiers are read out of the query
 
 **Context:** a read-only look at the production indexes on 2026-12-10 explained three storefront
