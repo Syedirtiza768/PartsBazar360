@@ -754,6 +754,59 @@ describe('browseParts with a vehicle scope', () => {
     }
   });
 
+  it('filters results and every facet count by a brand scope, the brand facet included', async () => {
+    const { service, calls } = capture();
+    const brandScope = {
+      filter: { match_phrase: { brand: { query: 'brembo', _name: 'brand_field' } } },
+      boosts: [{ constant_score: { filter: { match: { title: 'oem' } }, boost: 50 } }],
+    };
+    await service.browseParts({
+      q: 'brake pads',
+      vehicleScope: scope,
+      brandScope,
+      relaxOnNoMatch: false,
+    });
+    const body = calls[0].body;
+    expect(body.query.bool.filter).toContainEqual(scope.filter);
+    expect(body.query.bool.filter).toContainEqual(brandScope.filter);
+    expect(body.query.bool.should).toContainEqual(brandScope.boosts[0]);
+    const aggs = body.aggs.all.aggs;
+    for (const name of ['brands', 'makes', 'conditions', 'categories']) {
+      expect(JSON.stringify(aggs[name])).toContain('brand_field');
+    }
+  });
+
+  it('keeps Best match order for a search read entirely into a scope', async () => {
+    const { service, calls } = capture();
+    await service.browseParts({
+      brandScope: { filter: { match_phrase: { brand: 'brembo' } } },
+      relaxOnNoMatch: false,
+    });
+    // Preferences and the photo nudge, then newest.
+    expect(calls[0].body.sort[0]).toEqual({ _score: { order: 'desc' } });
+    // A browse with no search and no scope is newest first, as before.
+    await service.browseParts({ relaxOnNoMatch: false });
+    expect(calls[1].body.sort[0]).toEqual({ createdAt: { order: 'desc' } });
+    // A chosen order is never overridden.
+    await service.browseParts({
+      brandScope: { filter: { match_phrase: { brand: 'brembo' } } },
+      sort: 'newest',
+      relaxOnNoMatch: false,
+    });
+    expect(calls[2].body.sort[0]).toEqual({ createdAt: { order: 'desc' } });
+  });
+
+  it('lists everything in a brand scope when no part is typed', async () => {
+    const { service, calls } = capture();
+    const brandScope = {
+      filter: { match_phrase: { brand: { query: 'brembo' } } },
+    };
+    await service.browseParts({ brandScope, relaxOnNoMatch: false });
+    const body = calls[0].body;
+    expect(body.query.bool.must).toEqual([{ match_all: {} }]);
+    expect(body.query.bool.filter).toContainEqual(brandScope.filter);
+  });
+
   it('reports zero without trying a looser search when told not to relax', async () => {
     const { service, calls } = capture();
     const result = await service.browseParts({

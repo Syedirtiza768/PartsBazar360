@@ -2,6 +2,47 @@
 
 **Last reviewed:** 2026-12-12
 
+## 2026-12-12 — A product brand typed into a search becomes a scope, from a reviewed list
+
+**Context:** a brand word was one more word that had to appear in the listing title. "lemfoerder"
+found 4 of the 1,426 Lemförder parts (the catalogue writes "LEMFORDER"), "bosh wiper" found
+nothing, "brake pads by brembo" found 8 of 238, and "genuine bosch alternator" found 1 of 23.
+
+**Decision:** after the vehicle is read, `readBrandQuery` (`search/query/brand-reading.util.ts`)
+looks for a product brand in what is left and the rest is searched inside that brand
+(`search/reading-browse.util.ts`). The response carries `brandReading`; the storefront shows a
+removable brand chip, a note and an "as typed" link.
+
+- **The list is reviewed, not taken from the data** (`search/query/product-brands.ts`, 90
+  brands). On 2026-12-12 the brand field held 426 values for visible parts: vehicle makes,
+  placeholders ("UNBRANDED", "DOES NOT APPLY"), part names ("ENGINE", "FLOOR"), whole titles and
+  several spellings of one brand; 25,229 visible parts have no brand. Reading that field as the
+  list would have turned "engine mount" into a brand search.
+- **Left out on purpose:** vehicle makes (they are the vehicle); Continental (also a Bentley and
+  Lincoln model, in 675 titles); Schnieder, Topdrive and Maxpart (the listings under them name
+  other makers in their titles, so they look like a supplier's label); short values that could
+  not be confirmed. Typing one of these still searches it as words.
+- **Scope means the brand field or the title names the brand.** A used original part made by
+  Bosch is listed under the car's make and says Bosch only in its title. "febi bilstein" is
+  Febi: a Bilstein search excludes it (36 to 12 shock absorbers, all Bilstein).
+- **Spellings are listed, not guessed.** "lemfoerder", "lemförder" and "lemforder" are one
+  brand because the list says so. A misspelling not on the list goes to the ordinary spelling
+  help, which states what it changed.
+- **Two brands are alternatives** ("bosch brembo brake pads"), matching the filter rule: OR
+  within a facet.
+- **Nothing under the brand is said, not papered over.** The page offers the part under any
+  brand and, with a vehicle, each other thing that can be given up, with counts that equal what
+  each search returns. Another brand's parts are not shown in their place. Before this,
+  "dorman brake pads" showed 1,858 other brake pads under a notice.
+- **Not read** when a Brand filter is already chosen, when the buyer asked for exact words, or
+  when the search has a part number in it.
+- **Counts that fall are deliberate.** "bosch front brake pads set" goes from 393 to 3: the old
+  number was any three of the five words, mostly other brands.
+
+**Not done:** the brand chip does not tick the Brand filter in the sidebar; typos of brand names
+outside the list rely on the general spelling help; origin words ("genuine") still only order
+results.
+
 ## 2026-12-11 — A vehicle typed into a search becomes the scope, and is the last thing given up
 
 **Context:** every word of a search had to appear in the listing title. "mercedes w222 headlight"
@@ -11,7 +52,8 @@ without saying that none is listed for a Sunny.
 
 **Decision:** `GET /search/parts` reads the make, model, chassis code and year out of the typed
 text (`search/query/vehicle-reading.util.ts`) and searches the rest, the part, inside that
-vehicle's scope (`search/vehicle-browse.util.ts`). The response carries `vehicleReading` and the
+vehicle's scope (`search/reading-browse.util.ts`, named `vehicle-browse.util.ts` until
+2026-12-12). The response carries `vehicleReading` and the
 storefront shows it as two removable chips, vehicle and part, with a note and an "as typed" link.
 
 - **Scope means "listed for", not "fits".** A part is in scope when its title names the model

@@ -113,11 +113,16 @@ export interface BrowseResult {
    */
   numberSuggestions?: Array<{ number: string; total: number }>;
   /**
-   * Set by `browsePartsReadingVehicle` when a vehicle was read out of the
+   * Set by `browsePartsReadingQuery` when a vehicle was read out of the
    * typed search. `total`, `items` and facets are then for the part inside
    * that vehicle's scope.
    */
-  vehicleReading?: import('./vehicle-browse.util').VehicleReadingSummary;
+  vehicleReading?: import('./reading-browse.util').VehicleReadingSummary;
+  /**
+   * Set by `browsePartsReadingQuery` when a product brand was read out of
+   * the typed search. `q` was then searched without the brand words.
+   */
+  brandReading?: import('./reading-browse.util').BrandReadingSummary;
   /**
    * Words or phrases of the query that were also searched under an
    * equivalent name ("headlight" also as "headlamp"), so the buyer UI can
@@ -759,6 +764,12 @@ export class OpenSearchService implements OnModuleInit {
      */
     vehicleScope?: { filter: any; boosts?: any[] };
     /**
+     * A product brand read out of the typed search (`readBrandQuery`): the
+     * listing's brand is the one typed, or its title names it. Context like
+     * `vehicleScope`, so it scopes every count, the brand facet included.
+     */
+    brandScope?: { filter: any; boosts?: any[] };
+    /**
      * False to report a search that matches nothing as zero, without trying
      * a corrected or shorter one. The caller then decides what to offer.
      */
@@ -775,6 +786,7 @@ export class OpenSearchService implements OnModuleInit {
       relaxOnNoMatch = true,
     } = opts;
     const vehicleScope = opts.vehicleScope?.filter ? opts.vehicleScope : null;
+    const brandScope = opts.brandScope?.filter ? opts.brandScope : null;
 
     const pageNum = Math.max(1, Math.floor(page || 1));
     const size = Math.min(Math.max(1, Math.floor(limit || 24)), 200);
@@ -973,6 +985,7 @@ export class OpenSearchService implements OnModuleInit {
       : null;
     if (vehicleFilter) baseFilters.push(vehicleFilter);
     if (vehicleScope) baseFilters.push(vehicleScope.filter);
+    if (brandScope) baseFilters.push(brandScope.filter);
     // Buyer visibility only, with none of the buyer's own refinements.
     const visibilityFilters: any[] = [
       {
@@ -998,7 +1011,11 @@ export class OpenSearchService implements OnModuleInit {
 
     // --- sort. Relevance only means something for a keyword; a no-query
     //     browse falls back to newest so the feed is stable, not arbitrary. ---
-    const useRelevance = sort === 'relevance' && hasQuery;
+    // A search that was read entirely into a scope ("lemfoerder", "bosch
+    // bmw") is still a search: Best match then means the scope's preferences,
+    // listings with a photo, then newest.
+    const useRelevance =
+      sort === 'relevance' && (hasQuery || !!vehicleScope || !!brandScope);
 
     /**
      * Relevance may use image availability as a small tie-breaker, but an
@@ -1108,6 +1125,7 @@ export class OpenSearchService implements OnModuleInit {
       // The vehicle is context, not a facet: it scopes every count.
       if (vehicleConfigId) f.push({ term: { fitments: vehicleConfigId } });
       if (vehicleScope) f.push(vehicleScope.filter);
+      if (brandScope) f.push(brandScope.filter);
       if (qClause) f.push(qClause);
       return f;
     };
@@ -1410,9 +1428,14 @@ export class OpenSearchService implements OnModuleInit {
                             filter: {
                               bool: {
                                 must: [typed],
+                                // What was read out of the search stays:
+                                // the link this count sits on keeps the
+                                // typed words, which read back the same.
                                 filter: [
                                   ...visibilityFilters,
                                   ...(vehicleFilter ? [vehicleFilter] : []),
+                                  ...(vehicleScope ? [vehicleScope.filter] : []),
+                                  ...(brandScope ? [brandScope.filter] : []),
                                 ],
                               },
                             },
@@ -1712,6 +1735,7 @@ export class OpenSearchService implements OnModuleInit {
                 should: [
                   { term: { hasImage: { value: true, boost: 2 } } },
                   ...(vehicleScope?.boosts ?? []),
+                  ...(brandScope?.boosts ?? []),
                 ],
               },
             },

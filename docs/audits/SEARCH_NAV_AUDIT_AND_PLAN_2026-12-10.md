@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is on `main` (commit `3456594`) and was deployed the same day. Slice 11 (suggestions for a partial part number) is on `main` (commit `9c0430c`) and was deployed the same day. Stage B slice B1 (the header's All / New / Used control) is on `main` (commit `05ceb88`) and was deployed on 2026-12-11. Slice B2 (a vehicle read out of the search) is on `main` (commit `eca0990`) and was deployed on 2026-12-12; a follow-up fix for origin words is on the branch and is not committed or deployed.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is on `main` (commit `3456594`) and was deployed the same day. Slice 11 (suggestions for a partial part number) is on `main` (commit `9c0430c`) and was deployed the same day. Stage B slice B1 (the header's All / New / Used control) is on `main` (commit `05ceb88`) and was deployed on 2026-12-11. Slice B2 (a vehicle read out of the search) is on `main` (commit `eca0990`) and was deployed on 2026-12-12; the follow-up fix for origin words (commit `479ee5d`) was deployed the same day. The brand part of B2 (a product brand read out of the search) was built on 2026-12-12; its deploy state is in section 7.
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -1025,8 +1025,9 @@ Counts that fall are deliberate: the old numbers included listings matching any 
 words. Two worth knowing: "side mirror range rover" 85 to 5, and "genuine toyota oil filter" 8
 to 0 with a one-click alternative.
 
-Not done from the B2 plan: brand words as a brand filter (audit G03, G04), side and position as
-filters, ranking compatibility rows above title matches.
+Not done from the B2 plan at this point: brand words as a brand filter (audit G03, G04; built
+next, see "Slice B2, brands" below), side and position as filters, ranking compatibility rows
+above title matches.
 
 Known limits:
 
@@ -1056,15 +1057,92 @@ Audit set (`o1-afterB2.json`, `verdicts-afterB2.json`): 29 of 102 results change
 storefront: **84 pass, 12 partial, 6 fail** (was 72, 20, 10). The six fails are the Arabic and
 transliterated queries.
 
-**Regression found by the re-run, fixed on the branch, not deployed:** "oem bmw water pump" fell
+**Regression found by the re-run, fixed and deployed the same day (commit `479ee5d`):** "oem bmw water pump" fell
 from 132 to 2 and "genuine toyota oil filter" from 8 to 0, because "oem" and "genuine" became
 required in the title once the make left the text. Inside a reading these words now order the
 results instead (83 BMW water pumps with the OEM-titled ones first; 5 Toyota oil filters), and
 the page says so. The same change makes every stated ordering strict. Read-only replay:
 `vehicle-prov-out.txt`; all 948 API tests pass; both builds succeed.
 
+Checked on the live site after the fix (`live-b2-fix-out.txt`, `o1-afterB2fix.json`):
+
+- "oem bmw water pump" returns 83 parts; the two whose titles say OEM are first and the other
+  eight on the page do not say it. "original bmw water pump" orders by "original" the same way.
+  "genuine toyota oil filter" returns 5.
+- With a price sort the 83 are in price order and the note says "under Best match". With exact
+  words nothing is read and the old 132 loose matches return.
+- "oem water pump", with no vehicle in it, is unchanged at 56.
+- The audit set: only those two queries changed since the B2 deploy. Score: **85 pass, 11
+  partial, 6 fail** (`verdicts-afterB2fix.json`).
+
 Not tested: real devices, Safari, screen readers. Search requests in the seconds before the
 vehicle names had loaded were not observed, because they had loaded by the first check.
+
+### Slice B2, brands: a product brand read out of the search (built 2026-12-12)
+
+The rest of B2 that needs no reindex. API and storefront. Rules: `docs/decisions.md`,
+2026-12-12.
+
+What was measured first (read-only, `diag-brand-out.txt`, `brands-live.json`): the brand field
+holds 426 values for visible parts and 25,229 visible parts have none. The values include
+vehicle makes, placeholders, part names and several spellings of one brand, so the list of
+brands that can be read is a reviewed one (`product-brands.ts`, 90 brands).
+
+What changed:
+
+- `readBrandQuery` finds a listed brand in what the vehicle reading left. The rest is searched
+  inside "the brand field or the title names the brand".
+- `browsePartsReadingQuery` (renamed from `browsePartsReadingVehicle`) runs both readings. With
+  nothing under the brand it returns `brandReading.wider`: the part under any brand, and with a
+  vehicle the brand for any vehicle and the part for the vehicle under any brand.
+- Storefront: brand chip, `SearchReadAsBrand` note, `SearchNoBrandMatch` page.
+
+Read-only replay against the live index (`brand-replay-out.txt`, 70 searches; live totals from
+`brand-live-before.json`):
+
+| Typed | Live today | With this slice |
+|---|---|---|
+| lemfoerder | 4 | 1,426 |
+| lemförder | 4 | 1,426 |
+| bosh wiper | 0 | 46 |
+| brake pads by brembo | 8 | 238 |
+| genuine bosch alternator | 1 | 23, the one that says Genuine first |
+| bosch brembo brake pads | 12 | 328 (either brand) |
+| brembo brake pads | 238 | 238 |
+| bilstein shock absorber | 36 (24 are Febi Bilstein) | 12, all Bilstein |
+| bilstein | 2,870 (mostly Febi Bilstein) | 18 |
+| bosch front brake pads set | 393 (any three of five words) | 3, all Bosch |
+| blue print oil filter | 134 (any three of four words) | 55, all Blue Print oil filters |
+| dorman brake pads | 1,858 other brake pads under a notice | 0, with "Any brand · 1,858" |
+| brembo brake disc bmw f10 | 0 | 0, with three offers: 19, 113 and 1,808 parts |
+| brembo brake pds | 379 for "brembo brake" under a notice | 0, with "brembo brake" · 381 offered |
+
+The other 56 searches return the same total as today or a few more. All 19 offered wider
+searches return exactly the count shown (`brand2-replay-out.txt`). No seller field in the nine
+full responses captured (`brand-dump.json`).
+
+The 102-query audit set through the new code (`audit-replay-out.txt`, against
+`o1-afterB2fix.json`): 96 identical, 6 read a brand, 2 changed, both as intended (G03
+"lemfoerder" 4 to 1,426; G05 "mann filter" 292 to 299).
+
+Tests and builds: 981 API tests pass (33 new); `nest build` and `next build` succeed; storefront
+type check and lint are clean.
+
+Local storefront preview with the captured responses, desktop and 375 px: one brand, a brand
+alone, two brands, vehicle and brand together, an origin word, nothing under the brand (with and
+without a vehicle), and a misspelt part. Chips remove the right words, offered buttons carry
+the counts, no sideways scroll at 375 px.
+
+Known limits:
+
+- A misspelt part beside a brand ("brembo brake pds") now needs one more click than before.
+- The brand chip does not tick the sidebar's Brand filter.
+- A brand name outside the list is searched as words, as before. Schnieder, Topdrive and
+  Maxpart are left out because they look like a supplier's label.
+- "genuine" still orders results and does not filter by origin.
+
+Not tested before the deploy: the live site; real devices, Safari, screen readers; a price or
+newest sort in the local preview, which passes sorted requests to the live API.
 
 ---
 

@@ -7,7 +7,11 @@ import {
   conditionLabel,
   type SearchParamsShape,
 } from "@/lib/filter-params";
-import type { BrowseRelaxation, VehicleReading } from "@/lib/types";
+import type {
+  BrandReading,
+  BrowseRelaxation,
+  VehicleReading,
+} from "@/lib/types";
 
 function quoteList(words: string[]): string {
   const quoted = words.map((word) => `“${word}”`);
@@ -141,11 +145,14 @@ export function SearchReadAsVehicle({
   reading,
   params,
   bestMatch,
+  asTyped = true,
 }: {
   reading: VehicleReading;
   params: SearchParamsShape;
   /** False when the buyer chose a price or newest order. */
   bestMatch: boolean;
+  /** False when a brand note follows and carries the "as typed" link. */
+  asTyped?: boolean;
 }) {
   const first = bestMatch ? "come first" : "come first under Best match";
   return (
@@ -159,6 +166,49 @@ export function SearchReadAsVehicle({
         : ""}
       {reading.preferredWords?.length
         ? ` Listings that say ${quoteList(reading.preferredWords)} ${first}; the word is not required. Use the Genuine / Aftermarket filter to narrow by origin.`
+        : ""}
+      {asTyped && (
+        <>
+          {" "}
+          <Link
+            href={buildHref(params, { q: reading.typed, synonyms: "off" })}
+            rel="nofollow"
+            className="font-semibold text-brand-600 hover:text-brand-700"
+          >
+            Search for “{reading.typed}” as typed
+          </Link>
+        </>
+      )}
+    </p>
+  );
+}
+
+/**
+ * The search read a product brand out of the typed text. Says what it read and
+ * what the results are (listings under that brand, or naming it in the title),
+ * and lets the buyer search the words exactly as typed instead.
+ */
+export function SearchReadAsBrand({
+  reading,
+  params,
+  bestMatch,
+}: {
+  reading: BrandReading;
+  params: SearchParamsShape;
+  /** False when the buyer chose a price or newest order. */
+  bestMatch: boolean;
+}) {
+  const first = bestMatch ? "come first" : "come first under Best match";
+  const several = reading.brands.length > 1;
+  return (
+    <p className="text-xs text-graphite-600">
+      Read “{reading.words.join(" ")}” as the {several ? "brands" : "brand"}{" "}
+      <span className="font-semibold text-slate-900">{reading.label}</span>.{" "}
+      {several
+        ? "These are parts listed under one of them, or naming one in the title."
+        : "These are parts listed under it, or naming it in the title."}
+      {reading.preferredWords?.length
+        ? ` Listings that say ${quoteList(reading.preferredWords)} ${first}; the word is not required. Use the Genuine / Aftermarket filter to narrow by origin.`
         : ""}{" "}
       <Link
         href={buildHref(params, { q: reading.typed, synonyms: "off" })}
@@ -168,6 +218,55 @@ export function SearchReadAsVehicle({
         Search for “{reading.typed}” as typed
       </Link>
     </p>
+  );
+}
+
+/**
+ * Nothing is listed under the brand the buyer named. Says so, and offers what
+ * is listed if one thing is given up (the brand, or the vehicle), each with
+ * its count. Another brand's parts are never shown in their place.
+ */
+export function SearchNoBrandMatch({
+  reading,
+  vehicleLabel,
+  params,
+  sourceHref,
+}: {
+  reading: BrandReading;
+  /** The vehicle read from the same search, when there is one. */
+  vehicleLabel?: string;
+  params: SearchParamsShape;
+  sourceHref: string;
+}) {
+  const wider = reading.wider ?? [];
+  const forVehicle = vehicleLabel ? ` for ${vehicleLabel}` : "";
+  return (
+    <EmptyState
+      variant="page"
+      icon={<SearchIcon />}
+      title={
+        reading.part
+          ? `No “${reading.part}” listed under ${reading.label}${forVehicle}`
+          : `No ${reading.label} parts listed${forVehicle}`
+      }
+      description="We looked at each listing's brand and title. This is what is listed more widely:"
+    >
+      {wider.map((option, index) => (
+        <Link
+          key={option.query}
+          href={buildHref(params, { q: option.query })}
+          rel="nofollow"
+          className={buttonClasses({
+            variant: index === 0 ? "primary" : "outline",
+          })}
+        >
+          {option.label} · {partsLabel(option.total)}
+        </Link>
+      ))}
+      <Link href={sourceHref} className={buttonClasses({ variant: "outline" })}>
+        Ask us to source it from {reading.label}
+      </Link>
+    </EmptyState>
   );
 }
 

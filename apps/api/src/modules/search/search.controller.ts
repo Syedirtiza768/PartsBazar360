@@ -29,7 +29,7 @@ import {
 } from './buyer-visible-offers.util';
 import { resolvePriceCurrency } from './offer-price.util';
 import { ModuleRef } from '@nestjs/core';
-import { browsePartsReadingVehicle } from './vehicle-browse.util';
+import { browsePartsReadingQuery } from './reading-browse.util';
 import type { VehicleLexicon } from './query/vehicle-reading.util';
 import { buildPartShippingSummary } from '../checkout/part-shipping-summary.util';
 import {
@@ -305,10 +305,11 @@ export class SearchController implements OnModuleDestroy {
 
     const t0 = Date.now();
     // A vehicle typed into the search ("mercedes w222 headlight") is read
-    // out and becomes the scope; the rest is the part. Applies to count
-    // previews too, so a count always matches the page it previews.
+    // out and becomes the scope, and so is a product brand ("brembo brake
+    // pads"); the rest is the part. Applies to count previews too, so a
+    // count always matches the page it previews.
     const lexicon = q?.trim() ? await this.searchLexicon() : null;
-    const result = await browsePartsReadingVehicle(
+    const result = await browsePartsReadingQuery(
       this.searchService,
       {
         vehicleConfigId,

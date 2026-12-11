@@ -46,6 +46,25 @@ should also use `transaction_id` as its idempotency key.
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
 
+## 2026-12-12 search: product brand read from the typed text
+
+When the API returns `brandReading` ("brembo brake pads", "lemfoerder"), the search page shows:
+
+- a brand chip beside the part chip, and beside the vehicle chip when a vehicle was read too
+  (`ActiveFilterChips`, `brandReading` prop). Removing the brand chip searches `brandReading.text`
+  (the vehicle words and the part); removing the part chip searches the words that were read;
+  a brand typed alone gets the brand chip only;
+- `SearchReadAsBrand` (`components/SearchNoMatch.tsx`): what was read, that the results are
+  parts listed under the brand or naming it in the title, any word that only orders the results,
+  and the "as typed" link. With both readings the vehicle note comes first without its link
+  (`asTyped={false}`);
+- `SearchNoBrandMatch` when nothing is listed under the brand: each wider search the API
+  offers with its count ("Any brand, for BMW 5 Series (F10) · 19 parts"), and a sourcing link.
+  It is checked before `SearchNoVehicleMatch`.
+
+The brand chip is not the Brand filter: the filter (`brand=` in the URL) stays a separate,
+exact choice, and when one is set the API reads no brand from the text.
+
 ## 2026-12-11 search: vehicle read from the typed text
 
 When the API returns `vehicleReading`, the search page shows:

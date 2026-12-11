@@ -36,6 +36,7 @@ export function ActiveFilterChips({
   params,
   path = "/search",
   vehicleReading,
+  brandReading,
 }: {
   params: SearchParamsShape;
   path?: string;
@@ -44,12 +45,23 @@ export function ActiveFilterChips({
    * becomes two, the vehicle and the part, each removable on its own.
    */
   vehicleReading?: { label: string; text: string; words: string[] };
+  /** A product brand read out of the typed text: one more chip of its own. */
+  brandReading?: { label: string; text: string; part: string; words: string[] };
 }) {
   const chips: Array<{ field: string; value: string; label: string }> = [];
   const refinementCount = countActiveFilters(params);
-  if (params.q && vehicleReading) {
-    chips.push({ field: "vehicle", value: "", label: vehicleReading.label });
-    chips.push({ field: "part", value: "", label: `“${vehicleReading.text}”` });
+  // The words that were read, and the part that is left once they are out.
+  const readWords = [
+    ...(vehicleReading?.words ?? []),
+    ...(brandReading?.words ?? []),
+  ].join(" ");
+  const part = brandReading ? brandReading.part : (vehicleReading?.text ?? "");
+  if (params.q && (vehicleReading || brandReading)) {
+    if (vehicleReading)
+      chips.push({ field: "vehicle", value: "", label: vehicleReading.label });
+    if (brandReading)
+      chips.push({ field: "readBrand", value: "", label: brandReading.label });
+    if (part) chips.push({ field: "part", value: "", label: `“${part}”` });
   } else if (params.q) {
     chips.push({ field: "q", value: "", label: `“${params.q}”` });
   }
@@ -81,11 +93,14 @@ export function ActiveFilterChips({
     chip.field === "q"
       ? buildHref(params, { q: undefined }, path)
       : chip.field === "vehicle"
-        ? // Without the vehicle: the part alone.
+        ? // Without the vehicle: the part, and the brand if one was read.
           buildHref(params, { q: vehicleReading?.text }, path)
-        : chip.field === "part"
-          ? // Without the part: the vehicle words alone.
-            buildHref(params, { q: vehicleReading?.words.join(" ") }, path)
+        : chip.field === "readBrand"
+          ? // Without the brand: the part, and the vehicle if one was read.
+            buildHref(params, { q: brandReading?.text || undefined }, path)
+          : chip.field === "part"
+          ? // Without the part: the words that were read, alone.
+            buildHref(params, { q: readWords }, path)
           : chip.field === "includeInterchange"
         ? buildHref(params, { includeInterchange: undefined }, path)
         : chip.field === "price"

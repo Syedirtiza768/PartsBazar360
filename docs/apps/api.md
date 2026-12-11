@@ -1,6 +1,6 @@
 # api
 
-**Last reviewed:** 2026-12-11
+**Last reviewed:** 2026-12-12
 
 NestJS backend for the whole marketplace. Lives at `apps/api`.
 
@@ -91,10 +91,34 @@ shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
 
+## 2026-12-12 buyer search: product brand read from the query
+
+`browsePartsReadingQuery` (`search/reading-browse.util.ts`, renamed from
+`browsePartsReadingVehicle` / `vehicle-browse.util.ts`) now also calls `readBrandQuery`
+(`search/query/brand-reading.util.ts`) on what the vehicle reading left, or on the whole search
+when no vehicle was read.
+
+- Brands come from the reviewed list in `search/query/product-brands.ts` (name, typed forms,
+  listed spellings, `notInTitle`). The catalogue's brand field is not used as the list: it holds
+  makes, placeholders and part names. Vehicle makes are not on it; they are the vehicle.
+- `browseParts` gained `brandScope: { filter, boosts? }`, applied like `vehicleScope` to the
+  results and to every facet, the brand facet included. The filter is "the brand field or the
+  title names the brand" (`match_phrase` on `brand` and `title`).
+- The response may carry `brandReading: { typed, text, part, label, brands, words,
+  preferredWords?, wider? }`. `text` is the search without the brand (vehicle words kept),
+  `part` is the part alone. With both readings, `vehicleReading.text` keeps the brand words.
+- Not read when a `brand` filter is already chosen, when `synonyms=off`, or when the search
+  contains a part number. A brand typed alone with nothing listed under it is searched as words.
+- A search read entirely into a scope (`q` empty after reading) is ordered as Best match:
+  preferences, photo, then newest.
+- The "without filters" count in a no-match answer now keeps the vehicle and brand scopes.
+- Rules and reasons: `docs/decisions.md`, 2026-12-12.
+
 ## 2026-12-11 buyer search: vehicle read from the query
 
-`GET /search/parts` now goes through `browsePartsReadingVehicle`
-(`search/vehicle-browse.util.ts`), which calls `readVehicleQuery`
+`GET /search/parts` goes through `browsePartsReadingQuery` (`search/reading-browse.util.ts`;
+called `browsePartsReadingVehicle` in `vehicle-browse.util.ts` until 2026-12-12), which calls
+`readVehicleQuery`
 (`search/query/vehicle-reading.util.ts`) and then `browseParts` with two new options:
 `vehicleScope` (a filter that also scopes every facet, plus score-only `boosts`) and
 `relaxOnNoMatch`. The response may carry `vehicleReading: { typed, text, label, make, model?,

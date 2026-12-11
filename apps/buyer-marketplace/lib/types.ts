@@ -295,6 +295,27 @@ export interface VehicleReading {
   wider?: Array<{ label: string; query: string; total: number }>;
 }
 
+/** A product brand the API read out of the typed search ("brembo brake pads"). */
+export interface BrandReading {
+  typed: string;
+  /** The search with the brand removed: the vehicle words and the part. */
+  text: string;
+  /** The part alone, with the vehicle and the brand removed. May be empty. */
+  part: string;
+  /** "Brembo", or "Bosch or Brembo". */
+  label: string;
+  brands: string[];
+  /** The typed words read as the brand. */
+  words: string[];
+  /** Typed words that only order the results ("oem", "genuine"). */
+  preferredWords?: string[];
+  /**
+   * Present when nothing is listed under the brand: the same part under any
+   * brand, and the brand for any vehicle, with the count each returns.
+   */
+  wider?: Array<{ label: string; query: string; total: number }>;
+}
+
 export interface BrowseRelaxation {
   /** Set when the results shown are for a different query than the one typed. */
   applied?: {
@@ -343,6 +364,8 @@ export interface BrowseResponse {
    * results are then the part (`text`) among listings for that vehicle.
    */
   vehicleReading?: VehicleReading;
+  /** A product brand read out of the typed search. */
+  brandReading?: BrandReading;
   /**
    * Words of the query that were also searched under an equivalent name
    * ("headlight" also as "headlamp"), so the page can say what was matched.

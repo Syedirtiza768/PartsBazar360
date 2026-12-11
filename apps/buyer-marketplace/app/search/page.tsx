@@ -32,7 +32,9 @@ import {
   SearchAlsoSearched,
   SearchNoMatch,
   SearchNumberSuggestions,
+  SearchNoBrandMatch,
   SearchNoVehicleMatch,
+  SearchReadAsBrand,
   SearchReadAsFilter,
   SearchReadAsVehicle,
 } from "@/components/SearchNoMatch";
@@ -337,6 +339,8 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const readNumbers = results?.partNumbers ?? [];
   // A vehicle the API read out of the typed search.
   const vehicleReading = params.q ? results?.vehicleReading : undefined;
+  // A product brand the API read out of the typed search.
+  const brandReading = params.q ? results?.brandReading : undefined;
   // Listed numbers that start with a part number that matched nothing.
   const numberSuggestions =
     isIdentifierQuery && results?.total === 0
@@ -454,10 +458,19 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
         <ActiveFilterChips
           params={paramsShape}
           vehicleReading={vehicleReading}
+          brandReading={brandReading}
         />
         {vehicleReading && (
           <SearchReadAsVehicle
             reading={vehicleReading}
+            params={paramsShape}
+            bestMatch={!params.sort || params.sort === "relevance"}
+            asTyped={!brandReading}
+          />
+        )}
+        {brandReading && (
+          <SearchReadAsBrand
+            reading={brandReading}
             params={paramsShape}
             bestMatch={!params.sort || params.sort === "relevance"}
           />
@@ -526,6 +539,13 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                 Try again
               </Link>
             </EmptyState>
+          ) : results.items.length === 0 && brandReading?.wider?.length ? (
+            <SearchNoBrandMatch
+              reading={brandReading}
+              vehicleLabel={vehicleReading?.label}
+              params={paramsShape}
+              sourceHref={`/support?category=GENERAL&subject=${encodeURIComponent(`Source request: ${params.q}`)}`}
+            />
           ) : results.items.length === 0 &&
             vehicleReading?.wider?.length ? (
             <SearchNoVehicleMatch

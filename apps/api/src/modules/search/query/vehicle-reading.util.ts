@@ -250,7 +250,7 @@ const GENERIC_MODEL_KEYS = new Set([
  * Joining words. Once the vehicle is taken out of "brake pads for toyota
  * camry", a leftover "for" would have to appear in the listing title.
  */
-const STOPWORDS = new Set([
+export const READING_STOPWORDS = new Set([
   'a',
   'an',
   'for',
@@ -274,7 +274,7 @@ const STOPWORDS = new Set([
  * Inside a reading they order the results and are not required. The
  * Genuine / Aftermarket filter is the way to narrow by origin.
  */
-const ORIGIN_WORDS = new Set(['oem', 'oe', 'genuine', 'original']);
+export const ORIGIN_WORDS = new Set(['oem', 'oe', 'genuine', 'original']);
 
 /** Reviewed model name by make and key, to know which names need their make. */
 const CURATED_MODEL = new Map<string, string>();
@@ -372,7 +372,7 @@ function claim(taken: Set<number>, start: number, length: number) {
  * these searches, so the weights are set well above it. It never changes
  * which listings match.
  */
-const prefer = (query: any, weight: number, name: string) => ({
+export const prefer = (query: any, weight: number, name: string) => ({
   constant_score: { filter: query, boost: weight, _name: name },
 });
 
@@ -726,7 +726,7 @@ export function readVehicleQuery(
   // 5. What is left is the part. Words about the part's origin order the
   //    results instead of being required in the title (see ORIGIN_WORDS).
   const left = tokens.filter(
-    (token, index) => !taken.has(index) && !STOPWORDS.has(token.lower),
+    (token, index) => !taken.has(index) && !READING_STOPWORDS.has(token.lower),
   );
   const rest = left.filter((token) => !ORIGIN_WORDS.has(token.lower));
   const preferredWords = left
