@@ -1,6 +1,6 @@
 # buyer-marketplace
 
-**Last reviewed:** 2026-12-10
+**Last reviewed:** 2026-12-11
 
 Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-marketplace`, Next.js, dev port 3000.
 
@@ -45,6 +45,20 @@ should also use `transaction_id` as its idempotency key.
   the Hex P symbol on petrol (see [[../brand/partsbazar360-logo]]). The header and
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
+
+## 2026-12-11 search: vehicle read from the typed text
+
+When the API returns `vehicleReading`, the search page shows:
+
+- two chips instead of one (`ActiveFilterChips`, `vehicleReading` prop): the vehicle
+  ("Mercedes-Benz S-Class (W222)", removing it searches the part alone) and the part
+  ("“headlight”", removing it searches the vehicle words alone);
+- `SearchReadAsVehicle` (`components/SearchNoMatch.tsx`): what was read, that the results are
+  parts listed for the vehicle and not a fit check, and a link to search the words as typed;
+- `SearchNoVehicleMatch` when nothing is listed for the vehicle: the same part for the make and
+  for any vehicle with counts, and a sourcing link.
+
+The page heading and URL keep the search as typed.
 
 ## 2026-12-10 header condition control (All / New / Used)
 

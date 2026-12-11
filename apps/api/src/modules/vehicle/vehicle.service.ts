@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { OpenSearchService } from '../search/opensearch.service';
+import { VehicleLexicon } from '../search/query/vehicle-reading.util';
 import {
   CatalogConfigurationRow,
   PickerConfiguration,
@@ -165,6 +166,40 @@ export class VehicleService {
     if (catalog.makeCount === 0)
       throw new Error('no indexed configuration matched the vehicle tables');
     return catalog;
+  }
+
+  // ── Vehicle names for search ───────────────────────────────────────────
+
+  private lexicon: { from: VehicleCatalog; value: VehicleLexicon } | null =
+    null;
+
+  /**
+   * The makes and models search reads out of a typed query, or `null` when
+   * the catalogue is not built yet. A search never waits long for it: the
+   * first request after a start gets `null` (and searches as typed) while
+   * the catalogue builds in the background.
+   */
+  async getSearchLexicon(maxWaitMs = 1500): Promise<VehicleLexicon | null> {
+    let timer: NodeJS.Timeout | undefined;
+    const waited = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), maxWaitMs);
+    });
+    try {
+      const catalog = await Promise.race([
+        this.getCatalog().catch(() => null),
+        waited,
+      ]);
+      if (!catalog) return null;
+      if (this.lexicon?.from !== catalog) {
+        this.lexicon = {
+          from: catalog,
+          value: new VehicleLexicon(catalog.lexiconInput()),
+        };
+      }
+      return this.lexicon.value;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   // ── Picker steps ───────────────────────────────────────────────────────

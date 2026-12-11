@@ -35,13 +35,24 @@ export {
 export function ActiveFilterChips({
   params,
   path = "/search",
+  vehicleReading,
 }: {
   params: SearchParamsShape;
   path?: string;
+  /**
+   * A vehicle the search read out of the typed text. The one search chip then
+   * becomes two, the vehicle and the part, each removable on its own.
+   */
+  vehicleReading?: { label: string; text: string; words: string[] };
 }) {
   const chips: Array<{ field: string; value: string; label: string }> = [];
   const refinementCount = countActiveFilters(params);
-  if (params.q) chips.push({ field: "q", value: "", label: `“${params.q}”` });
+  if (params.q && vehicleReading) {
+    chips.push({ field: "vehicle", value: "", label: vehicleReading.label });
+    chips.push({ field: "part", value: "", label: `“${vehicleReading.text}”` });
+  } else if (params.q) {
+    chips.push({ field: "q", value: "", label: `“${params.q}”` });
+  }
   for (const field of MULTI_SELECT_FIELDS) {
     for (const value of csvList(params[field])) {
       chips.push({
@@ -69,7 +80,13 @@ export function ActiveFilterChips({
   const chipHref = (chip: { field: string; value: string }) =>
     chip.field === "q"
       ? buildHref(params, { q: undefined }, path)
-      : chip.field === "includeInterchange"
+      : chip.field === "vehicle"
+        ? // Without the vehicle: the part alone.
+          buildHref(params, { q: vehicleReading?.text }, path)
+        : chip.field === "part"
+          ? // Without the part: the vehicle words alone.
+            buildHref(params, { q: vehicleReading?.words.join(" ") }, path)
+          : chip.field === "includeInterchange"
         ? buildHref(params, { includeInterchange: undefined }, path)
         : chip.field === "price"
           ? buildHref(

@@ -1,6 +1,6 @@
 # api
 
-**Last reviewed:** 2026-12-10
+**Last reviewed:** 2026-12-11
 
 NestJS backend for the whole marketplace. Lives at `apps/api`.
 
@@ -90,6 +90,24 @@ order item's canonical part identity/unit price/quantity, and seller-order
 shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
+
+## 2026-12-11 buyer search: vehicle read from the query
+
+`GET /search/parts` now goes through `browsePartsReadingVehicle`
+(`search/vehicle-browse.util.ts`), which calls `readVehicleQuery`
+(`search/query/vehicle-reading.util.ts`) and then `browseParts` with two new options:
+`vehicleScope` (a filter that also scopes every facet, plus score-only `boosts`) and
+`relaxOnNoMatch`. The response may carry `vehicleReading: { typed, text, label, make, model?,
+chassis?, year?, words, yearIsPreference, wider? }`.
+
+- Vehicle names come from `VehicleService.getSearchLexicon()`, built from the picker's
+  catalogue (`VehicleCatalog.lexiconInput()`). `SearchController` looks the service up through
+  `ModuleRef` because `VehicleModule` already imports `SearchModule`. If the lookup or the
+  catalogue is unavailable the search runs as typed.
+- `CHASSIS_CODES` entries gained optional `model` and `years`; the vocabulary gained GCC models
+  (Sunny, Tiida, Yukon and others) and the codes W213, Y62 and J200.
+- Count-only requests are read the same way, so a count matches the page it previews.
+- Rules and reasons: `docs/decisions.md`, 2026-12-11.
 
 ## 2026-12-10 buyer search: partial part numbers
 

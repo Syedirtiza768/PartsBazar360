@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is on `main` (commit `3456594`) and was deployed the same day. Slice 11 (suggestions for a partial part number) is on `main` (commit `9c0430c`) and was deployed the same day. Stage B slice B1 (the header's All / New / Used control) is implemented on the branch and is not committed or deployed.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is on `main` (commit `3456594`) and was deployed the same day. Slice 11 (suggestions for a partial part number) is on `main` (commit `9c0430c`) and was deployed the same day. Stage B slice B1 (the header's All / New / Used control) is on `main` (commit `05ceb88`) and was deployed on 2026-12-11. Slice B2 (a vehicle read out of the search) is implemented on the branch for vehicles only and is not committed or deployed.
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -928,7 +928,7 @@ queries. Both need a reindex or a decision (Stage B).
 Not tested: real devices, Safari, screen readers; the suggestions at phone width on the
 deployed site (checked locally at 375 px before the deploy).
 
-### Slice B1: persistent condition control (implemented, not deployed)
+### Slice B1: persistent condition control (deployed 2026-12-11)
 
 Section 8.4, slice B1. Storefront and shared rules only; the API is unchanged.
 
@@ -963,8 +963,83 @@ Known limits: a link the page did not decorate shows the unfiltered list for abo
 before it reloads with the condition; related parts on a product page do not follow the choice;
 the choice is per device.
 
-Not tested: the deployed storefront; real devices, Safari, screen readers; two tabs changing the
-choice at once.
+**Deployed 2026-12-11** with `./update.sh buyer-marketplace` (commit `05ceb88`; the API and worker
+were not restarted, no reindex or data change). Checked on the live site afterwards:
+
+- Alternator search: All 379, New 132, Used 247; removing the Used chip returns to 379 and
+  clears the choice. New was chosen twice and gave 132 both times, so the single 0 seen locally
+  did not occur on the live site.
+- Brakes system page opened by its plain URL with Used saved: reloads as `?condition=USED`,
+  1,570 listings, all 48 cards used. New gives 3,258.
+- "transmission lexus" with New saved: 0 parts, "40 parts are listed in other conditions"; the
+  link shows the 40 and clears the choice.
+- "A 212 820 01 39" with New saved: no condition added, 3 parts, the part-number note shown.
+- Server-rendered HTML of the home, search and Brakes pages carries the control and no link with
+  a condition parameter. Canonical and robots tags are as before, including on
+  `/parts/system/brakes/?condition=USED` (canonical to the unfiltered page).
+- 375 px: vehicle and control on one line, the category rail on the next, no sideways scroll.
+
+Not tested: real devices, Safari, screen readers; two tabs changing the choice at once.
+
+### Slice B2: vehicle and part in one search (implemented for vehicles, not deployed)
+
+Section 8.4, slice B2. API and storefront. Rules: `docs/decisions.md`, 2026-12-11.
+
+What changed: the make, model, chassis code and year in a typed search are read out and become
+the scope; the rest is searched as the part. The storefront shows the reading as two removable
+chips with a note, and a stated "nothing listed for this vehicle" page with wider options.
+
+Checked by running the new code read-only against the live index, with vehicle names taken from
+the live picker (`vehicle-out2.txt`, 40 queries):
+
+| Typed | Live today | With B2 |
+|---|---|---|
+| mercedes w222 headlight | 0 | 7, read as S-Class (W222): S500 and S550 listings for 2014 to 2020 |
+| mercedes w221 headlight | 0 | 15, the 2007 to 2013 ones; none shared with W222 |
+| camry 2019 radiator | 0 | 12 Camry radiator listings, 2019 ones first |
+| honda civic alternator | 0 | 1 |
+| nissan sunny door handle | 17, Murano and Altima handles | 0, stated; offers Nissan (18) and any vehicle (1,429) |
+| toyota land cruiser headlight left | 84, a Prado bumper first | 0, stated; offers Toyota (4) and any vehicle (225) |
+| bmw f10 gear selector | 14, mixed generations | 2, both 2011 to 2016 |
+| golf mk7 tail light | 21, 2010 to 2012 first | 9, all 2015 to 2021 or part numbers of that generation |
+| lexus is 250 headlight | 211, washer nozzles first | 13, the headlight unit first |
+| mercedes c200 w205 control arm | 421 | 35, C-Class 2015 to 2021 |
+| range rover sport bumper | 970 | 23 |
+| brake pads for toyota camry | 85 | 17 |
+| bmw brake disc | 102 | 197 (parts whose make field says BMW now count) |
+| audi a6 bonnet | 44 | 62 |
+| genuine toyota oil filter | 8, loosely matched | 0; offers "toyota oil filter" (5) |
+| side mirror range rover | 85, any Range Rover mirror part | 5 side, door or wing mirrors |
+| spark plug, leaf spring, alternator, toyota 5211960481 bumper | unchanged | unchanged, nothing read |
+
+A search with a reading took 26 to 165 ms on the server, one request when something is found
+and three when the vehicle has nothing.
+
+Tests: 50 new (37 for the reading, 11 for the order of fallbacks, 2 for the scope in the query);
+all 947 API tests pass. `nest build` and `next build` succeed.
+
+Local storefront with six of those answers fed in (`b2-preview.js`), desktop and 375 px: chips,
+note, the no-vehicle-match page and its links, the closest-searches page.
+
+Counts that fall are deliberate: the old numbers included listings matching any three of four
+words. Two worth knowing: "side mirror range rover" 85 to 5, and "genuine toyota oil filter" 8
+to 0 with a one-click alternative.
+
+Not done from the B2 plan: brand words as a brand filter (audit G03, G04), side and position as
+filters, ranking compatibility rows above title matches.
+
+Known limits:
+
+- A typed year orders results and does not filter them.
+- Generation years follow US model years; a 2013 European-market W222 listing that does not
+  carry the code is not found under "w222".
+- Some results arrive through compatibility rows whose quality varies ("2014 CLA250 Headlight
+  Switch" under S-Class W222). They are shown as listed, with no fit label.
+- A misspelt part with a model that has nothing ("nissan sunny dor handel") gets a plain zero.
+
+Not tested: the running API. The vehicle names are looked up through `ModuleRef` at run time,
+which only a deploy exercises; if it fails, searches run as typed, as today. Also not tested:
+the first seconds after a restart, real devices, Safari, screen readers.
 
 ---
 

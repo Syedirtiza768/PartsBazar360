@@ -32,7 +32,9 @@ import {
   SearchAlsoSearched,
   SearchNoMatch,
   SearchNumberSuggestions,
+  SearchNoVehicleMatch,
   SearchReadAsFilter,
+  SearchReadAsVehicle,
 } from "@/components/SearchNoMatch";
 import { FilterDrawer } from "@/components/FilterDrawer";
 import { QuickFilterRow } from "@/components/FilterSectionsClient";
@@ -333,6 +335,8 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   // here means "no listing carries this number", and the page says exactly that.
   const isIdentifierQuery = Boolean(results?.identifierQuery && params.q);
   const readNumbers = results?.partNumbers ?? [];
+  // A vehicle the API read out of the typed search.
+  const vehicleReading = params.q ? results?.vehicleReading : undefined;
   // Listed numbers that start with a part number that matched nothing.
   const numberSuggestions =
     isIdentifierQuery && results?.total === 0
@@ -447,7 +451,13 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           </div>
         </div>
 
-        <ActiveFilterChips params={paramsShape} />
+        <ActiveFilterChips
+          params={paramsShape}
+          vehicleReading={vehicleReading}
+        />
+        {vehicleReading && (
+          <SearchReadAsVehicle reading={vehicleReading} params={paramsShape} />
+        )}
         {readNumbers.length > 0 && results && results.total > 0 && (
           <p className="text-xs text-graphite-600">
             Read as part number{readNumbers.length === 1 ? "" : "s"}:{" "}
@@ -512,6 +522,13 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                 Try again
               </Link>
             </EmptyState>
+          ) : results.items.length === 0 &&
+            vehicleReading?.wider?.length ? (
+            <SearchNoVehicleMatch
+              reading={vehicleReading}
+              params={paramsShape}
+              sourceHref={`/support?category=GENERAL&subject=${encodeURIComponent(`Source request: ${params.q}`)}`}
+            />
           ) : results.items.length === 0 &&
             relaxation &&
             params.q &&

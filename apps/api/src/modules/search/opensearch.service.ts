@@ -113,6 +113,12 @@ export interface BrowseResult {
    */
   numberSuggestions?: Array<{ number: string; total: number }>;
   /**
+   * Set by `browsePartsReadingVehicle` when a vehicle was read out of the
+   * typed search. `total`, `items` and facets are then for the part inside
+   * that vehicle's scope.
+   */
+  vehicleReading?: import('./vehicle-browse.util').VehicleReadingSummary;
+  /**
    * Words or phrases of the query that were also searched under an
    * equivalent name ("headlight" also as "headlamp"), so the buyer UI can
    * say what was matched. Absent when nothing was expanded.
@@ -746,6 +752,17 @@ export class OpenSearchService implements OnModuleInit {
      * listings in their own words.
      */
     includeSynonyms?: boolean;
+    /**
+     * A vehicle read out of the typed search (`readVehicleQuery`). `q` is
+     * then the part text alone, and this keeps results to listings for the
+     * vehicle. Like `vehicleConfigId` it is context: it scopes every count.
+     */
+    vehicleScope?: { filter: any; boosts?: any[] };
+    /**
+     * False to report a search that matches nothing as zero, without trying
+     * a corrected or shorter one. The caller then decides what to offer.
+     */
+    relaxOnNoMatch?: boolean;
   }): Promise<BrowseResult> {
     const {
       q,
@@ -755,7 +772,9 @@ export class OpenSearchService implements OnModuleInit {
       includeInterchange = true,
       includeFacets = true,
       includeSynonyms = true,
+      relaxOnNoMatch = true,
     } = opts;
+    const vehicleScope = opts.vehicleScope?.filter ? opts.vehicleScope : null;
 
     const pageNum = Math.max(1, Math.floor(page || 1));
     const size = Math.min(Math.max(1, Math.floor(limit || 24)), 200);
@@ -953,6 +972,7 @@ export class OpenSearchService implements OnModuleInit {
       ? { term: { fitments: vehicleConfigId } }
       : null;
     if (vehicleFilter) baseFilters.push(vehicleFilter);
+    if (vehicleScope) baseFilters.push(vehicleScope.filter);
     // Buyer visibility only, with none of the buyer's own refinements.
     const visibilityFilters: any[] = [
       {
@@ -1087,6 +1107,7 @@ export class OpenSearchService implements OnModuleInit {
         f.push({ terms: { 'partType.keyword': partTypes } });
       // The vehicle is context, not a facet: it scopes every count.
       if (vehicleConfigId) f.push({ term: { fitments: vehicleConfigId } });
+      if (vehicleScope) f.push(vehicleScope.filter);
       if (qClause) f.push(qClause);
       return f;
     };
@@ -1685,7 +1706,13 @@ export class OpenSearchService implements OnModuleInit {
                 // The boost is small on purpose: it separates otherwise
                 // comparable results without ever outranking an exact
                 // part-number hit, which scores ~60.
-                should: [{ term: { hasImage: { value: true, boost: 2 } } }],
+                //
+                // A vehicle scope may add its own preferences here (a typed
+                // model year). They order results and never widen them.
+                should: [
+                  { term: { hasImage: { value: true, boost: 2 } } },
+                  ...(vehicleScope?.boosts ?? []),
+                ],
               },
             },
             sort: sortClause,
@@ -1729,7 +1756,11 @@ export class OpenSearchService implements OnModuleInit {
         // turned "ZZ99-000-XX1" into 170 parts that merely shared a "000"
         // group; for an identifier the honest answer is "no part with this
         // number".
-        if (strictTotal === 0 && !identifiers.identifierOnly) {
+        if (
+          strictTotal === 0 &&
+          !identifiers.identifierOnly &&
+          relaxOnNoMatch
+        ) {
           relaxation = await resolveNoMatch();
           if (relaxation?.applied) {
             qClause = clauseFor(relaxation.applied.query);

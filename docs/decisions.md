@@ -1,6 +1,50 @@
 # Decision log
 
-**Last reviewed:** 2026-12-10
+**Last reviewed:** 2026-12-11
+
+## 2026-12-11 — A vehicle typed into a search becomes the scope, and is the last thing given up
+
+**Context:** every word of a search had to appear in the listing title. "mercedes w222 headlight"
+found nothing (the S500 headlights do not say W222), "camry 2019 radiator" found nothing (no
+radiator title says 2019), and "nissan sunny door handle" showed Murano and Altima handles
+without saying that none is listed for a Sunny.
+
+**Decision:** `GET /search/parts` reads the make, model, chassis code and year out of the typed
+text (`search/query/vehicle-reading.util.ts`) and searches the rest, the part, inside that
+vehicle's scope (`search/vehicle-browse.util.ts`). The response carries `vehicleReading` and the
+storefront shows it as two removable chips, vehicle and part, with a note and an "as typed" link.
+
+- **Scope means "listed for", not "fits".** A part is in scope when its title names the model
+  (or the chassis code, or one of the model line's designations), or it has a compatibility row
+  for one of the model's configurations. No fit label comes from this; those still need an
+  approved source.
+- **Only known names are read.** Makes, models and chassis codes come from the reviewed
+  vocabulary and from the vehicle catalogue the picker uses. A catalogue model that is an
+  ordinary word is read only directly after its make ("toyota crown headlight" yes, "toyota wiper
+  blade" no). "leaf spring", "pilot bearing", "spark plug" and a search with a part number in it
+  are left alone.
+- **Model lines.** For Mercedes-Benz, BMW and Lexus a line includes its designations: S-Class
+  includes S500 and S550, 5 Series includes 528i, IS includes IS250.
+- **A chassis code is a generation.** It limits compatibility rows to the generation's model
+  years, and a title that only names the model must carry a year in the generation and none
+  before it. The years are model years as listings write them, with no year shared between two
+  generations of a model (`CHASSIS_CODES`). A title carrying the code itself always matches.
+- **A typed year only orders results.** Titles give year ranges that cannot be compared at query
+  time, so filtering on the year would hide most of the model's parts. Listings with the year in
+  the title or compatibility data come first, and the page says so. The rebuilt index (B3) adds
+  the field that would make this a real filter.
+- **Nothing found for the vehicle.** The page says so and offers the same part for the make and
+  for any vehicle, with counts. Another vehicle's parts are never shown in their place. Only if
+  the part is listed nowhere does spelling and shorter-search help run, still inside the vehicle.
+  With a make alone the order is reversed, because the words are then the likelier problem.
+- **Off switches.** "Use my exact words" (`synonyms=off`) turns the reading off. A vehicle
+  chosen in the picker (`vehicleConfigId`) is already the scope, so nothing is read.
+- The reading needs the vehicle catalogue, which the API builds on first use (about 10 s after a
+  start). Until it is ready, searches run as typed and are not cached.
+
+**Not done in this slice:** brand words ("brembo", "lemfoerder") as a brand filter; side and
+position ("left", "front") as filters, which need index fields the storefront index does not
+have; ranking compatibility-row matches above title matches.
 
 ## 2026-12-10 — The header's All / New / Used choice is a URL filter, not hidden state
 

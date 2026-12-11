@@ -234,6 +234,34 @@ export class VehicleCatalog {
       .sort(byName);
   }
 
+  /**
+   * Every make and model with its configurations, for reading a vehicle out
+   * of a typed search. Same merging and same names as the picker shows.
+   */
+  lexiconInput(): Array<{
+    name: string;
+    models: Array<{
+      name: string;
+      configurations: Array<{
+        id: string;
+        startYear: number | null;
+        endYear: number | null;
+      }>;
+    }>;
+  }> {
+    return [...this.makeGroups.values()].map((make) => ({
+      name: leadMember(make.members).name,
+      models: [...make.models.values()].map((model) => ({
+        name: leadMember(model.members).name,
+        configurations: model.configurations.map((config) => ({
+          id: config.id,
+          startYear: config.startYear,
+          endYear: config.endYear,
+        })),
+      })),
+    }));
+  }
+
   /** `null` when the id is not a make this catalogue knows. */
   models(makeId: string): PickerOption[] | null {
     const group = this.makeById.get(makeId);

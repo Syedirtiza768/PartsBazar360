@@ -271,6 +271,28 @@ export interface BrowseFacets {
 }
 
 /** What the API found out about a descriptive query that matched nothing. */
+/** What the API read as the vehicle in a typed search. */
+export interface VehicleReading {
+  typed: string;
+  /** The part, as searched. Also the search with the vehicle removed. */
+  text: string;
+  /** "Mercedes-Benz S-Class (W222)". */
+  label: string;
+  make: string;
+  model?: string;
+  chassis?: string;
+  year?: number;
+  /** The typed words read as the vehicle. */
+  words: string[];
+  /** True when the typed year only orders the results. */
+  yearIsPreference: boolean;
+  /**
+   * Present when nothing is listed for the vehicle: the same part for the
+   * make and for any vehicle, with the count a search for each returns.
+   */
+  wider?: Array<{ label: string; query: string; total: number }>;
+}
+
 export interface BrowseRelaxation {
   /** Set when the results shown are for a different query than the one typed. */
   applied?: {
@@ -314,6 +336,11 @@ export interface BrowseResponse {
    * with what was typed, with the parts a search for each returns.
    */
   numberSuggestions?: Array<{ number: string; total: number }>;
+  /**
+   * A vehicle read out of the typed search ("mercedes w222 headlight"). The
+   * results are then the part (`text`) among listings for that vehicle.
+   */
+  vehicleReading?: VehicleReading;
   /**
    * Words of the query that were also searched under an equivalent name
    * ("headlight" also as "headlamp"), so the page can say what was matched.

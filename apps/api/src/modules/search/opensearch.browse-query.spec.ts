@@ -712,3 +712,57 @@ describe('browseParts price filter across currencies', () => {
     ]);
   });
 });
+
+describe('browseParts with a vehicle scope', () => {
+  const scope = {
+    filter: { terms: { fitments: ['cfg-a', 'cfg-b'], _name: 'vehicle_fitment' } },
+    boosts: [{ match: { title: { query: '2019', boost: 6 } } }],
+  };
+
+  function capture() {
+    const calls: any[] = [];
+    const service = new OpenSearchService();
+    (service as any).client = {
+      search: async (args: any) => {
+        calls.push(args);
+        return {
+          body: {
+            hits: { total: { value: 0, relation: 'eq' }, hits: [] },
+            aggregations: {},
+          },
+        };
+      },
+    };
+    return { service, calls };
+  }
+
+  it('filters results and every facet count by the scope, and only orders by its preferences', async () => {
+    const { service, calls } = capture();
+    await service.browseParts({
+      q: 'radiator',
+      vehicleScope: scope,
+      relaxOnNoMatch: false,
+    });
+    const body = calls[0].body;
+    expect(body.query.bool.filter).toContainEqual(scope.filter);
+    // The preference is a score clause beside the query, never a filter.
+    expect(body.query.bool.should).toContainEqual(scope.boosts[0]);
+    expect(JSON.stringify(body.query.bool.filter)).not.toContain('"2019"');
+    const aggs = body.aggs.all.aggs;
+    for (const name of ['brands', 'makes', 'conditions', 'categories']) {
+      expect(JSON.stringify(aggs[name])).toContain('cfg-a');
+    }
+  });
+
+  it('reports zero without trying a looser search when told not to relax', async () => {
+    const { service, calls } = capture();
+    const result = await service.browseParts({
+      q: 'door handle',
+      vehicleScope: scope,
+      relaxOnNoMatch: false,
+    });
+    expect(calls).toHaveLength(1);
+    expect(result.total).toBe(0);
+    expect(result.relaxation).toBeUndefined();
+  });
+});

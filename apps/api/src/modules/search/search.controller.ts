@@ -28,6 +28,9 @@ import {
   sanitizeSearchItems,
 } from './buyer-visible-offers.util';
 import { resolvePriceCurrency } from './offer-price.util';
+import { ModuleRef } from '@nestjs/core';
+import { browsePartsReadingVehicle } from './vehicle-browse.util';
+import type { VehicleLexicon } from './query/vehicle-reading.util';
 import { buildPartShippingSummary } from '../checkout/part-shipping-summary.util';
 import {
   partRequiresSpecialHandling,
@@ -124,6 +127,7 @@ export class SearchController implements OnModuleDestroy {
     private readonly enrichment: EnrichmentService,
     private readonly shippingService: ShippingService,
     private readonly seoSlugs: SeoSlugService,
+    private readonly moduleRef: ModuleRef,
   ) {
     try {
       this.redis = new Redis({
@@ -153,6 +157,34 @@ export class SearchController implements OnModuleDestroy {
 
   onModuleDestroy() {
     void this.redis?.quit();
+  }
+
+  /**
+   * Makes and models for reading a vehicle out of a typed search, or null
+   * when they are not available yet. VehicleModule imports this module, so
+   * the service is looked up at run time instead of injected.
+   */
+  private vehicleNames?: {
+    getSearchLexicon(): Promise<VehicleLexicon | null>;
+  } | null;
+
+  private async searchLexicon(): Promise<VehicleLexicon | null> {
+    if (this.vehicleNames === undefined) {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { VehicleService } = require('../vehicle/vehicle.service');
+        this.vehicleNames = this.moduleRef.get(VehicleService, {
+          strict: false,
+        });
+      } catch {
+        this.vehicleNames = null;
+      }
+    }
+    try {
+      return (await this.vehicleNames?.getSearchLexicon()) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   /** Build a stable cache key from all search params. */
@@ -272,26 +304,34 @@ export class SearchController implements OnModuleDestroy {
     }
 
     const t0 = Date.now();
-    const result = await this.searchService.browseParts({
-      vehicleConfigId,
-      q,
-      category,
-      categoryGroup,
-      brand,
-      make,
-      partType,
-      condition,
-      sourceTag,
-      minPrice: priceMin,
-      maxPrice: priceMax,
-      priceCurrency,
-      sort,
-      page: pageNum,
-      limit: resolvedLimit,
-      includeInterchange: includeInterchange !== 'false',
-      includeSynonyms: synonyms !== 'off',
-      includeFacets: !isCountOnly,
-    });
+    // A vehicle typed into the search ("mercedes w222 headlight") is read
+    // out and becomes the scope; the rest is the part. Applies to count
+    // previews too, so a count always matches the page it previews.
+    const lexicon = q?.trim() ? await this.searchLexicon() : null;
+    const result = await browsePartsReadingVehicle(
+      this.searchService,
+      {
+        vehicleConfigId,
+        q,
+        category,
+        categoryGroup,
+        brand,
+        make,
+        partType,
+        condition,
+        sourceTag,
+        minPrice: priceMin,
+        maxPrice: priceMax,
+        priceCurrency,
+        sort,
+        page: pageNum,
+        limit: resolvedLimit,
+        includeInterchange: includeInterchange !== 'false',
+        includeSynonyms: synonyms !== 'off',
+        includeFacets: !isCountOnly,
+      },
+      lexicon,
+    );
     if (isCountOnly) {
       return { total: result.total, totalRelation: result.totalRelation };
     }
@@ -326,7 +366,11 @@ export class SearchController implements OnModuleDestroy {
     }
     // A failed search is not a result: caching it would keep showing the
     // failure after the index has recovered.
-    if (!result.searchFailed) this.cacheSet(cacheK, result, q ? 30 : 45);
+    // Nor is a search made before the vehicle names were loaded (the first
+    // seconds after a start): it would be served for 30 s after they are.
+    const namesMissing = !!q?.trim() && !lexicon;
+    if (!result.searchFailed && !namesMissing)
+      this.cacheSet(cacheK, result, q ? 30 : 45);
     return result;
   }
 

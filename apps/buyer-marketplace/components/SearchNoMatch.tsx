@@ -7,7 +7,7 @@ import {
   conditionLabel,
   type SearchParamsShape,
 } from "@/lib/filter-params";
-import type { BrowseRelaxation } from "@/lib/types";
+import type { BrowseRelaxation, VehicleReading } from "@/lib/types";
 
 function quoteList(words: string[]): string {
   const quoted = words.map((word) => `“${word}”`);
@@ -129,6 +129,81 @@ export function SearchReadAsFilter({
         Search for “{typed}” as typed
       </Link>
     </p>
+  );
+}
+
+/**
+ * The search read a vehicle out of the typed text. Says what it read and what
+ * the results are (parts listed for that vehicle, not a fit check), and lets
+ * the buyer search the words exactly as typed instead.
+ */
+export function SearchReadAsVehicle({
+  reading,
+  params,
+}: {
+  reading: VehicleReading;
+  params: SearchParamsShape;
+}) {
+  return (
+    <p className="text-xs text-graphite-600">
+      Read “{reading.words.join(" ")}” as{" "}
+      <span className="font-semibold text-slate-900">{reading.label}</span>.
+      These are parts listed for it, by title or compatibility data; check the
+      listing before ordering.
+      {reading.yearIsPreference && reading.year
+        ? ` Listings with ${reading.year} in the title or compatibility data come first; the rest are for other years of the model.`
+        : ""}{" "}
+      <Link
+        href={buildHref(params, { q: reading.typed, synonyms: "off" })}
+        rel="nofollow"
+        className="font-semibold text-brand-600 hover:text-brand-700"
+      >
+        Search for “{reading.typed}” as typed
+      </Link>
+    </p>
+  );
+}
+
+/**
+ * Nothing is listed for the vehicle the buyer named. Says so, and offers the
+ * same part for the make and for any vehicle with their counts. Another
+ * vehicle's parts are never shown in their place.
+ */
+export function SearchNoVehicleMatch({
+  reading,
+  params,
+  sourceHref,
+}: {
+  reading: VehicleReading;
+  params: SearchParamsShape;
+  sourceHref: string;
+}) {
+  const wider = reading.wider ?? [];
+  return (
+    <EmptyState
+      variant="page"
+      icon={<CarIcon />}
+      title={`No “${reading.text}” listed for ${reading.label}`}
+      description="We looked in listing titles and compatibility data for this vehicle. The same part is listed more widely:"
+    >
+      {wider.map((option, index) => (
+        <Link
+          key={option.query}
+          href={buildHref(params, { q: option.query })}
+          rel="nofollow"
+          className={buttonClasses({
+            variant: index === 0 ? "primary" : "outline",
+          })}
+        >
+          {option.label === "any vehicle"
+            ? `Any vehicle · ${partsLabel(option.total)}`
+            : `${option.label} · ${partsLabel(option.total)}`}
+        </Link>
+      ))}
+      <Link href={sourceHref} className={buttonClasses({ variant: "outline" })}>
+        Ask us to source it for {reading.label}
+      </Link>
+    </EmptyState>
   );
 }
 
