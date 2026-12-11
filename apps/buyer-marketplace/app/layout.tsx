@@ -6,6 +6,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { CartProvider } from "@/lib/cart-context";
 import { GarageProvider } from "@/lib/garage-context";
+import { ConditionPreferenceProvider } from "@/lib/condition-context";
 import { ToastProvider } from "@/lib/toast-context";
 import { WatchlistProvider } from "@/lib/watchlist-context";
 import { AuthProvider } from "@/lib/auth-context";
@@ -196,15 +197,17 @@ export default async function RootLayout({
               <GarageProvider>
                 <WatchlistProvider>
                   <CartProvider>
-                    <Header categories={categories} />
-                    <main id="main-content" className="flex-1">
-                      {children}
-                    </main>
-                    <Footer />
-                    <Suspense fallback={null}>
-                      <AdvertisingPreferences />
-                    </Suspense>
-                    <WhatsAppButton />
+                    <ConditionPreferenceProvider>
+                      <Header categories={categories} />
+                      <main id="main-content" className="flex-1">
+                        {children}
+                      </main>
+                      <Footer />
+                      <Suspense fallback={null}>
+                        <AdvertisingPreferences />
+                      </Suspense>
+                      <WhatsAppButton />
+                    </ConditionPreferenceProvider>
                   </CartProvider>
                 </WatchlistProvider>
               </GarageProvider>

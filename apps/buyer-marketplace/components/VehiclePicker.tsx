@@ -9,6 +9,8 @@ import { cn } from "@repo/ui/cn";
 import { API_BASE_URL } from "@/lib/api";
 import { useGarage, type SavedVehicle } from "@/lib/garage-context";
 import { useToast } from "@/lib/toast-context";
+import { withConditionPreference } from "@repo/catalog-contracts";
+import { useConditionPreference } from "@/lib/condition-context";
 
 export interface VehicleMakeOption {
   id: string;
@@ -90,6 +92,7 @@ export function VehiclePicker({
 }) {
   const router = useRouter();
   const { addVehicle } = useGarage();
+  const { preference: conditionPreference } = useConditionPreference();
   const { push } = useToast();
 
   const [makes, setMakes] = useState<VehicleMakeOption[]>(initialMakes ?? []);
@@ -280,7 +283,12 @@ export function VehiclePicker({
     if (!vehicle) return;
     const saved = addVehicle(vehicle);
     onDone?.(saved);
-    router.push(`/search?vehicleConfigId=${vehicle.configId}`);
+    router.push(
+      withConditionPreference(
+        `/search?vehicleConfigId=${vehicle.configId}`,
+        conditionPreference,
+      ),
+    );
   };
 
   const handleSaveOnly = () => {

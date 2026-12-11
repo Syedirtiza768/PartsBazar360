@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is on `main` (commit `3456594`) and was deployed the same day. Slice 11 (suggestions for a partial part number) is implemented on the branch and is not committed or deployed.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is on `main` (commit `3456594`) and was deployed the same day. Slice 11 (suggestions for a partial part number) is on `main` (commit `9c0430c`) and was deployed the same day. Stage B slice B1 (the header's All / New / Used control) is implemented on the branch and is not committed or deployed.
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -207,6 +207,9 @@ Read the production index mappings, document counts and one sample document for 
 
 ### Stage B: needs a reindex (approval, standalone container)
 
+> Superseded on 2026-12-10 by the detailed plan in section 8, which renumbers these slices.
+> The table below is the original outline.
+
 | # | Slice | Fixes | Effort | Main files |
 |---|---|---|---|---|
 | B1 | Make `parts_search` complete: load fitment source, part-number roles and offers correctly; stop writing `USED` as a part number; add category group, a per-offer condition roll-up, tiered fitment fields (confirmed, possible, none, universal) and a converted price. Full reindex, then a parity report against the current index | F1, F9, F10, F11 | L | `search/index/search-indexer.service.ts`, `search-document.builder.ts`, `search-index.schema.ts` |
@@ -245,7 +248,7 @@ A fresh worktree cut from `origin/main`. The current checkout is 27 commits behi
 | D2 | Trade pricing, quotes, credit terms | First release: quote request and a proper invoice with company name and tax number. No trade price tiers and no credit terms yet. The invoice format needs your accountant's confirmation of the UAE VAT requirements. |
 | D3 | Arabic and transliterated queries now | Yes for the search box only: a reviewed dictionary of makes, models and the top part names in Arabic and common transliterations, mapped to the English terms. No Arabic interface yet. A Gulf Arabic speaker should review the term list. |
 | D4 | Show title-derived "possible match" parts in vehicle mode | Yes, in a second tier labelled "Possible match, confirm before ordering", below confirmed fits. A positive fit label stays reserved for the four approved sources. Without this tier, vehicle mode will stay close to empty. |
-| D5 | Retire the older search route in favour of the newer one | Yes, after B1's parity report. Two search stacks with different contents is the root of several findings. |
+| D5 | Retire the older search route in favour of the newer one | **Changed 2026-12-10, see section 8.3.** Keep the storefront's route, give it one rebuilt index, and retire the second index instead. Original recommendation: yes, after B1's parity report. |
 | D6 | Production access for step 0 and for the B1 reindex | Step 0 is read-only. B1 is a full reindex in a standalone container, deployed through `update.sh`. Both need your explicit go-ahead. |
 | D7 | Data repair in C1 and C2 | These change production data. They need a backup and your go-ahead, and they interact with the RealTrack feed lock. |
 
@@ -876,7 +879,7 @@ Arabic and transliterated queries.
 
 Not tested: real devices, Safari, screen readers.
 
-### Slice 11: suggestions for a partial part number (implemented, not deployed)
+### Slice 11: suggestions for a partial part number (deployed 2026-12-10)
 
 Closes the last part of F4 that needs no reindex. API and storefront.
 
@@ -906,5 +909,394 @@ Known limits: a fragment under six characters gets no suggestions; a number that
 in a listing title is not found; the suggestions respect the buyer's filters, so a filtered
 search may offer fewer.
 
-Not tested: the suggestions in the deployed storefront (needs the API deployed); real devices,
-Safari, screen readers.
+**Deployed 2026-12-10** with `./update.sh api buyer-marketplace` (commit `9c0430c`; the worker was
+not restarted, no reindex or data change). Checked on the live site afterwards
+(`live-slice11-out.txt`):
+
+- Eight partial numbers each return 0 parts with suggestions; all 18 offered counts equal the
+  total of a search for that number. Two unknown numbers and the five-character "36727" offer
+  nothing. Full numbers and word searches are unchanged. Responses took 0.3 to 0.9 s end to end.
+- Typing "52119604" into the header search box lands on "No listing carries 52119604" with the
+  two numbers; choosing 5211960481 opens the one Land Cruiser Prado bumper. "ZZ99-000-XX1" keeps
+  the plain message. No console errors.
+- Audit set: the other 100 queries are unchanged (`o1-after11.json`). With E23 and E24 now
+  passing: 72 pass, 20 partial, 10 fail (was 70, 20, 12). `verdicts-after11.json`.
+
+What still fails (10): four vehicle-plus-part queries and the six Arabic and transliterated
+queries. Both need a reindex or a decision (Stage B).
+
+Not tested: real devices, Safari, screen readers; the suggestions at phone width on the
+deployed site (checked locally at 375 px before the deploy).
+
+### Slice B1: persistent condition control (implemented, not deployed)
+
+Section 8.4, slice B1. Storefront and shared rules only; the API is unchanged.
+
+What changed: an All / New / Used control in the second header row, the same on phone and
+desktop. The choice is remembered on the device and applied as the `condition` URL parameter.
+Rules: `docs/decisions.md`, 2026-12-10.
+
+Checked in the local storefront against the live API:
+
+| Step | Result |
+|---|---|
+| Choose Used on the home page | control shows Used; header category links gain `?condition=USED` |
+| Search "alternator" from the header | lands on `?q=alternator&condition=USED`, 247 parts, Used chip |
+| Remove the Used chip | 379 parts, control back to All, choice cleared |
+| Choose New, then Used, on the results | 132, then 247 |
+| Open `/search/?q=alternator` directly with Used chosen | the page reloads itself as `&condition=USED`, 247 parts |
+| Search "52119-60481" with Used chosen | no condition added, 1 part, note that the choice is not applied to a part-number search |
+| Open the Brakes system page with Used chosen | reloads as `?condition=USED`, 1,570 listings, all 48 cards used; canonical unchanged |
+| New, then All, on that page | 3,258, then 4,828 (1,570 + 3,258) |
+| Change Used to New in the filter panel | 1,430 brake pads; the control and the saved choice follow |
+| No saved choice, tick Used in the filter panel | 746 parts; nothing is saved |
+| 375 px and 320 px | vehicle and control share a line, the category rail takes the next; no sideways scroll; buttons 44 px high |
+
+Tests: 17 new for the shared rules; all 897 API tests pass. `nest build` and `next build` succeed.
+
+One reading I could not explain: the first time New was chosen on the alternator search the
+local page showed 0 parts. The same steps gave 132 in two repeats, and twelve direct calls to
+the live API all returned 132. The local dev server keeps cached API responses between runs; I
+did not find the cause.
+
+Known limits: a link the page did not decorate shows the unfiltered list for about a second
+before it reloads with the condition; related parts on a product page do not follow the choice;
+the choice is per device.
+
+Not tested: the deployed storefront; real devices, Safari, screen readers; two tabs changing the
+choice at once.
+
+---
+
+## 8. Stage B: detailed plan (2026-12-10)
+
+This replaces the six-row Stage B table in section 4. It was written after slices 1 to 11, which
+changed what Stage B has to do, and after a second read-only look at both live indexes
+(`tmp/search-nav-audit-2026-12-10/diag-b-out.txt`). Nothing in this section has been built.
+
+### 8.1 What changed since the first plan
+
+Most of what the first plan gave to the newer search route was done on the storefront's own route
+instead, at query time: part numbers in any form, condition filter, synonyms, spelling, stated
+relaxation, price sort and filter in one currency, partial numbers. Those are live and tested.
+
+Two Stage B items turn out not to need the reindex at all: the persistent condition control, and
+a first version of "vehicle and part in one search". An earlier report said everything left
+needed a reindex or a decision; that was wrong for these two.
+
+What is still open, from the audit set (72 pass, 20 partial, 10 fail):
+
+| Group | Queries | What is missing |
+|---|---|---|
+| Vehicle plus part | 4 fail, 9 partial | The vehicle in the query is matched as title words only. "mercedes w222 headlight" misses S-Class headlights that do not say W222; "nissan sunny door handle" shows other Nissans without saying there are none for Sunny |
+| Arabic and transliterated | 6 fail | No Arabic or transliteration handling. Decision D3 |
+| Brand spelling and enforcement | 3 partial | "lemfoerder" finds 4 of 1,421; "brembo brake disc bmw" does not hold BMW |
+| Data | 2 partial | New parts labelled used (Stage C1) |
+| Numbers | 3 partial | A neighbouring number mixed in; a number present only in a title; no one-line-per-number view for a pasted list |
+
+### 8.2 What the live indexes look like today
+
+Read-only, 2026-12-10. Both indexes hold the same 106,671 parts (500 sampled ids from each were
+all present in the other).
+
+| | Storefront index `canonical_parts` | Newer index `parts_search` → `canonical_parts_v3` |
+|---|---|---|
+| Used by | the storefront (`GET /search/parts`), vehicle picker, autocomplete | `GET /v1/search` only; no storefront page calls it |
+| Size | 176 MB | 389 MB |
+| Normalised part numbers | 28,784 parts (27%) | 106,671 (100%) |
+| Interchange numbers | 4,738 parts | 0 |
+| Superseded numbers | no field | 0 |
+| Fitments | 68,025 parts | 35,610, and falling |
+| Vehicle make | 80,050 parts | 63,007 |
+| Vehicle model | no field | 56,886 parts, 21,915 distinct values (uncleaned) |
+| Part type from the title | no | 45,205 parts; 11,633 of them hold the provenance word `salvage_oem` |
+| Condition at part level | empty | 106,671 |
+| Manufacturer number is the word `USED` | no | 12,289 parts |
+| Offer currencies | 77,964 USD, 28,826 AED | same |
+
+Server: OpenSearch 2.11, one node, green, 108 GB free of 192 GB. A third index of this size fits
+many times over.
+
+Three defects found in this pass:
+
+1. **The newer index loses fitments.** Its indexer does not load the fitment source
+   (`index/search-indexer.service.ts:71-73`), and the document builder requires an approved
+   source, so every part it re-indexes ends with none. All 57,138 parts re-indexed in December
+   have zero fitments; parts last indexed in August to November have them on about 70%.
+2. **The two indexes mean different things by "fitment".** The storefront index's 68,025 come
+   from more than one writer: the live path requires an approved source
+   (`opensearch.service.ts:575-582`), the bulk script does not
+   (`scripts/reindex-active-from-db.mjs:299-301`). Cards stay honest because the label is decided
+   per part by the API, not by the index. But the vehicle filter's contents depend on which
+   writer touched a part last.
+3. **Four writers, four document shapes.** The live path, two bulk scripts and the newer indexer
+   each build the document their own way. The mjs script carries hand-copied brand and make
+   rules.
+
+The newer route does not fix the four failing vehicle queries either. It reads the vehicle but
+only boosts on it: "nissan sunny door handle" leads with Murano and Altima handles there too.
+
+### 8.3 Recommendation: one index, on the storefront's route
+
+The first plan said to move the storefront to the newer route (decision D5). I now recommend the
+opposite direction:
+
+- Keep `GET /search/parts` and its response as the storefront's search. Eleven slices of
+  behaviour and 880 tests sit on it, and the storefront's URLs, filters and SEO rules are built
+  around it.
+- Give it a new index, `canonical_parts_v4`, that keeps every field the route reads today under
+  the same name and analyser, and adds the fields the newer index got right.
+- One document builder and one writer for it. Retire the second index and the other writers
+  after a rollback window.
+- Bring the query parser (`query/query-parser.ts`) to the storefront route. `GET /v1/search`
+  stays as a thin second entry onto the same index, or is removed if step B0 shows nothing calls it.
+
+Why: moving the storefront to the newer route means rebuilding all eleven slices there and
+proving parity on behaviour. Moving the index under the existing route only has to prove that
+the same queries return the same parts, which can be checked mechanically before anything is
+switched.
+
+### 8.4 Slices
+
+Effort: **S** up to a day, **M** two to three days, **L** about a week.
+
+| # | Slice | Needs | Effort |
+|---|---|---|---|
+| B1 | Persistent condition control | no reindex | M |
+| B2 | Vehicle and part understood in one search | no reindex | L |
+| B0 | Read-only database check | your approval (read-only) | S |
+| B3 | Build `canonical_parts_v4` beside the live indexes, with a parity report | your approval (new index, rebuild job) | L |
+| B4 | Switch the storefront to v4, single writer | your approval (deploy); deleting the old indexes later is a separate approval | M |
+| B5 | Vehicle mode in tiers | B4, decision D4 | M–L |
+| B6 | Grouped autocomplete | B4 | M |
+| B7 | Arabic and transliterated queries | decision D3, a Gulf Arabic reviewer; no reindex | M |
+
+#### B1. Persistent condition control (no reindex)
+
+- A three-way control in the header: All, New, Used. Remembered on the device, like the vehicle.
+- Applies on search, category, brand and make pages and the vehicle picker's "shop parts" link.
+  It is the same `condition` parameter the filter panel already uses, so the URL stays the
+  source of truth and a shared link shows what the sender saw.
+- Always visible as a removable chip. A page that is empty only because of it says so and offers
+  "Show all conditions".
+- Not applied to a part-number search: a number that exists must never be hidden by a remembered
+  preference. The page says "Showing all conditions for a part number" instead.
+- Same control and logic on phone and desktop.
+- Canonical URLs and indexing rules do not change: a condition-filtered category page keeps its
+  canonical to the unfiltered page, as filtered pages do today.
+- Files: `Header.tsx`, a small context beside the vehicle one, `lib/filter-params.ts`,
+  `lib/taxonomy.ts`, `app/search/page.tsx`, `TaxonomyLanding.tsx`.
+- Open question for you: whether Remanufactured (9 offers) gets its own position or sits under New.
+  I would leave it out of the header control and keep it in the filter panel.
+
+#### B2. Vehicle and part understood in one search (no reindex)
+
+- Run the parser on the storefront route. Make, model, chassis code and year become a **vehicle
+  scope**; side, position and condition become filters; the rest is the part text.
+- Each reading is a removable chip: "Mercedes-Benz S-Class (W222)", "Left", "Used". Removing a
+  chip removes that reading, and "search exactly as typed" turns all of it off, as slice 10
+  does for condition words.
+- The vehicle scope is not a title-word match. A part is in scope if its title names the model
+  or one of its known aliases, or its make field and title agree, or it has a fitment row for a
+  configuration of that model (and year, when one was typed).
+- Nothing in scope gets a fit label from this. The label still comes only from the approved
+  sources. The page heading says "Parts listed for", not "Parts that fit".
+- When the model has nothing: say "No door handles listed for Nissan Sunny" and offer the same
+  part for the make (14 Nissan door handles) as a stated, clickable step. This uses the slice 3
+  relaxation rules; the vehicle is dropped last, never silently.
+- Model names and chassis codes come from the vehicle tables the picker already reads, plus a
+  short reviewed list of GCC names and chassis codes that the tables lack (Sunny, Tiida, Yukon,
+  Prado, LX570, J200, Y62, W213, W222). The hand list in `automotive-vocabulary.ts` stays for
+  aliases only.
+- Brand in a query ("brembo brake disc bmw") is held as a brand filter chip, using the slice 5
+  rule that tells a parts brand from a vehicle make. Brand spelling variants ("lemfoerder") map
+  to the stored brand.
+- Ranking order, each step explainable from `_name` tags already on the clauses: part number,
+  then vehicle scope by fitment row, then vehicle scope by title, then text.
+- Tests: the 13 vehicle-plus-part audit queries become fixtures with their expected reading;
+  parser unit tests for each new alias; no-match wording tests.
+- Files: `opensearch.service.ts`, `query/query-parser.ts`, `query/automotive-vocabulary.ts`,
+  `vehicle/vehicle.service.ts`, `app/search/page.tsx`, `components/SearchNoMatch.tsx`,
+  `lib/types.ts`.
+- Limit without the reindex: there is no model field in the storefront index, so scope by title
+  depends on the title naming the model. B3 adds the field and B2's scope picks it up without
+  a rewrite.
+
+#### B0. Read-only database check (needs approval, changes nothing)
+
+Five counts from the production database, one script, no writes:
+
+1. Fitment rows by source and evidence level: how many parts would be "confirmed" and how many
+   "possible" under decision D4.
+2. Part-number rows by type: how many interchange and superseded numbers exist to index.
+3. Parts whose fitment flags mark them universal.
+4. Search outbox rows that are pending or failed.
+5. Requests to `/v1/search` in the last 30 days of nginx logs, to confirm nothing depends on it.
+
+These size B3 and B5. They can run any time before B3.
+
+#### B3. Build `canonical_parts_v4` beside the live indexes
+
+**Mapping.** Every field `browseParts`, `suggest`, the vehicle catalogue and the facets read
+today keeps its name, type and analyser, so the route runs on v4 unchanged. Added:
+
+| Field | Purpose | Replaces |
+|---|---|---|
+| `searchNumbers` (+ prefix sub-field) | every number on the part, normalised, on all parts | the regular-expression probes of slice 1 and slice 11 |
+| `interchangeNumbers`, `supersededNumbers` | cross-references by role | empty today |
+| `offers.priceAed`, `minPriceAed` | price in one currency | the sort script of slice 8 and the per-currency ranges of slice 9 |
+| `conditions` | part-level condition roll-up | nested aggregation for the facet |
+| `vehicleMakes`, `vehicleModels`, `vehicleYears` | cleaned vehicle names from fitment rows and compatibility rows | title-only matching |
+| `fitmentsConfirmed` | configurations with an approved source | today's mixed `fitments` |
+| `fitmentsPossible` | configurations from other fitment rows | not indexed anywhere today |
+| `universal` | set only where the data already flags it | nothing |
+| `partTypeKey`, `side`, `positions` | from the existing title classifier, with the `salvage_oem` leak fixed | nothing |
+| `brandKind` | parts brand or vehicle make, by the slice 5 rule | computed per card today |
+| `title.stem` | stemmed copy for later ranking work | nothing; `title` itself keeps today's analyser |
+
+`fitments` stays, with one definition: approved source only, the same as `fitmentsConfirmed`.
+That changes the vehicle filter's contents, so it is listed as an expected difference in the
+parity report with the count from B0.
+
+The manufacturer number is cleaned by the existing rule (`identifier-sanitize.util.ts`), which
+removes the 12,289 `USED` values. Descriptions are not indexed: they are not searched today and
+some carry seller text (finding F13).
+
+**One builder.** `search-document.builder.ts` becomes the only place a search document is made.
+The loader gains the fitment source, part-number rows and the vehicle names. The mjs script's
+hand-copied rules go away.
+
+**Rebuild job.** A new CLI in the API image, run as a standalone container on the app network,
+not `docker exec`. It reads Postgres and writes only to `canonical_parts_v4`. It does not assign
+slugs or write to the database. At the measured rate of the last rebuild (about 440 parts a
+second) the catalogue takes minutes; the real figure gets recorded on the day.
+
+**Keeping v4 current while it is checked.** The live writers keep writing the old shapes to the
+old indexes. A flag makes the outbox indexer write v4 as well. After the bulk run, a catch-up
+pass re-indexes parts changed since it started.
+
+**Parity report (read-only, before any switch).** The same compiled `browseParts` run against
+the old index and v4:
+
+- the 102 audit queries, each with no filter and with a condition, a brand and a price range;
+- every category, brand and make landing page's filter;
+- 200 vehicle configurations sampled from the picker, plus the picker's counts;
+- autocomplete for 50 prefixes.
+
+Pass means equal totals and the same first page of ids. Every difference is listed with its
+cause. Expected ones: the vehicle filter (above), and nothing else.
+
+Approval needed: deploying the API with the new builder and CLI (no live behaviour change),
+creating the index, running the job.
+
+#### B4. Switch the storefront to v4
+
+- `browseParts`, `suggest`, the facets and the vehicle catalogue read through an alias.
+  Switching is an alias change; switching back is the same change reversed, in seconds, with no
+  deploy.
+- After the switch, in separate small commits, each re-checked against the parity set: price sort
+  and filter use `priceAed`; number matching uses `searchNumbers`; the condition facet uses the
+  roll-up. Each removes a workaround and should make the query cheaper.
+- The four direct `indexPart` call sites (`uploads.service.ts`, `ingestion.processor.ts`,
+  `inventory.controller.ts`, `admin-listings.service.ts`) already enqueue the outbox as well.
+  They keep writing the old index during a seven-day rollback window, then the direct calls are
+  removed.
+- Scripts that name an index (`reindex-active-from-db.mjs`, `reindex-gen-enhanced.mjs`,
+  `reindex-dxb-imaged-parts.py`, `backfill-has-image.cli.ts`, `reindex-legacy.cli.ts`) are
+  pointed at the alias or retired. The RealTrack listing push is checked end to end: a pushed
+  listing must appear in v4 through the outbox.
+- After the window: delete `canonical_parts` and `canonical_parts_v3`. That is a data deletion
+  and gets its own approval.
+- Docs: `docs/apps/api.md`, `docs/decisions.md`, and the two memory notes that describe two
+  indexes.
+
+#### B5. Vehicle mode in tiers (needs D4)
+
+With a vehicle selected, one result list in a fixed order, with one set of totals, facets, sort
+and pages:
+
+1. **Confirmed fit**: approved source. The only tier that gets a positive label.
+2. **Possible match, confirm before ordering**: other fitment rows. No positive label.
+3. **Universal**: only parts the data flags.
+4. **No fitment data**: hidden by default behind "Also show parts with no fitment data (n)".
+
+- A "Fit" facet (confirmed, possible, universal) follows the filter rule like any other facet.
+- A buyer-chosen sort (price, newest) applies within the whole list; tier order is the default
+  "best match" only. The tier is shown on every card either way.
+- The heading states the split: "38 confirmed, 112 possible for your 2018 Camry 2.5L".
+- B2's vehicle scope uses the same tiers once this is in.
+- If D4 is declined, tier 2 is not shown and the mode stays as it is today.
+
+#### B6. Grouped autocomplete
+
+- Groups, in this order: part numbers (prefix match on `searchNumbers`, from six characters, the
+  same rule as slice 11), vehicles (make and model), part types, categories, brands.
+- Links go to canonical pages: a brand to its brand page, a make to its make page, a category to
+  its category page, a number to the search for that number. No redirect hops.
+- Brand names come from the cleaned brand field with `brandKind`, which removes "LAND CRUISER"
+  and "ACADIA" from the brand group.
+- A misspelt prefix ("toyta") offers the corrected word, using the slice 3 suggester.
+- Same component and behaviour on phone and desktop. Keyboard and screen-reader behaviour of the
+  existing combobox is kept.
+
+#### B7. Arabic and transliterated queries (needs D3 and a reviewer)
+
+- Query-time only. The catalogue has one title in Arabic script, so nothing needs indexing.
+- A reviewed dictionary: vehicle makes, the models sold in the GCC, and about 150 part names in
+  Arabic and in common Latin spellings ("kamri", "landcruzer"), each mapped to the English term.
+- The page states the reading: "Searched for: headlight Land Cruiser", with the typed text kept
+  in the box and an "as typed" link.
+- A word the dictionary does not know is left alone and reported by the slice 3 no-match rules.
+  Nothing is guessed.
+- The interface stays English. A right-to-left interface is a separate project.
+- I can draft the list from the catalogue's top makes, models and part types. A Gulf Arabic
+  speaker in the trade has to review it before it ships; I cannot verify it myself.
+
+### 8.5 Order and reasons
+
+B1 → B2 → B0 → B3 → B4 → B5 → B6, with B7 whenever D3 and a reviewer are in place.
+
+- B1 and B2 are what buyers will notice, need no production change beyond a normal deploy, and
+  carry over to v4 unchanged.
+- B3 and B4 change nothing a buyer sees. Their value is that there is one index with one
+  meaning, and that B5 and B6 become possible.
+- B5 depends on fields that exist nowhere today.
+
+Rough total: four to five weeks of work, of which B1 and B2 are about a week and a half.
+
+### 8.6 What each step needs from you
+
+| Step | Approval or decision |
+|---|---|
+| B1, B2, B7 | the usual per-slice deploy approval |
+| B0 | approval to run a read-only script against the production database and read nginx logs |
+| B3 | approval to deploy the API, create `canonical_parts_v4` and run the rebuild container |
+| B4 | approval to switch the alias; later, a separate approval to delete the two old indexes |
+| B5 | decision D4 (show "possible match" parts in a second tier) |
+| B7 | decision D3, and a named reviewer for the Arabic list |
+| D5 | changed recommendation: keep the storefront route, replace its index, retire the second index |
+
+### 8.7 Risks
+
+| Risk | Handling |
+|---|---|
+| The switch changes results | Parity report first; alias switch-back in seconds; old indexes kept current for seven days |
+| The vehicle filter shrinks when `fitments` means approved sources only | B0 gives the number before anything is built. If it is small, B5's "possible" tier is what keeps vehicle mode useful, which makes D4 the deciding question |
+| RealTrack pushes or bulk scripts write to an index nothing reads | Script sweep in B4; an end-to-end push test before the old writers are removed |
+| The parser misreads a query (a model name that is also a word) | Every reading is a visible, removable chip; "as typed" link; fixtures from the audit set |
+| A remembered condition hides stock | Always-visible chip, stated empty state, never applied to part numbers |
+| FX rates change after prices are indexed in AED | USD, SAR and AED are pegged; a rate change for other currencies needs a re-run of the rebuild job, which is minutes |
+
+### 8.8 Not in Stage B
+
+- Collapsing duplicate listings into one card. It changes totals and belongs with the data
+  repair in C1.
+- Product page content (C3) and trade accounts (C4).
+- Relabelling new parts marked used (C1). Until then two audit queries stay partial.
+
+### 8.9 Not verified in this planning pass
+
+- The database counts in B0. The fitment and part-number figures above come from the indexes,
+  not from the source tables.
+- Whether anything outside the storefront calls `/v1/search`.
+- The rebuild time on the current server; the 440 parts a second figure is from August.

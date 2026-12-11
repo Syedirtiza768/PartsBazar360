@@ -14,6 +14,8 @@ import { Spinner } from "@repo/ui/spinner";
 import { pushRecentSearch, getRecentSearches } from "@/lib/recent";
 import { useCurrency } from "@/lib/currency-context";
 import { useSearchSuggestions } from "@/lib/use-search-suggestions";
+import { mayBePartNumberQuery } from "@repo/catalog-contracts";
+import { useConditionPreference } from "@/lib/condition-context";
 
 const IMG_PROXY = process.env.NEXT_PUBLIC_IMG_PROXY_BASE || "/img-proxy/";
 
@@ -49,6 +51,7 @@ function Highlight({ text, q }: { text: string; q: string }) {
 
 export function HeroSearch() {
   const router = useRouter();
+  const { preference: conditionPreference } = useConditionPreference();
   const { format } = useCurrency();
   const [open, setOpen] = useState(false);
   const [recents, setRecents] = useState<string[]>([]);
@@ -103,12 +106,17 @@ export function HeroSearch() {
       if (brand) params.set("brand", brand);
       if (make) params.set("make", make);
       if (sourceTag) params.set("sourceTag", sourceTag);
+      // Same rule as the header search: the remembered condition travels with
+      // the search, except with something that may be a part number.
+      if (conditionPreference && !mayBePartNumberQuery(clean)) {
+        params.set("condition", conditionPreference);
+      }
       setOpen(false);
       reset();
       setQuery("");
       router.push(`/search${params.size ? `?${params.toString()}` : ""}`);
     },
-    [router, reset, setQuery],
+    [router, reset, setQuery, conditionPreference],
   );
 
   const navigateToPart = useCallback(

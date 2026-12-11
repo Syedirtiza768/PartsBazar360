@@ -2,6 +2,37 @@
 
 **Last reviewed:** 2026-12-10
 
+## 2026-12-10 — The header's All / New / Used choice is a URL filter, not hidden state
+
+**Context:** the brief asks for a persistent condition control. A choice that is remembered and
+applied out of sight would break two rules the storefront already keeps: filter state lives in
+the URL, and a buyer must always be able to see why a list is short.
+
+**Decision:** the choice is kept on the device (`pb360_condition_v1`) and applied as the
+ordinary `condition` URL parameter. The rules are in
+`packages/catalog-contracts/src/condition-preference.ts` (`decideConditionSync`):
+
+- Only the header control turns the choice on. Filtering one page from the filter panel does not
+  start filtering every other page.
+- Arriving at a listing with a choice set and no condition in the URL adds it. Search boxes, the
+  header's category links and the vehicle picker add it up front; any other link is caught by
+  the listing page, which reloads itself with the condition (a replace, so Back does not return
+  to the unfiltered page).
+- Never applied to a part-number search. The page says so. The buyer can still filter it by hand.
+- Removing the condition filter on a listing, by the chip, the panel, "Clear filters" or Back,
+  turns the choice off. Changing it in the panel to the other value changes the choice.
+- A link that arrives with its own condition (a shared link, or "used alternator" read as the
+  Used filter) is shown as it is and does not change the choice.
+- An empty listing with a condition filter counts the same listing in all conditions and offers it.
+
+The header shows what the page is filtered by on a listing, and the remembered choice elsewhere.
+Server-rendered links never carry the parameter, because the choice is read after the page loads;
+canonical URLs and indexing rules are unchanged. Remanufactured (9 offers) has no position in the
+header control and stays in the filter panel.
+
+**Not done:** the choice is not synced to an account, and related parts on a product page do not
+follow it.
+
 ## 2026-12-10 — A partial part number gets suggestions, never a silent completion
 
 **Context:** a search that is only a part number is never loosened, so an unknown number reports

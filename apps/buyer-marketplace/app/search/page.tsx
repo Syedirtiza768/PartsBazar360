@@ -21,6 +21,10 @@ import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { Pagination } from "@/components/Pagination";
 import { VehicleModeBanner } from "@/components/VehicleModeBanner";
 import { VehicleScopeLink } from "@/components/VehicleScopeLink";
+import {
+  AllConditionsLink,
+  ConditionListingSync,
+} from "@/components/ConditionControl";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { searchCrumbs } from "@/lib/search-crumbs";
 import {
@@ -374,6 +378,13 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
         ) : (
           <VehicleScopeLink params={paramsShape} />
         )}
+        {/* Keeps this page and the header's All / New / Used choice in step.
+            Never applied to a part-number search. */}
+        <ConditionListingSync
+          path="/search"
+          params={paramsShape}
+          applicable={!isIdentifierQuery}
+        />
         <div className="min-w-0">
           <h1 className="text-balance text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
             {heading}
@@ -479,6 +490,14 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 
       <div className="pt-6">
         <div className="min-w-0">
+          {results && results.items.length === 0 && params.condition && (
+            <AllConditionsLink
+              countParams={paramsShape}
+              href={buildHref(paramsShape, { condition: undefined })}
+              condition={params.condition}
+              className="mb-4"
+            />
+          )}
           {results === null ? (
             <EmptyState
               variant="page"

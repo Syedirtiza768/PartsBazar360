@@ -46,6 +46,21 @@ should also use `transaction_id` as its idempotency key.
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
 
+## 2026-12-10 header condition control (All / New / Used)
+
+- `components/ConditionControl.tsx`: `ConditionControl` (the header control, second header row,
+  same on phone and desktop), `ConditionListingSync` (rendered by `app/search/page.tsx` and
+  `TaxonomyLanding.tsx`; keeps the page and the choice in step) and `AllConditionsLink` (empty
+  listing with a condition filter: "n parts are listed in other conditions").
+- `lib/condition-context.tsx`: `ConditionPreferenceProvider` in the root layout. Device key
+  `pb360_condition_v1` (`NEW`, `USED` or absent).
+- Entry points that carry the choice: header search and `HeroSearch` (not for a possible part
+  number, `mayBePartNumberQuery`), header category links and "See all", the menu's "Shop all
+  parts", and the vehicle picker's shop link.
+- On phones the second header row wraps: vehicle and condition on one line, the category rail on
+  the next.
+- Rules and the reasons for them: `docs/decisions.md`, same date.
+
 ## 2026-12-10 partial part numbers
 
 The "No listing carries …" state on the search page shows `SearchNumberSuggestions`

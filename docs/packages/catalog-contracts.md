@@ -59,3 +59,11 @@ then requires an approved exact-application source. MVL vehicle identity,
 title parsing, seller declarations and other broad compatibility sources do
 not satisfy it. API projections derive the public `verified` boolean from this
 helper and do not expose the raw internal source string.
+
+## 2026-12-10 condition preference rules
+
+`src/condition-preference.ts`: the rules behind the storefront header's All / New / Used choice.
+`decideConditionSync` (what a listing page does about the remembered choice),
+`conditionControlValue` (what the header shows), `listingScopeKey`, `readUrlCondition`,
+`mayBePartNumberQuery` and `withConditionPreference`. Tested in
+`apps/api/src/modules/search/condition-preference.spec.ts`.

@@ -24,6 +24,10 @@ import {
 import { SeoLinkCloud } from "@/components/SeoLinkCloud";
 import { SortSelect } from "@/components/SortSelect";
 import { VehicleScopeLink } from "@/components/VehicleScopeLink";
+import {
+  AllConditionsLink,
+  ConditionListingSync,
+} from "@/components/ConditionControl";
 import { taxonomySeo } from "@/lib/seo";
 import s from "@/components/atelier/atelier.module.css";
 import type { FacetsResponse } from "@/lib/types";
@@ -269,11 +273,32 @@ export async function TaxonomyLanding({
           /search, so this page's canonical URL never gains a vehicle parameter. */}
       <VehicleScopeLink params={filterParams} className="mt-[var(--lx-s1)]" />
 
+      {/* Keeps this page and the header's All / New / Used choice in step. The
+          condition is a query parameter; the canonical URL does not change. */}
+      <ConditionListingSync
+        path={taxonomyBasePath}
+        params={rawFilterParams}
+        applicable
+        className="mt-[var(--lx-s1)]"
+      />
+
       <section aria-label="Listings" className="pt-[var(--lx-s1)]">
         {filteredToNothing ? (
           <>
             {/* This URL was a 404 before; keep it out of the index. */}
             <meta name="robots" content="noindex, follow" />
+            {rawFilterParams.condition && (
+              <AllConditionsLink
+                countParams={filterParams}
+                href={buildHref(
+                  rawFilterParams,
+                  { condition: undefined },
+                  taxonomyBasePath,
+                )}
+                condition={rawFilterParams.condition}
+                className="mb-4"
+              />
+            )}
             <EmptyState
               variant="page"
               icon={<SearchIcon />}

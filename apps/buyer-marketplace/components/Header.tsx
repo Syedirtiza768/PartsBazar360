@@ -29,6 +29,12 @@ import { Sheet } from "@repo/ui/sheet";
 import { Spinner } from "@repo/ui/spinner";
 import { useCart } from "@/lib/cart-context";
 import { useGarage, vehicleShortLabel } from "@/lib/garage-context";
+import {
+  mayBePartNumberQuery,
+  withConditionPreference,
+} from "@repo/catalog-contracts";
+import { useConditionPreference } from "@/lib/condition-context";
+import { ConditionControl } from "@/components/ConditionControl";
 import { useWatchlist } from "@/lib/watchlist-context";
 import { useAuth } from "@/lib/auth-context";
 import { clearRecentSearches, getRecentSearches, pushRecentSearch } from "@/lib/recent";
@@ -76,6 +82,7 @@ function SearchBox({ categories }: { categories: Facet[] }) {
   const router = useRouter();
   const searchId = useId();
   const { format } = useCurrency();
+  const { preference: conditionPreference } = useConditionPreference();
   const [open, setOpen] = useState(false);
   const [recents, setRecents] = useState<string[]>([]);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -129,12 +136,18 @@ function SearchBox({ categories }: { categories: Facet[] }) {
       if (brand) params.set("brand", brand);
       if (make) params.set("make", make);
       if (sourceTag) params.set("sourceTag", sourceTag);
+      // The remembered All / New / Used choice travels with the search, but
+      // never with something that may be a part number: a number that is
+      // listed must not be hidden by a saved preference.
+      if (conditionPreference && !mayBePartNumberQuery(clean)) {
+        params.set("condition", conditionPreference);
+      }
       setOpen(false);
       reset();
       setQuery("");
       router.push(`/search${params.size ? `?${params.toString()}` : ""}`);
     },
-    [router, reset, setQuery],
+    [router, reset, setQuery, conditionPreference],
   );
 
   const navigateToPart = useCallback(
@@ -668,24 +681,32 @@ export function Header({ categories }: { categories: HeaderFacet[] }) {
   const pathname = usePathname();
   const { itemCount } = useCart();
   const { activeVehicle } = useGarage();
+  const { preference: conditionPreference } = useConditionPreference();
   const { count: watchCount } = useWatchlist();
   const { user, ready: authReady, isAuthenticated, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => setMobileOpen(false), [pathname]);
 
-  const categoryLinks = categories.length
-    ? categories.slice(0, 12).map((item) => ({
-        name: item.name,
-        href: item.href ?? categoryGroupPath(item.name),
-      }))
-    : ["Engine", "Transmission", "Brakes", "Suspension", "Electrical", "Cooling", "Body", "Lighting"].map((name) => ({
-        name,
-        href: categoryGroupPath(name),
-      }));
+  // Category and "all parts" links open with the remembered condition. It is
+  // null until device storage is read, so the server-rendered links (the ones
+  // a crawler sees) never carry it.
+  const listingHref = (href: string) =>
+    withConditionPreference(href, conditionPreference);
+  const categoryLinks = (
+    categories.length
+      ? categories.slice(0, 12).map((item) => ({
+          name: item.name,
+          href: item.href ?? categoryGroupPath(item.name),
+        }))
+      : ["Engine", "Transmission", "Brakes", "Suspension", "Electrical", "Cooling", "Body", "Lighting"].map((name) => ({
+          name,
+          href: categoryGroupPath(name),
+        }))
+  ).map((link) => ({ ...link, href: listingHref(link.href) }));
   const mobileLinks: Array<[string, string]> = [
     ["/", "Home"],
-    ["/search", "Shop all parts"],
+    [listingHref("/search"), "Shop all parts"],
     ["/garage", "My garage"],
     ["/watchlist", "Watchlist"],
     ["/account/purchases", "Purchases"],
@@ -782,10 +803,12 @@ export function Header({ categories }: { categories: HeaderFacet[] }) {
       </header>
 
       <div className="border-b border-stone-300 bg-canvas">
-        <div className="mx-auto flex max-w-wide items-stretch gutter">
+        {/* Phones: vehicle and condition share the first line and the
+            category rail takes the second. From 640 px all three share one. */}
+        <div className="mx-auto flex max-w-wide flex-wrap items-stretch gutter sm:flex-nowrap">
           <Link
             href="/garage"
-            className="flex min-h-11 max-w-[55%] shrink-0 items-center gap-2 border-r border-stone-300 pr-4 text-[11px] font-medium uppercase tracking-[0.12em] text-graphite-950 transition-colors hover:text-signal-700 sm:max-w-none sm:pr-6"
+            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 pr-3 text-[11px] font-medium uppercase tracking-[0.12em] text-graphite-950 transition-colors hover:text-signal-700 sm:flex-none sm:border-r sm:border-stone-300 sm:pr-6"
           >
                         <CarIcon className="h-4 w-4 shrink-0" />
             <span className="truncate">
@@ -795,9 +818,10 @@ export function Header({ categories }: { categories: HeaderFacet[] }) {
               {activeVehicle ? "Change" : "Check fitment"}
             </span>
           </Link>
+          <ConditionControl className="border-l border-stone-300 pl-1 sm:border-l-0 sm:border-r sm:px-2" />
           <nav
             aria-label="Parts categories"
-            className="scroll-rail min-w-0 flex-1 [mask-image:linear-gradient(to_right,black_calc(100%_-_3rem),transparent)]"
+            className="scroll-rail min-w-0 basis-full border-t border-stone-300 [mask-image:linear-gradient(to_right,black_calc(100%_-_3rem),transparent)] sm:flex-1 sm:basis-auto sm:border-t-0"
           >
             {categoryLinks.map((category) => (
               <Link
@@ -809,7 +833,7 @@ export function Header({ categories }: { categories: HeaderFacet[] }) {
               </Link>
             ))}
             <Link
-              href="/search"
+              href={listingHref("/search")}
               className="flex min-h-11 shrink-0 items-center px-3 text-[11px] font-medium uppercase tracking-[0.12em] text-graphite-950 underline decoration-graphite-950/30 underline-offset-4 transition-colors hover:decoration-graphite-950 sm:px-4"
             >
               See all
