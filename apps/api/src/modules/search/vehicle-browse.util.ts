@@ -44,6 +44,8 @@ export interface VehicleReadingSummary {
   words: string[];
   /** True when the typed year only orders the results. */
   yearIsPreference: boolean;
+  /** Typed words that only order the results ("oem", "genuine"). */
+  preferredWords?: string[];
   /**
    * Present when nothing is listed for the vehicle: the same part for the
    * make, and for any vehicle, each with the count a search for it returns.
@@ -65,6 +67,9 @@ export function summariseReading(
     ...(reading.year != null ? { year: reading.year } : {}),
     words: reading.words,
     yearIsPreference: reading.yearIsPreference,
+    ...(reading.preferredWords.length
+      ? { preferredWords: reading.preferredWords }
+      : {}),
     ...(wider?.length ? { wider } : {}),
   };
 }

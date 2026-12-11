@@ -1,6 +1,6 @@
 # buyer-marketplace
 
-**Last reviewed:** 2026-12-11
+**Last reviewed:** 2026-12-12
 
 Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-marketplace`, Next.js, dev port 3000.
 
@@ -58,7 +58,9 @@ When the API returns `vehicleReading`, the search page shows:
 - `SearchNoVehicleMatch` when nothing is listed for the vehicle: the same part for the make and
   for any vehicle with counts, and a sourcing link.
 
-The page heading and URL keep the search as typed.
+The note also says which words only order the results (a typed year; "oem", "genuine"), and
+says "under Best match" when the buyer has chosen another sort. The page heading and URL keep
+the search as typed.
 
 ## 2026-12-10 header condition control (All / New / Used)
 

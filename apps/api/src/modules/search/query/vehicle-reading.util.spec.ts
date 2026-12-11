@@ -174,7 +174,9 @@ describe('readVehicleQuery: what is read', () => {
     ]);
     // The 2019 configuration and a title saying 2019 are only ranked first.
     expect(fitments(r.scope.boosts)).toEqual(['camry-2018']);
-    expect(text(r.scope.boosts)).toContain('"query":"2019"');
+    expect(text(r.scope.boosts)).toContain('"title":"2019"');
+    // A preference is a fixed weight: it cannot be outscored by a wordier title.
+    expect(text(r.scope.boosts)).toContain('constant_score');
   });
 
   it('reads a chassis code as its model line and generation years', () => {
@@ -231,7 +233,7 @@ describe('readVehicleQuery: what is read', () => {
       'c300-2018',
     ]);
     // The typed designation only orders the results.
-    expect(text(r.scope.boosts)).toContain('"query":"c200"');
+    expect(text(r.scope.boosts)).toContain('"title":"c200"');
   });
 
   it('reads a designation on its own as that model only', () => {
@@ -275,6 +277,23 @@ describe('readVehicleQuery: what is read', () => {
     expect(r.label).toBe('BMW');
     expect(text(r.scope.filter)).toContain('makes.keyword');
     expect(r.makeOnly).toBeUndefined();
+  });
+
+  it('lets a word about origin order the results instead of requiring it in the title', () => {
+    const r = read('oem bmw water pump')!;
+    expect(r.text).toBe('water pump');
+    expect(r.preferredWords).toEqual(['oem']);
+    expect(text(r.scope.boosts)).toContain('"title":"oem"');
+    expect(text(r.scope.filter)).not.toContain('oem');
+    const genuine = read('genuine toyota camry oil filter')!;
+    expect(genuine.text).toBe('oil filter');
+    expect(genuine.preferredWords).toEqual(['genuine']);
+    // The make-wide fallback keeps the same preference.
+    expect(text(genuine.makeOnly?.scope.boosts)).toContain('"title":"genuine"');
+    // Nothing but the origin word left: not a part, so nothing is read.
+    expect(read('genuine toyota')).toBeNull();
+    // No such word: none listed.
+    expect(read('toyota camry oil filter')!.preferredWords).toEqual([]);
   });
 
   it('drops joining words from the part text', () => {

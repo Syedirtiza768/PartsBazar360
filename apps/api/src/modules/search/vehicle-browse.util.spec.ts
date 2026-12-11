@@ -95,6 +95,14 @@ describe('browsePartsReadingVehicle', () => {
       words: ['nissan', 'sunny'],
       yearIsPreference: false,
     });
+    // Words that only order results are reported when there are any.
+    const oem = await browsePartsReadingVehicle(
+      search,
+      { q: 'oem nissan sunny door handle' },
+      lexicon,
+    );
+    expect(oem.vehicleReading?.text).toBe('door handle');
+    expect(oem.vehicleReading?.preferredWords).toEqual(['oem']);
     // The search clause is not part of what the buyer is sent.
     expect(JSON.stringify(result.vehicleReading)).not.toContain('fitments');
   });
@@ -160,7 +168,7 @@ describe('browsePartsReadingVehicle', () => {
   });
 
   it('with a make alone, tries a shorter search inside the make before leaving it', async () => {
-    // "genuine nissan oil filter": no title says "genuine".
+    // "red nissan oil filter": no title has all three words.
     const calls: any[] = [];
     const search = {
       browseParts: async (options: any) => {
@@ -181,12 +189,12 @@ describe('browsePartsReadingVehicle', () => {
     };
     const result = await browsePartsReadingVehicle(
       search,
-      { q: 'genuine nissan oil filter' },
+      { q: 'red nissan oil filter' },
       lexicon,
     );
     // One request, with the usual help allowed, still scoped to the make.
     expect(calls).toHaveLength(1);
-    expect(calls[0].q).toBe('genuine oil filter');
+    expect(calls[0].q).toBe('red oil filter');
     expect(calls[0].relaxOnNoMatch).toBeUndefined();
     expect(calls[0].vehicleScope).toBeDefined();
     expect(result.total).toBe(6);
@@ -218,7 +226,7 @@ describe('browsePartsReadingVehicle', () => {
     };
     const result = await browsePartsReadingVehicle(
       search,
-      { q: 'genuine nissan oil filter' },
+      { q: 'red nissan oil filter' },
       lexicon,
     );
     expect(result.relaxation?.alternatives).toEqual([

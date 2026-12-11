@@ -140,10 +140,14 @@ export function SearchReadAsFilter({
 export function SearchReadAsVehicle({
   reading,
   params,
+  bestMatch,
 }: {
   reading: VehicleReading;
   params: SearchParamsShape;
+  /** False when the buyer chose a price or newest order. */
+  bestMatch: boolean;
 }) {
+  const first = bestMatch ? "come first" : "come first under Best match";
   return (
     <p className="text-xs text-graphite-600">
       Read “{reading.words.join(" ")}” as{" "}
@@ -151,7 +155,10 @@ export function SearchReadAsVehicle({
       These are parts listed for it, by title or compatibility data; check the
       listing before ordering.
       {reading.yearIsPreference && reading.year
-        ? ` Listings with ${reading.year} in the title or compatibility data come first; the rest are for other years of the model.`
+        ? ` Listings with ${reading.year} in the title or compatibility data ${first}; the rest are for other years of the model.`
+        : ""}
+      {reading.preferredWords?.length
+        ? ` Listings that say ${quoteList(reading.preferredWords)} ${first}; the word is not required. Use the Genuine / Aftermarket filter to narrow by origin.`
         : ""}{" "}
       <Link
         href={buildHref(params, { q: reading.typed, synonyms: "off" })}

@@ -1,6 +1,6 @@
 # Decision log
 
-**Last reviewed:** 2026-12-11
+**Last reviewed:** 2026-12-12
 
 ## 2026-12-11 — A vehicle typed into a search becomes the scope, and is the last thing given up
 
@@ -37,6 +37,13 @@ storefront shows it as two removable chips, vehicle and part, with a note and an
   for any vehicle, with counts. Another vehicle's parts are never shown in their place. Only if
   the part is listed nowhere does spelling and shorter-search help run, still inside the vehicle.
   With a make alone the order is reversed, because the words are then the likelier problem.
+- **Words about origin order results.** Inside a reading, "oem", "oe", "genuine" and "original"
+  are not required in the title; listings that say them rank first and the page says so. Sellers
+  rarely write these words, and once the make left the text they had become required: "oem bmw
+  water pump" fell from 132 listings to 2. Added 2026-12-12 after the audit re-run.
+- **Preferences are strict.** A typed year, an origin word and a typed designation are fixed
+  weights (`constant_score`), so every listing that has one ranks above every listing that does
+  not, under Best match. They never change which listings match.
 - **Off switches.** "Use my exact words" (`synonyms=off`) turns the reading off. A vehicle
   chosen in the picker (`vehicleConfigId`) is already the scope, so nothing is read.
 - The reading needs the vehicle catalogue, which the API builds on first use (about 10 s after a

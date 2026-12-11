@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is on `main` (commit `3456594`) and was deployed the same day. Slice 11 (suggestions for a partial part number) is on `main` (commit `9c0430c`) and was deployed the same day. Stage B slice B1 (the header's All / New / Used control) is on `main` (commit `05ceb88`) and was deployed on 2026-12-11. Slice B2 (a vehicle read out of the search) is implemented on the branch for vehicles only and is not committed or deployed.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is on `main` (commit `3456594`) and was deployed the same day. Slice 11 (suggestions for a partial part number) is on `main` (commit `9c0430c`) and was deployed the same day. Stage B slice B1 (the header's All / New / Used control) is on `main` (commit `05ceb88`) and was deployed on 2026-12-11. Slice B2 (a vehicle read out of the search) is on `main` (commit `eca0990`) and was deployed on 2026-12-12; a follow-up fix for origin words is on the branch and is not committed or deployed.
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -981,7 +981,7 @@ were not restarted, no reindex or data change). Checked on the live site afterwa
 
 Not tested: real devices, Safari, screen readers; two tabs changing the choice at once.
 
-### Slice B2: vehicle and part in one search (implemented for vehicles, not deployed)
+### Slice B2: vehicle and part in one search (vehicles; deployed 2026-12-12)
 
 Section 8.4, slice B2. API and storefront. Rules: `docs/decisions.md`, 2026-12-11.
 
@@ -1037,9 +1037,34 @@ Known limits:
   Switch" under S-Class W222). They are shown as listed, with no fit label.
 - A misspelt part with a model that has nothing ("nissan sunny dor handel") gets a plain zero.
 
-Not tested: the running API. The vehicle names are looked up through `ModuleRef` at run time,
-which only a deploy exercises; if it fails, searches run as typed, as today. Also not tested:
-the first seconds after a restart, real devices, Safari, screen readers.
+**Deployed 2026-12-12** with `./update.sh api buyer-marketplace` (commit `eca0990`; the worker was
+not restarted, no reindex or data change). Before the deploy the run-time lookup of the vehicle
+names was checked by booting the search controller in a Nest test container. Checked on the
+live site afterwards (`live-b2-out.txt`):
+
+- 27 searches return what the read-only run returned. For each, the count-only request gives
+  the same total, and all 8 offered alternatives return exactly the count shown.
+- The first search 33 seconds after the restart already carried a reading (1.5 s; later ones
+  about 0.3 s).
+- Storefront: typing "used headlight mercedes w222" gives the Used filter, the vehicle chip and
+  the part chip, 7 used parts, no fit label on any card. Removing the vehicle chip gives 1,239
+  used headlights. "nissan sunny door handle" at 375 px shows the no-vehicle page; its Nissan
+  button opens 18 parts. No console errors.
+- No seller field in any response checked.
+
+Audit set (`o1-afterB2.json`, `verdicts-afterB2.json`): 29 of 102 results changed. Scored on the
+storefront: **84 pass, 12 partial, 6 fail** (was 72, 20, 10). The six fails are the Arabic and
+transliterated queries.
+
+**Regression found by the re-run, fixed on the branch, not deployed:** "oem bmw water pump" fell
+from 132 to 2 and "genuine toyota oil filter" from 8 to 0, because "oem" and "genuine" became
+required in the title once the make left the text. Inside a reading these words now order the
+results instead (83 BMW water pumps with the OEM-titled ones first; 5 Toyota oil filters), and
+the page says so. The same change makes every stated ordering strict. Read-only replay:
+`vehicle-prov-out.txt`; all 948 API tests pass; both builds succeed.
+
+Not tested: real devices, Safari, screen readers. Search requests in the seconds before the
+vehicle names had loaded were not observed, because they had loaded by the first check.
 
 ---
 

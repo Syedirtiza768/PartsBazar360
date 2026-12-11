@@ -456,7 +456,11 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           vehicleReading={vehicleReading}
         />
         {vehicleReading && (
-          <SearchReadAsVehicle reading={vehicleReading} params={paramsShape} />
+          <SearchReadAsVehicle
+            reading={vehicleReading}
+            params={paramsShape}
+            bestMatch={!params.sort || params.sort === "relevance"}
+          />
         )}
         {readNumbers.length > 0 && results && results.total > 0 && (
           <p className="text-xs text-graphite-600">

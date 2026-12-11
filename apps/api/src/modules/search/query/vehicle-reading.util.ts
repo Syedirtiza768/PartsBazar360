@@ -265,6 +265,17 @@ const STOPWORDS = new Set([
   'suits',
 ]);
 
+/**
+ * Words that say where a part comes from. Sellers rarely put them in a title:
+ * a used original part is genuine without saying so. Before the vehicle was
+ * read out of a search these words could be skipped (any three of four words
+ * matched); with the make gone from the text they became required, and
+ * "oem bmw water pump" fell from 132 listings to the 2 whose titles say OEM.
+ * Inside a reading they order the results and are not required. The
+ * Genuine / Aftermarket filter is the way to narrow by origin.
+ */
+const ORIGIN_WORDS = new Set(['oem', 'oe', 'genuine', 'original']);
+
 /** Reviewed model name by make and key, to know which names need their make. */
 const CURATED_MODEL = new Map<string, string>();
 for (const [name, entry] of MODEL_LOOKUP) {
@@ -308,6 +319,8 @@ export interface VehicleReading {
   words: string[];
   /** True when a typed year only orders the results (see `scope.boosts`). */
   yearIsPreference: boolean;
+  /** Typed words that only order the results: "oem", "genuine". */
+  preferredWords: string[];
   scope: VehicleScope;
   /** The same part for the make alone, when a model or chassis was read. */
   makeOnly?: { label: string; query: string; scope: VehicleScope };
@@ -352,6 +365,16 @@ function findPhrase(
 function claim(taken: Set<number>, start: number, length: number) {
   for (let i = start; i < start + length; i++) taken.add(i);
 }
+
+/**
+ * A preference: every listing that matches is ranked above every listing that
+ * does not, whatever their text scores. Text relevance tops out near 30 for
+ * these searches, so the weights are set well above it. It never changes
+ * which listings match.
+ */
+const prefer = (query: any, weight: number, name: string) => ({
+  constant_score: { filter: query, boost: weight, _name: name },
+});
 
 const any = (clauses: any[]) =>
   clauses.length === 1
@@ -700,18 +723,26 @@ export function readVehicleQuery(
     }
   }
 
-  // 5. What is left is the part.
-  const rest = tokens.filter(
+  // 5. What is left is the part. Words about the part's origin order the
+  //    results instead of being required in the title (see ORIGIN_WORDS).
+  const left = tokens.filter(
     (token, index) => !taken.has(index) && !STOPWORDS.has(token.lower),
   );
+  const rest = left.filter((token) => !ORIGIN_WORDS.has(token.lower));
+  const preferredWords = left
+    .filter((token) => ORIGIN_WORDS.has(token.lower))
+    .map((token) => token.raw);
   if (!rest.some((token) => /[a-z]/.test(token.lower))) return null;
   const text = rest.map((token) => token.raw).join(' ');
+  const wordBoosts = preferredWords.map((word) =>
+    prefer({ match: { title: word.toLowerCase() } }, 50, 'preferred_word'),
+  );
   // A part number in the remainder: the number is the search, leave it alone.
   if (analyseBrowseIdentifiers(text).partNumbers.length > 0) return null;
 
   // 6. The scope.
   const evidence = makeEvidence(make);
-  const makeScope: VehicleScope = { filter: evidence, boosts: [] };
+  const makeScope: VehicleScope = { filter: evidence, boosts: [...wordBoosts] };
   const makeAlias = make.toLowerCase();
 
   let scope = makeScope;
@@ -820,16 +851,20 @@ export function readVehicleQuery(
     }
 
     if (clauses.length === 0) return null;
-    scope = { filter: any(clauses), boosts: [] };
+    scope = { filter: any(clauses), boosts: [...wordBoosts] };
 
     if (preferredDesignation) {
-      for (const phrase of modelPhrases(preferredDesignation)) {
-        scope.boosts.push({
-          match_phrase: {
-            title: { query: phrase, boost: 4, _name: 'vehicle_title' },
-          },
-        });
-      }
+      scope.boosts.push(
+        prefer(
+          any(
+            modelPhrases(preferredDesignation).map((phrase) => ({
+              match_phrase: { title: phrase },
+            })),
+          ),
+          25,
+          'vehicle_title',
+        ),
+      );
     }
 
     if (year != null && !range) {
@@ -842,16 +877,17 @@ export function readVehicleQuery(
             .map((config) => config.id),
         ),
       ].slice(0, MAX_SCOPE_CONFIGURATIONS);
-      if (forYear.length) {
-        scope.boosts.push({
-          terms: { fitments: forYear, boost: 6, _name: 'vehicle_year' },
-        });
-      }
-      scope.boosts.push({
-        match: {
-          title: { query: String(year), boost: 6, _name: 'vehicle_year' },
-        },
-      });
+      // The year in the title or in the compatibility data, one weight.
+      scope.boosts.push(
+        prefer(
+          any([
+            ...(forYear.length ? [{ terms: { fitments: forYear } }] : []),
+            { term: { title: String(year) } },
+          ]),
+          100,
+          'vehicle_year',
+        ),
+      );
     }
   }
 
@@ -883,6 +919,7 @@ export function readVehicleQuery(
     label,
     words,
     yearIsPreference,
+    preferredWords,
     scope,
     ...(modelKey || chassisCode
       ? {

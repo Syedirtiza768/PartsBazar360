@@ -286,6 +286,8 @@ export interface VehicleReading {
   words: string[];
   /** True when the typed year only orders the results. */
   yearIsPreference: boolean;
+  /** Typed words that only order the results ("oem", "genuine"). */
+  preferredWords?: string[];
   /**
    * Present when nothing is listed for the vehicle: the same part for the
    * make and for any vehicle, with the count a search for each returns.
