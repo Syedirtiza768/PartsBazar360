@@ -91,6 +91,47 @@ shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
 
+## 2026-12-12 storefront search index v4: builder and rebuild job (code only)
+
+Slice B3 of the search plan. Nothing here is deployed, no index exists yet, and nothing a buyer
+sees changes. Background: the storefront route reads `canonical_parts`, which has four writers
+with four document shapes (see the plan, sections 8.2 and 8.10).
+
+- `search/index/storefront-index.schema.ts`: mapping of `canonical_parts_v4`. Strict. Every
+  field the route reads keeps its name, type and analyser (still `text` with a `keyword`
+  sub-field), so the same compiled query runs on either index. New fields nothing reads yet:
+  `searchNumbers` (with a prefix sub-field), `offers.priceAed`, `minPriceAed`,
+  `vehicleModels`, `vehicleModelYears`, `fitmentsListed`, `fitmentsConfirmed`, `partTypeKey`,
+  `side`, `positions`, `brandKind`, `title.stem`, `updatedAt`, `indexedAt`. Not mapped:
+  descriptions, raw number rows, the raw compatibility JSON, seller SKUs.
+- `search/index/storefront-document.builder.ts`: `buildStorefrontDocument(part, context)`, a
+  pure function. `fitments` is "a fitment row at level A or B with confidence 0.8 or more, any
+  source" (the vehicle filter, not a fit claim); `fitmentsListed` is the subset from a
+  catalogue or compatibility list; `fitmentsConfirmed` is the subset from an approved exact-fit
+  source and is empty today. Numbers come from the part's own columns plus number rows; seller
+  SKU rows are never indexed; placeholder numbers are dropped by `identifier-sanitize.util.ts`.
+  Model and year keys use `vehicleKey` and the picker's `generationYears`, so the index agrees
+  with what the search reads and the picker shows. A compatibility-list model is indexed only
+  when the vehicle tables hold it for that make.
+- `search/index/storefront-part.loader.ts`: the one loader (`findMany` only) for the bulk job
+  and the single-part write.
+- `search/index/storefront-rebuild.ts` and `src/rebuild-storefront-index.cli.ts`
+  (`npm run rebuild:storefront-index`): full build, `--since` catch-up, `--dry-run`. Writes to
+  `canonical_parts_v4` only (`writableIndex()` refuses any other name), never moves an alias,
+  never deletes an index, and opens PostgreSQL with `default_transaction_read_only=on`. It does
+  not load the Nest app. Run it as a standalone container; the command is in the CLI's header.
+- `search/index/storefront-indexer.service.ts`: shadow writer. With
+  `STOREFRONT_INDEX_SHADOW_WRITE=1` the search outbox also writes each part's v4 document. It
+  never fails the outbox row and never creates the index. Off by default.
+- `buyerVisibleOffers` (staff index builder) gained a `keepUnpriced` option; its default
+  behaviour is unchanged.
+- `part-type-classifier.ts` no longer reads the spelling groups `light`, `aluminum` and `center`
+  as part types. This applies to the staff index's part-type facet as well.
+- A read-only dry run on 2026-12-12 built all 106,671 documents from production rows with no
+  failures; figures are in the plan, section 7.
+- `GET /v1/search`, the keyed RealTrack route and `canonical_parts_v3` are untouched: RealTrack's
+  staff search uses them.
+
 ## 2026-12-12 buyer search: product brand read from the query
 
 `browsePartsReadingQuery` (`search/reading-browse.util.ts`, renamed from

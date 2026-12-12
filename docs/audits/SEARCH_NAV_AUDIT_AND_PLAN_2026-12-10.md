@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is on `main` (commit `3456594`) and was deployed the same day. Slice 11 (suggestions for a partial part number) is on `main` (commit `9c0430c`) and was deployed the same day. Stage B slice B1 (the header's All / New / Used control) is on `main` (commit `05ceb88`) and was deployed on 2026-12-11. Slice B2 (a vehicle read out of the search) is on `main` (commit `eca0990`) and was deployed on 2026-12-12; the follow-up fix for origin words (commit `479ee5d`) was deployed the same day. The brand part of B2 (a product brand read out of the search) was built on 2026-12-12; its deploy state is in section 7.
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is on `main` (commit `3456594`) and was deployed the same day. Slice 11 (suggestions for a partial part number) is on `main` (commit `9c0430c`) and was deployed the same day. Stage B slice B1 (the header's All / New / Used control) is on `main` (commit `05ceb88`) and was deployed on 2026-12-11. Slice B2 (a vehicle read out of the search) is on `main` (commit `eca0990`) and was deployed on 2026-12-12; the follow-up fix for origin words (commit `479ee5d`) was deployed the same day. The brand part of B2 (a product brand read out of the search) is on `main` (commit `5b6c9b1`) and was deployed on 2026-12-12. Step B0 (read-only database counts and nginx log read) was run on 2026-12-12; it changes the plan for B3 to B5 (section 8.10). The code for B3 (the v4 index builder, rebuild job and shadow write) was written on 2026-12-12 and is not committed or deployed; no index has been created. A read-only dry run built all 106,671 documents with no failures (section 7).
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -1078,7 +1078,7 @@ Checked on the live site after the fix (`live-b2-fix-out.txt`, `o1-afterB2fix.js
 Not tested: real devices, Safari, screen readers. Search requests in the seconds before the
 vehicle names had loaded were not observed, because they had loaded by the first check.
 
-### Slice B2, brands: a product brand read out of the search (built 2026-12-12)
+### Slice B2, brands: a product brand read out of the search (deployed 2026-12-12)
 
 The rest of B2 that needs no reindex. API and storefront. Rules: `docs/decisions.md`,
 2026-12-12.
@@ -1143,6 +1143,249 @@ Known limits:
 
 Not tested before the deploy: the live site; real devices, Safari, screen readers; a price or
 newest sort in the local preview, which passes sorted requests to the live API.
+
+**Deployed 2026-12-12** with `./update.sh api buyer-marketplace` (commit `5b6c9b1`; the worker was
+not restarted, no reindex or data change). Checked on the live site afterwards
+(`live-brand-out.txt`):
+
+- All 70 brand searches return the total and the reading the read-only run returned. For each,
+  the count-only request gives the same total. All 18 offered wider searches open to exactly
+  the count shown. No seller field in any response. None took over 1.5 s.
+- Storefront: "genuine bosch alternator" sorted by price shows 23 parts in price order and the
+  note says "under Best match". "brembo brake disc bmw f10" shows the three chips and the three
+  offers; the first opens 19 parts with the vehicle chip and the part chip. Typing "used bosch
+  alternator" in the header gives the Used filter, the Bosch chip and the part chip, 4 parts.
+  "lemfoerder" at 375 px shows 1,426 parts with one chip and no sideways scroll. Search pages
+  keep `noindex, follow` and the same canonical. No console errors.
+
+Audit set (`o1-afterBrand.json`, `verdicts-afterBrand.json`): two totals changed since the last
+run (G03 "lemfoerder" 4 to 1,426; G05 "mann filter" 292 to 299) and three brand searches show
+the same parts in a different order. Score: **86 pass, 10 partial, 6 fail** (was 85, 11, 6).
+
+Still not tested: real devices, Safari, screen readers.
+
+### Step B0: database counts and nginx log read (2026-12-12, read-only)
+
+Approved by the owner on 2026-12-12. Nothing was written. The database script ran in one
+transaction opened READ ONLY with a 90-second cap per statement, and read counts only. The log
+was filtered on the server at low priority and IP addresses were removed there. Scripts and
+output: `b0-db.js`, `b0-db-out.txt`, `b0-db2.js`, `b0-db2-out.txt`, `b0-nginx.cjs`,
+`b0-nginx-out.txt`, `nginx-search-30d.tsv.gz`, `b0-typed.json`.
+
+The catalogue: 317,272 parts, 106,671 with an active offer (the same number the index holds),
+251,672 offers of which 106,807 are active.
+
+**1. Fitment rows.** 1,624,845 rows on 194,437 parts. **None comes from one of the four approved
+exact-fit sources**, so no part can carry a positive fit label today and none does.
+
+| Source | Level | Rows | Parts |
+|---|---|---|---|
+| TITLE_MVL | B | 540,441 | 142,991 |
+| MVL_BACKFILL | B | 417,395 | 21,298 |
+| FEBEST_WEBSITE_MVL | B | 397,281 | 4,473 |
+| EBAY_MVL | B | 121,023 | 5,225 |
+| LEMFORDER_FCPEURO_MVL | B | 95,763 | 910 |
+| OE_BACKFILL | C | 35,681 | 10,384 |
+| no source | D | 10,530 | 10,431 |
+| others (TITLE_MVL level C, MVL_OE_CROSS_REF, TITLE_PARSE) | B to D | 6,731 | about 900 |
+
+Of the 106,671 visible parts:
+
+- 73,478 have at least one fitment row (1,163,043 rows). By where the rows come from: 10,559
+  parts have a row from a catalogue or a compatibility list (Febest's site, the FCP Euro
+  Lemförder data, eBay compatibility lists, OE cross-reference); 58,047 have only rows worked out
+  from the title; 4,872 have only the remaining kinds.
+- 8,274 more have a compatibility list stored on the part and no fitment row.
+- 24,919 have no vehicle data of any kind.
+- 49,036 of 149,114 vehicle configurations have at least one row.
+
+The part-level field says otherwise and should not be read as proof: 67,312 visible parts have
+fitment status CONFIRMED and 68,202 carry the flag MVL_VERIFIED, which records that the vehicle
+was matched to the vehicle list, not that the part fits it.
+
+**2. Part-number rows.** 69,218 rows in three types: BRAND_MPN 60,705 (25,824 visible parts),
+OEM_CROSS_REFERENCE 4,769 (4,738 visible parts, all from Febest's site), SELLER_SKU 3,744 (2,960
+visible parts). There are no superseded-number rows. Most numbers live on the part itself: of
+the visible parts 100,530 have a manufacturer number (4,880 of them a placeholder such as
+"USED"), 97,050 have OE numbers, none has a genuine-OEM number, and 3,062 have no number
+anywhere.
+
+**3. Universal parts.** No part is flagged universal and no fitment status says so. 37 visible
+titles contain the word.
+
+**4. Search outbox.** Nothing pending or failed. 702,952 rows are done and have never been
+pruned. Rows are written when offers change (107,605 on 2026-12-06, 99,912 on 2026-12-09, 3,073
+on 2026-12-10), matching the offers updated on those days. 12,749 parts were updated since the
+last outbox row with no offer change; 3,092 were enriched in the last day. Whether enrichment
+changes anything the index holds was not established.
+
+**5. `/v1/search` is in use.** 2,157 requests in 30 days to `/api/v1/search`, all but seven from
+a server-side Node client, between 05:00 and 19:00 UTC, with typed searches ("Mercedes benz
+headlock", "Throttle for Audi A3 2015 1.4 TFSI") and the parameters q, pageSize, make, model,
+year, partType, category, condition, inStock, sort and page. The caller is RealTrack's staff
+Parts Search screen (`realtrackapp/backend/src/parts-search`), which uses `/v1/search` as its
+public source and health probe, `/integrations/realtrack/search` (the same query path, keyed) for
+its internal one, and `/search/suggest` and `/search/parts`. The internal route has requests in
+the log too; a clean 30-day total for it was not taken.
+
+**Also measured, for B3:** active offers are USED 77,536, NEW 29,262, REMANUFACTURED 9; priced
+in USD 77,981 and AED 28,826. Of visible parts 26,272 have a position, 102,871 a part type, and
+14,906 no brand.
+
+**What buyers search (30 days, 2026-11-11 to 2026-12-11).** The log has no visitor id, and
+crawlers that present as browsers cannot be told from people, so these are indications.
+
+- Search-page requests carrying a search text, from browsers: 51,438 came from an ad link, and
+  51,436 of those are one TikTok landing search, "complete engine". 37,011 were full page loads,
+  80% of them a part number alone (arrivals on a part-number link). 5,974 were in-app requests.
+- Typing is best seen in the autocomplete calls: 2,927 from browsers, about 816 runs of typing.
+  By what was typed: part words only 40%; a vehicle and a part 28% (model 17.5%, make 10.3%); a
+  part number 13%, a number with words 8%; Arabic script 10% (some of it not about parts); a
+  product brand 0.2%.
+- Buyers type VINs into the search box ("WDCYC7AF3AX182379", "VIN / Chassis No. is ..."). The
+  search treats one as a part number and finds nothing.
+- Arabic searches for parts are real: a Mercedes engine by model and year, a Subaru Impreza 2008.
+
+Housekeeping seen in passing, not acted on: the nginx container log is one 11.8 GB file with no
+rotation.
+
+Not established: a 30-day total for the internal RealTrack route; why the index holds 12,289
+manufacturer numbers reading "USED" when the database has 4,880 placeholders on visible parts;
+whether enrichment updates change indexed fields.
+
+### Slice B3, code: the v4 index builder and rebuild job (2026-12-12, not deployed)
+
+Code only. No index was created, nothing was deployed, and no production data was changed. The
+production database was read once, read-only, for the dry run below.
+
+What was built (all under `apps/api/src/modules/search/index/` unless noted):
+
+| File | What it is |
+|---|---|
+| `storefront-index.schema.ts` | Mapping of `canonical_parts_v4`. Strict. Fields the route reads keep their name, type and analyser |
+| `storefront-document.builder.ts` | The one builder of a storefront search document |
+| `storefront-part.loader.ts` | The one loader, used by the bulk job and the single-part write |
+| `storefront-rebuild.ts`, `src/rebuild-storefront-index.cli.ts` | The rebuild job: full build, catch-up (`--since`), dry run |
+| `storefront-indexer.service.ts` | Shadow write from the search outbox, off unless `STOREFRONT_INDEX_SHADOW_WRITE=1` |
+
+Changed existing files: `search-document.builder.ts` (an option on the offer filter, default
+unchanged), `search-outbox.service.ts` (calls the shadow writer after a successful write),
+`search.module.ts`, `package.json` (one script).
+
+What the builder decides, against the plan in 8.4 and 8.10:
+
+- **Vehicle filter.** `fitments` is a fitment row at level A or B with confidence 0.8 or more,
+  from any source: the rule the bulk script used for most of the live index. `fitmentsListed`
+  is the subset from FEBEST_WEBSITE_MVL, LEMFORDER_FCPEURO_MVL, EBAY_MVL or MVL_OE_CROSS_REF.
+  `fitmentsConfirmed` is the subset from the four approved sources, so it is empty today.
+  Level C and D rows are not indexed; the dry run counts them.
+- **Vehicle names.** Instead of the three fields in 8.4 there are two: `vehicleModels`
+  ("toyota|camry") and `vehicleModelYears` ("toyota|camry|2019"), keyed the way the search
+  reads a vehicle and using the picker's year rule. They come from rows that are in `fitments`,
+  and from the part's own compatibility list when the vehicle tables hold that model for that
+  make. A year without its model is not indexed, and `makes` already covers makes.
+- **Numbers.** `searchNumbers` and `normalizedPartNumbers` are filled from the part's own
+  columns and number rows on every part. Seller-SKU rows are left out of every number field.
+  Placeholder values are dropped by the existing rule.
+- **Conditions** are rolled up to the part. They were empty on every live document.
+- **Prices.** `offers.priceAed` and `minPriceAed` at the checkout rate table. `minPrice` and
+  `offers.price` stay as stored.
+- **Offers priced at zero** stay, as in the live index. The dry run counts them.
+- **Not indexed:** descriptions, raw number rows, raw compatibility JSON.
+- **Not built:** `supersededNumbers`, `universal`, `interchangeNumbers` (the existing
+  `interchangePartNumbers` already holds cross-references).
+
+What the job guarantees:
+
+- It writes to `canonical_parts_v4` only; any other index name throws before a request is made.
+- It never moves an alias and never deletes an index.
+- PostgreSQL is opened with `default_transaction_read_only=on`, and the job stops if the session
+  is not read-only. It does not load the Nest app, so none of the app's start-up writes happen.
+- A dry run does not create an OpenSearch client.
+- A catch-up refuses to run when the index is missing, so OpenSearch cannot create it with a
+  guessed mapping. The shadow writer skips for the same reason.
+- A full run ends by removing documents for parts that are no longer eligible. A limited run and
+  a run with failures do not.
+
+Checked:
+
+- 66 new tests (builder 38, job and loader 19, shadow writer and outbox 9). All 1,047 API tests
+  pass in 87 suites. `nest build` succeeds. `tsc --noEmit` shows only the two unrelated spec
+  errors that were there before. Prettier is clean on the new files.
+- The API's ESLint is not clean on the new files or on the existing ones around them (the
+  `no-unsafe-*` family on untyped Prisma and OpenSearch values); it was not made a gate.
+- The compiled CLI starts, and stops with a clear message when the database URL is missing or
+  `--since` is not a time.
+- The comparison script (`b3-bundle-parity.js`) was run read-only with the live index on both
+  sides: 41 items (searches, filtered pages, suggestions, picker counts) identical, 134 searches,
+  no errors. So a difference it reports later is a real one.
+
+**Dry run against the production database (2026-12-12, approved, read-only).** The compiled job
+was packed into one script (`b3-bundle-dryrun.js`) and run inside the API container at low
+priority, first on 3,000 parts, then on all of them. The session reported read-only, and a test
+write was refused by PostgreSQL before any part was read. OpenSearch was not contacted. Output:
+`b3-dryrun-3000-out.txt`, `b3-dryrun-all-out.txt`.
+
+| | Dry run (v4 documents) | Live index, 2026-12-10 |
+|---|---|---|
+| Documents | 106,671, none failed | 106,671 |
+| With a vehicle configuration (`fitments`) | 68,025 | 68,025 |
+| With a make | 80,050 | 80,050 |
+| With a cross-reference number | 4,738 | 4,738 |
+| With a category group | 61,338 | 61,338 |
+| With a brand | 81,572 | 81,442 |
+| With a manufacturer number | 94,421 | 94,295 |
+| With OE numbers | 95,083 | 94,959 |
+| With a normalised number | 99,941 (93.7%) | 28,784 (27%) |
+| With part-level conditions | 106,671 | 0 |
+| Offers by currency | USD 77,964, AED 28,826 | USD 77,964, AED 28,826 |
+
+New fields: `searchNumbers` on 99,941; `fitmentsListed` on 10,536; `fitmentsConfirmed` on 0;
+`vehicleModels` on 72,501 (4,476 more parts than have a configuration, from compatibility
+lists); a part type read from the title on 41,829 (62 distinct); side on 18,650; positions on
+37,526; brand kind: 45,807 vehicle make, 35,765 parts brand, 25,099 no brand.
+
+Other figures: 106,790 offers, none priced at zero or below; 1,163,043 fitment rows on visible
+parts, 1,152,666 of them in the vehicle filter (the rest are level C or D); 6,730 parts have no
+indexable number (3,062 have none at all, the others only placeholders). The documents are
+377 MB of JSON; the largest is 520 KB with 5,147 configurations. Speed was 411 parts a second
+with two workers at low priority, so the real run is a matter of minutes.
+
+What the dry run changed:
+
+- The title classifier read spelling groups as part types: a "Second Row Center Seat Headrest"
+  came out as "Center". The groups `light`, `aluminum` and `center` are now excluded from part
+  types (`part-type-classifier.ts`). The staff index uses the same classifier, so its part-type
+  facet gets the same correction; whether the leak reached it (the groups were added on
+  2026-12-10 and the worker was not restarted in the deploys since) was not checked.
+- The job's report now lists the most common part types read from titles.
+- The vehicle filter matches the live index at part level (68,025 on both), so the first
+  expected difference in the earlier draft of this section does not apply.
+
+Expected differences when v4 is compared with the live index, each to be counted then:
+
+1. A search for a seller SKU stops matching through `normalizedPartNumbers`.
+2. Number matches rise where the live index has no normalised number.
+3. `GET /search/facets` returns condition buckets; they are empty today.
+4. Small differences in brand and number coverage (about 130 parts each). Whether they are two
+   days of data changes or a difference between writers is for the comparison to show.
+
+Seen and left alone: part types read from titles are right for the common cases but not checked
+one by one ("Trunk" covers "boot", which also appears in "CV boot"). Nothing reads the field
+yet; it needs a review before the grouped autocomplete (B6) uses it.
+
+Not tested, because each needs an approval:
+
+- Index creation, the bulk write, the sweep, the shadow write, and the comparison of v4 with the
+  live index.
+
+Evidence in `tmp/search-nav-audit-2026-12-10/`: `b3-bundle-dryrun.js`, `b3-bundle-parity.js`,
+`b3-parity-selftest.json`, `b3-parity-selftest-out.txt`, `b3-parity-audit.json`,
+`b3-dryrun-3000-out.txt`, `b3-dryrun-all-out.txt`.
+
+Order from here, each step its own approval: ~~dry run (read-only)~~ done → deploy the API and worker →
+create the index and run the job in a standalone container → turn the shadow write on →
+catch-up → comparison report → B4.
 
 ---
 
@@ -1472,9 +1715,39 @@ Rough total: four to five weeks of work, of which B1 and B2 are about a week and
 - Product page content (C3) and trade accounts (C4).
 - Relabelling new parts marked used (C1). Until then two audit queries stay partial.
 
+### 8.10 What B0 changed (2026-12-12)
+
+Figures are in section 7, "Step B0".
+
+1. **`fitments` must keep meaning "has a fitment row".** Section 8.4 planned to narrow it to
+   approved sources. No row qualifies, so that change would take vehicle mode from 68,025 parts
+   to none. In B3 `fitments` stays as it is. `fitmentsConfirmed` is still mapped, and is empty
+   until an approved source exists.
+2. **D4 is a different question now.** There is no confirmed tier to put a "possible" tier
+   under: every vehicle result is a possible match and is already worded that way. What can be
+   separated honestly is where a row came from. B3 indexes `fitmentsListed` (a catalogue or a
+   compatibility list: 10,559 visible parts) beside `fitments` (any row: 73,478), which costs
+   nothing and decides nothing. Whether vehicle mode shows the listed ones first, or labels the
+   two groups differently, is the owner's call (D4, restated).
+3. **No `supersededNumbers` and no `universal` field.** There is no data for either, and
+   neither is to be inferred. `interchangeNumbers` covers the 4,738 parts with a cross-reference.
+   SELLER_SKU rows are never indexed for buyers.
+4. **`searchNumbers` is built from the part's own columns**, which covers 103,609 of the
+   106,671 visible parts, with the part-number rows added where they exist.
+5. **`/v1/search` cannot be retired in B4.** RealTrack's staff search depends on it and on the
+   keyed route that runs the same query. D5 is restated: the storefront moves to v4 as planned;
+   `canonical_parts_v3` and the `/v1` routes stay until RealTrack's search is moved to the same
+   index or the owner decides to keep two. Deleting v3 is no longer part of B4.
+6. **Two things for the search box that need no index work:** a VIN typed into search should be
+   recognised and answered as a VIN, not searched as a part number; and Arabic typing is about a
+   tenth of typing runs, which bears on D3.
+7. **Brand words serve few typed searches** (0.2% of typing runs). The slice is right for those
+   buyers and for "lemfoerder"-style spellings, but it is not where most searches are. Part words
+   alone (40%) and vehicle with part (28%) are.
+
 ### 8.9 Not verified in this planning pass
 
-- The database counts in B0. The fitment and part-number figures above come from the indexes,
-  not from the source tables.
-- Whether anything outside the storefront calls `/v1/search`.
+- ~~The database counts in B0.~~ Done 2026-12-12, section 7.
+- ~~Whether anything outside the storefront calls `/v1/search`.~~ RealTrack does; section 8.10.
 - The rebuild time on the current server; the 440 parts a second figure is from August.
+- ~~The v4 builder against real rows.~~ Dry run done 2026-12-12 (section 7, "Slice B3, code").

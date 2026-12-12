@@ -16,9 +16,10 @@
  *  - rows are claimed so multiple workers cannot process the same entity.
  */
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../prisma.service';
 import { SearchIndexerService } from './search-indexer.service';
+import { StorefrontIndexerService } from './storefront-indexer.service';
 
 export const MAX_ATTEMPTS = Number(process.env.SEARCH_OUTBOX_MAX_ATTEMPTS || 5);
 export const BATCH_SIZE = Number(process.env.SEARCH_OUTBOX_BATCH || 200);
@@ -45,6 +46,9 @@ export class SearchOutboxService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly indexer: SearchIndexerService,
+    // Shadow writer for the storefront's rebuilt index. Does nothing unless
+    // STOREFRONT_INDEX_SHADOW_WRITE=1, and never fails the row.
+    @Optional() private readonly storefront?: StorefrontIndexerService,
   ) {}
 
   /**
@@ -142,6 +146,10 @@ export class SearchOutboxService {
             if (outcome === 'INDEXED') result.indexed++;
             else result.deleted++;
           }
+          await this.storefront?.shadow(
+            entityId,
+            isDelete ? 'DELETE' : 'UPSERT',
+          );
           await this.prisma.searchOutbox.updateMany({
             where: { id: { in: ids } },
             data: { status: 'DONE', processedAt: new Date(), lastError: null },

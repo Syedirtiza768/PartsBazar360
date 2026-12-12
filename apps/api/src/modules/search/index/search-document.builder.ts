@@ -39,8 +39,16 @@ export interface BuiltSearchDocument {
   [key: string]: unknown;
 }
 
-/** Keep only offers a buyer is allowed to see. */
-export function buyerVisibleOffers(part: any): any[] {
+/**
+ * Keep only offers a buyer is allowed to see.
+ *
+ * `keepUnpriced` leaves offers priced at zero or below in. The storefront index
+ * has always carried them, so its builder asks for that; this index drops them.
+ */
+export function buyerVisibleOffers(
+  part: any,
+  options: { keepUnpriced?: boolean } = {},
+): any[] {
   const raw = Array.isArray(part?.offers) ? part.offers : [];
   const visible = raw.filter((offer: any) => {
     if (!offer) return false;
@@ -51,7 +59,12 @@ export function buyerVisibleOffers(part: any): any[] {
     if (sellerStatus && sellerStatus !== 'ACTIVE') return false;
     const sellerName = offer.sellerName ?? offer.seller?.name ?? '';
     if (HIDDEN_SELLER_NAME.test(sellerName)) return false;
-    if (offer.price != null && Number(offer.price) <= 0) return false;
+    if (
+      !options.keepUnpriced &&
+      offer.price != null &&
+      Number(offer.price) <= 0
+    )
+      return false;
     return true;
   });
   // Superior outranks Blackline/Salvage on the same part, so the suppressed

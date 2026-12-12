@@ -2,6 +2,44 @@
 
 **Last reviewed:** 2026-12-12
 
+## 2026-12-12 — The storefront gets a rebuilt index beside the live one; what its fields mean
+
+**Context.** The storefront's index (`canonical_parts`) is written four ways, so a part's
+document depends on which writer touched it last. A read-only check of the production database
+(B0, 2026-12-12) found that no fitment row comes from an approved exact-fit source, that there
+are no superseded-number rows and no universal flags, and that RealTrack's staff search uses
+`/v1/search` and `canonical_parts_v3`.
+
+**Decision.**
+
+- Build `canonical_parts_v4` beside the live indexes, from one builder and one loader. Every
+  field the route reads keeps its name, type and analyser, so old and new can be compared with
+  the same compiled query before anything is switched. New fields are additions nothing reads
+  yet.
+- `fitments` keeps meaning "listed for this configuration": a fitment row at level A or B with
+  confidence 0.8 or more, from any source. Narrowing it to approved sources would empty the
+  vehicle filter. `fitmentsConfirmed` (approved sources) is mapped and empty; `fitmentsListed`
+  marks rows from a catalogue or a compatibility list. Fit labels are still decided per part by
+  the API from approved sources only. Nothing about fitment is inferred by the builder.
+- Seller SKUs are not indexed as searchable numbers. The live index does carry them in
+  `normalizedPartNumbers` for parts with a seller-SKU row; that is an expected difference.
+- No field for superseded numbers or universal fitment: there is no data, and neither is to be
+  derived from titles.
+- The rebuild job writes to `canonical_parts_v4` only, never moves an alias, never deletes an
+  index, and reads PostgreSQL through a read-only session.
+- While v4 is being checked it is kept current by a shadow write from the search outbox
+  (`STOREFRONT_INDEX_SHADOW_WRITE=1`). A failed shadow write never fails the outbox row; the
+  catch-up pass closes gaps.
+- `/v1/search`, the keyed RealTrack route and `canonical_parts_v3` stay as they are.
+
+**Why not the alternatives.** Moving the storefront to the staff route would mean rebuilding
+eleven slices of behaviour there. Reusing the staff index's builder would change the analyser
+under every query the storefront runs, which is exactly what a comparison cannot then separate
+from real differences.
+
+**Status.** Code only. Creating the index, running the job and switching the storefront each
+need the owner's approval.
+
 ## 2026-12-12 — A product brand typed into a search becomes a scope, from a reviewed list
 
 **Context:** a brand word was one more word that had to appear in the listing title. "lemfoerder"

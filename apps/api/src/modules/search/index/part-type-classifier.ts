@@ -29,9 +29,17 @@ import { SYNONYM_GROUPS } from '../query/automotive-vocabulary';
  */
 const ACRONYMS = new Set(['ecu', 'ecm', 'tcm', 'abs', 'ac', 'a/c', 'cv', 'maf', 'o2', 'srs', 'ps']);
 
+/**
+ * Synonym groups that are spellings, materials or a word too general to name
+ * a part. They exist so a search for "centre" finds "center"; read as a part
+ * type they label a "Second Row Center Seat Headrest" as a "Center" (seen in
+ * the 2026-12-12 dry run of the storefront index).
+ */
+const NOT_PART_TYPES = new Set(['light', 'aluminum', 'center']);
+
 /** Canonical part-type label → every surface form that implies it. */
 const PART_TYPE_TERMS: ReadonlyArray<{ label: string; terms: readonly string[] }> =
-  SYNONYM_GROUPS.map((group) => ({
+  SYNONYM_GROUPS.filter((group) => !NOT_PART_TYPES.has(group[0])).map((group) => ({
     // The first entry of each synonym group is its canonical label.
     label: toTitleCase(group[0]),
     terms: group,
