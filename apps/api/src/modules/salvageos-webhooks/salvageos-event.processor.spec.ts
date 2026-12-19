@@ -26,6 +26,7 @@ function setup(current: Current) {
   const processor = new SalvageOsEventProcessor(
     prisma as never,
     fulfillment as never,
+    { apply: jest.fn() } as never,
   );
   return { processor, prisma, fulfillment };
 }
@@ -200,7 +201,10 @@ describe('SalvageOsEventProcessor.processPending', () => {
     expect(result).toEqual({ processed: 1, failed: 1 });
     expect(prisma.salvageOsWebhookEvent.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { status: 'RECEIVED', eventType: { startsWith: 'order.' } },
+        where: {
+          status: 'RECEIVED',
+          OR: [{ eventType: { startsWith: 'order.' } }],
+        },
       }),
     );
     const updateCalls = prisma.salvageOsWebhookEvent.update.mock.calls as [
@@ -233,5 +237,122 @@ describe('SalvageOsEventProcessor.processPending', () => {
     });
     expect(fulfillment.update).not.toHaveBeenCalled();
     expect(prisma.salvageOsWebhookEvent.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('SalvageOsEventProcessor inventory events', () => {
+  const originalEnv = { ...process.env };
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  function setupInventory(result: Record<string, unknown>) {
+    const inventory = { apply: jest.fn().mockResolvedValue(result) };
+    const prisma = {
+      salvageOsWebhookEvent: {
+        findMany: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const processor = new SalvageOsEventProcessor(
+      prisma as never,
+      {} as never,
+      inventory as never,
+    );
+    return { processor, inventory, prisma };
+  }
+
+  const base = {
+    skus: 2,
+    offersUpdated: 2,
+    offersStale: 0,
+    unmatched: [],
+    invalid: 0,
+  };
+  const RECEIVED = new Date('2026-12-20T10:00:00Z');
+
+  it('picks up inventory events only when SalvageOS sellers are configured', async () => {
+    process.env.SALVAGEOS_SELLER_IDS = 'seller-1';
+    const { processor, prisma } = setupInventory(base);
+    await processor.processPending();
+    const call = prisma.salvageOsWebhookEvent.findMany.mock.calls[0] as [
+      { where: { OR: unknown[] } },
+    ];
+    expect(call[0].where.OR).toEqual([
+      { eventType: { startsWith: 'order.' } },
+      { eventType: 'inventory.updated' },
+    ]);
+  });
+
+  it('passes the items, the event time and the sellers to the inventory service', async () => {
+    process.env.SALVAGEOS_SELLER_IDS = 'seller-1,seller-2';
+    const { processor, inventory } = setupInventory(base);
+    const items = [{ sku: 'A1', stock: 3 }];
+    const out = await processor.applyInventory(
+      { createdAt: '2026-12-20T09:59:00Z', data: { items } },
+      RECEIVED,
+    );
+    expect(out).toEqual({ result: 'applied', steps: [], note: undefined });
+    expect(inventory.apply).toHaveBeenCalledWith(
+      items,
+      new Date('2026-12-20T09:59:00Z'),
+      ['seller-1', 'seller-2'],
+    );
+  });
+
+  it('falls back to the received time when the event has no createdAt', async () => {
+    const { processor, inventory } = setupInventory(base);
+    await processor.applyInventory({ data: { items: [] } }, RECEIVED);
+    expect((inventory.apply.mock.calls[0] as unknown[])[1]).toEqual(RECEIVED);
+  });
+
+  it('fails when no SKU matched, which points at a wrong SKU mapping', async () => {
+    const { processor } = setupInventory({
+      ...base,
+      offersUpdated: 0,
+      unmatched: ['A1', 'B2'],
+    });
+    const out = await processor.applyInventory(
+      { data: { items: [] } },
+      RECEIVED,
+    );
+    expect(out.result).toBe('failed');
+    expect(out.result === 'failed' && out.error).toContain('A1, B2');
+  });
+
+  it('applies and notes unknown SKUs when some matched', async () => {
+    const { processor } = setupInventory({
+      ...base,
+      offersUpdated: 1,
+      unmatched: ['B2'],
+      offersStale: 1,
+    });
+    const out = await processor.applyInventory(
+      { data: { items: [] } },
+      RECEIVED,
+    );
+    expect(out).toEqual({
+      result: 'applied',
+      steps: [],
+      note: '1 unknown SKU(s): B2; 1 offer(s) already had a newer count',
+    });
+  });
+
+  it('fails an event with no valid items', async () => {
+    const { processor } = setupInventory({
+      ...base,
+      skus: 0,
+      offersUpdated: 0,
+      invalid: 3,
+    });
+    const out = await processor.applyInventory(
+      { data: { items: [] } },
+      RECEIVED,
+    );
+    expect(out).toEqual({
+      result: 'failed',
+      error: 'No valid items in the event (3 invalid)',
+    });
   });
 });

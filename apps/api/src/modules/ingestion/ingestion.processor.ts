@@ -1018,10 +1018,14 @@ export class IngestionProcessor extends WorkerHost {
         where: { offerId: offer.id, warehouseId: seller.warehouses[0].id },
       });
       if (existingInventory) {
-        await this.prisma.inventory.update({
-          where: { id: existingInventory.id },
-          data: { quantity: stockQty },
-        });
+        // SalvageOS owns stock for its sellers' offers; the feed must not
+        // overwrite a count it has set.
+        if (existingInventory.quantitySource !== 'SALVAGEOS') {
+          await this.prisma.inventory.update({
+            where: { id: existingInventory.id },
+            data: { quantity: stockQty },
+          });
+        }
       } else {
         await this.prisma.inventory.create({
           data: {

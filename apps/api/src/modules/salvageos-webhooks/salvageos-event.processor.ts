@@ -2,6 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { SellerOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { SellerOrderFulfillmentService } from '../order/seller-order-fulfillment.service';
+import {
+  SalvageOsInventoryService,
+  readSalvageOsSellerIds,
+} from './salvageos-inventory.service';
 
 const ACTOR = { type: 'SYSTEM', id: 'salvageos' };
 
@@ -24,7 +28,7 @@ const PATH: SellerOrderStatus[] = [
 ];
 
 export type EventOutcome =
-  | { result: 'applied'; steps: SellerOrderStatus[] }
+  | { result: 'applied'; steps: SellerOrderStatus[]; note?: string }
   | { result: 'unchanged' }
   | { result: 'stale' }
   | { result: 'failed'; error: string };
@@ -43,7 +47,8 @@ type OrderEventData = {
  *   fills in missing tracking;
  * - a cancel after shipping, or any change to a cancelled order, fails for
  *   operations to review.
- * `inventory.updated` events are left untouched until SKU mapping exists.
+ * `inventory.updated` events set stock through SalvageOsInventoryService, and
+ * are only picked up while SALVAGEOS_SELLER_IDS is set.
  */
 @Injectable()
 export class SalvageOsEventProcessor {
@@ -52,6 +57,7 @@ export class SalvageOsEventProcessor {
   constructor(
     private readonly prisma: PrismaService,
     private readonly fulfillment: SellerOrderFulfillmentService,
+    private readonly inventory: SalvageOsInventoryService,
   ) {}
 
   /** Processes up to `limit` received order events, oldest first. */
@@ -59,7 +65,15 @@ export class SalvageOsEventProcessor {
     limit = 50,
   ): Promise<{ processed: number; failed: number }> {
     const events = await this.prisma.salvageOsWebhookEvent.findMany({
-      where: { status: 'RECEIVED', eventType: { startsWith: 'order.' } },
+      where: {
+        status: 'RECEIVED',
+        OR: [
+          { eventType: { startsWith: 'order.' } },
+          ...(readSalvageOsSellerIds().length > 0
+            ? [{ eventType: 'inventory.updated' }]
+            : []),
+        ],
+      },
       orderBy: { receivedAt: 'asc' },
       take: limit,
     });
@@ -76,7 +90,10 @@ export class SalvageOsEventProcessor {
 
       let outcome: EventOutcome;
       try {
-        outcome = await this.apply(event.eventType, readData(event.payload));
+        outcome =
+          event.eventType === 'inventory.updated'
+            ? await this.applyInventory(event.payload, event.receivedAt)
+            : await this.apply(event.eventType, readData(event.payload));
       } catch (error) {
         outcome = {
           result: 'failed',
@@ -94,7 +111,9 @@ export class SalvageOsEventProcessor {
             ? error.slice(0, 1000)
             : outcome.result === 'stale'
               ? 'Ignored: older than the order status'
-              : null,
+              : outcome.result === 'applied' && outcome.note
+                ? outcome.note.slice(0, 1000)
+                : null,
         },
       });
       if (error) {
@@ -119,6 +138,61 @@ export class SalvageOsEventProcessor {
       data: { status: 'RECEIVED' },
     });
     return result.count;
+  }
+
+  /**
+   * Applies an inventory.updated event. Fails only when no SKU matched an
+   * offer, which most likely means the SKU mapping is wrong; otherwise unknown
+   * SKUs are noted on the event.
+   */
+  async applyInventory(
+    payload: unknown,
+    receivedAt: Date,
+  ): Promise<EventOutcome> {
+    const envelope =
+      payload && typeof payload === 'object'
+        ? (payload as { createdAt?: unknown; data?: { items?: unknown } })
+        : {};
+    const created =
+      typeof envelope.createdAt === 'string'
+        ? new Date(envelope.createdAt)
+        : null;
+    const eventAt =
+      created && !Number.isNaN(created.getTime()) ? created : receivedAt;
+
+    const result = await this.inventory.apply(
+      envelope.data?.items,
+      eventAt,
+      readSalvageOsSellerIds(),
+    );
+
+    if (result.skus === 0) {
+      return {
+        result: 'failed',
+        error: `No valid items in the event (${result.invalid} invalid)`,
+      };
+    }
+    if (result.offersUpdated === 0 && result.offersStale === 0) {
+      return {
+        result: 'failed',
+        error: `None of the ${result.skus} SKUs matched an offer of a SalvageOS seller: ${result.unmatched.slice(0, 20).join(', ')}`,
+      };
+    }
+    const notes: string[] = [];
+    if (result.unmatched.length > 0) {
+      notes.push(
+        `${result.unmatched.length} unknown SKU(s): ${result.unmatched.slice(0, 20).join(', ')}`,
+      );
+    }
+    if (result.offersStale > 0) {
+      notes.push(`${result.offersStale} offer(s) already had a newer count`);
+    }
+    if (result.invalid > 0) notes.push(`${result.invalid} invalid item(s)`);
+    return {
+      result: 'applied',
+      steps: [],
+      note: notes.length > 0 ? notes.join('; ') : undefined,
+    };
   }
 
   async apply(eventType: string, data: OrderEventData): Promise<EventOutcome> {

@@ -1,7 +1,7 @@
 # SalvageOS fulfilment and stock design
 
 **Last reviewed:** 2026-12-19
-**Status:** Partly confirmed. SalvageOS's API spec (`SalvageOS <-> PartsBazar360 API Specification`, received 2026-12-19) confirms the order endpoints, webhook events and rules in this note. Items marked *open* are still unconfirmed. Built so far, each off by default: the signed webhook receiver, the processor that applies order events to seller orders, and the order sender. The sender also cancels in SalvageOS when an order is cancelled or refunded here. Staff see held orders, refused or failed cancellations and failed status updates at `/salvageos` in the admin portal, with retry actions. Not built: inventory event processing and the stock mirror.
+**Status:** Partly confirmed. SalvageOS's API spec (`SalvageOS <-> PartsBazar360 API Specification`, received 2026-12-19) confirms the order endpoints, webhook events and rules in this note. Items marked *open* are still unconfirmed. Built so far, each off by default: the signed webhook receiver, the processor that applies order events to seller orders, and the order sender. The sender also cancels in SalvageOS when an order is cancelled or refunded here. Staff see held orders, refused or failed cancellations and failed status updates at `/salvageos` in the admin portal, with retry actions. `inventory.updated` events set stock for the configured sellers' offers, matched by `SellerOffer.sellerSku` (assumed, see open decisions).
 
 ## Context
 
@@ -136,7 +136,14 @@ The receiver is in `apps/api/src/modules/salvageos-webhooks/`. It is off unless 
   - An older status is marked `PROCESSED` with "Ignored: older than the order status". A late `order.shipped` still fills in carrier and tracking number if they are empty, and never overwrites them.
   - A cancel after shipping, any change to a cancelled order, an unknown seller order, or a missing `orderId` is marked `FAILED` with the reason, for operations to review.
   - All changes go through `SellerOrderFulfillmentService`, the same service the admin fulfilment screen now uses, so both follow the same transitions, audit trail (`actorType` `SYSTEM`, `actorId` `salvageos`) and buyer notifications.
-- **Not built yet:** `inventory.updated` processing. Those rows stay `RECEIVED` until the SalvageOS SKU to SellerOffer mapping exists.
+- **Inventory events are applied** by `SalvageOsInventoryService`, picked up only while `SALVAGEOS_SELLER_IDS` is set.
+  - Each `{ sku, stock }` is matched to `SellerOffer.sellerSku` of the configured sellers only. One SKU can update several offers.
+  - The offer's stock row in its seller's first warehouse is set to `stock` (`OUT_OF_STOCK` at 0) and marked `quantitySource = SALVAGEOS` with the event time in `quantitySourceAt`. Any other stock rows for that offer are set to 0, so stock is not counted twice. An offer with no row gets one.
+  - A count older than the stored `quantitySourceAt` is ignored. The event time is the envelope's `createdAt`, or the time we received it.
+  - Changed parts are queued in `SearchOutbox` so the storefront index follows.
+  - The event fails, and shows in the admin page, only when no SKU matched, which points at a wrong SKU mapping. Unknown SKUs in a partly matched event are noted on the event.
+  - The RealTrack feed skips the quantity write for a row with `quantitySource = SALVAGEOS`. Rows the feed owns behave as before.
+  - Not changed: checkout still decrements the local count when a payment succeeds, and a cancel here still restocks it. The next `inventory.updated` from SalvageOS replaces either.
 
 Verification (from the spec):
 

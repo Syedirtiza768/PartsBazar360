@@ -475,6 +475,9 @@ transitions, audit trail and buyer notifications. See
 Staff endpoints for it are under `/operations/salvageos` (`ADMIN`, `FULFILLMENT_OPERATOR`):
 `GET summary`, `GET order-jobs?view=attention|all`, `POST order-jobs/:id/retry`,
 `GET events?status=FAILED`, `POST events/:id/retry`. Retries are audited.
+`Inventory.quantitySource` (`FEED` by default, `SALVAGEOS` once a SalvageOS
+`inventory.updated` event sets the row) decides who owns a stock count: the RealTrack
+feed does not overwrite a `SALVAGEOS` row.
 
 After the payment provider confirms success, checkout sends the order
 confirmation to both the verified customer email (SendGrid) and phone

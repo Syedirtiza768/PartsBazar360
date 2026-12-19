@@ -425,12 +425,17 @@ model OfferPrice {
 }
 
 model Inventory {
-  id          String   @id @default(uuid())
-  warehouseId String
-  offerId     String
-  quantity    Int      @default(0)
-  status      String   @default("AVAILABLE")
-  updatedAt   DateTime @updatedAt
+  id               String    @id @default(uuid())
+  warehouseId      String
+  offerId          String
+  quantity         Int       @default(0)
+  status           String    @default("AVAILABLE")
+  /// Who owns `quantity`: FEED (marketplace feeds, uploads) or SALVAGEOS (its
+  /// inventory.updated events). The RealTrack feed never overwrites SALVAGEOS.
+  quantitySource   String    @default("FEED")
+  /// Time of the SalvageOS event that set `quantity`; older events are ignored.
+  quantitySourceAt DateTime?
+  updatedAt        DateTime  @updatedAt
 
   warehouse Warehouse   @relation(fields: [warehouseId], references: [id])
   offer     SellerOffer @relation(fields: [offerId], references: [id])
