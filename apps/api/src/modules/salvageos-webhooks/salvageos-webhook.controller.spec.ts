@@ -9,11 +9,17 @@ import { SalvageOsWebhookService } from './salvageos-webhook.service';
 
 const SECRET = 'webhook-secret';
 
-function signedRequest(bodyObj: object, timestamp = String(Math.floor(Date.now() / 1000))) {
+function signedRequest(
+  bodyObj: object,
+  timestamp = String(Math.floor(Date.now() / 1000)),
+) {
   const rawBody = Buffer.from(JSON.stringify(bodyObj));
   const signature =
     'sha256=' +
-    createHmac('sha256', SECRET).update(`${timestamp}.`).update(rawBody).digest('hex');
+    createHmac('sha256', SECRET)
+      .update(`${timestamp}.`)
+      .update(rawBody)
+      .digest('hex');
   return { rawBody, timestamp, signature };
 }
 
@@ -41,12 +47,15 @@ describe('SalvageOsWebhookController', () => {
     process.env = { ...originalEnv };
   });
 
-  function call(req: { rawBody?: Buffer }, headers: {
-    eventId?: string;
-    eventType?: string;
-    timestamp?: string;
-    signature?: string;
-  }) {
+  function call(
+    req: { rawBody?: Buffer },
+    headers: {
+      eventId?: string;
+      eventType?: string;
+      timestamp?: string;
+      signature?: string;
+    },
+  ) {
     return controller.receive(
       req,
       headers.eventId,
@@ -60,12 +69,15 @@ describe('SalvageOsWebhookController', () => {
     process.env.SALVAGEOS_WEBHOOKS_ENABLED = 'false';
     const s = signedRequest(eventBody);
     await expect(
-      call({ rawBody: s.rawBody }, {
-        eventId: 'evt_100',
-        eventType: 'order.shipped',
-        timestamp: s.timestamp,
-        signature: s.signature,
-      }),
+      call(
+        { rawBody: s.rawBody },
+        {
+          eventId: 'evt_100',
+          eventType: 'order.shipped',
+          timestamp: s.timestamp,
+          signature: s.signature,
+        },
+      ),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(store).not.toHaveBeenCalled();
   });
@@ -74,24 +86,30 @@ describe('SalvageOsWebhookController', () => {
     delete process.env.SALVAGEOS_WEBHOOK_SECRET;
     const s = signedRequest(eventBody);
     await expect(
-      call({ rawBody: s.rawBody }, {
-        eventId: 'evt_100',
-        eventType: 'order.shipped',
-        timestamp: s.timestamp,
-        signature: s.signature,
-      }),
+      call(
+        { rawBody: s.rawBody },
+        {
+          eventId: 'evt_100',
+          eventType: 'order.shipped',
+          timestamp: s.timestamp,
+          signature: s.signature,
+        },
+      ),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
   it('rejects a bad signature with 401 and stores nothing', async () => {
     const s = signedRequest(eventBody);
     await expect(
-      call({ rawBody: s.rawBody }, {
-        eventId: 'evt_100',
-        eventType: 'order.shipped',
-        timestamp: s.timestamp,
-        signature: 'sha256=' + '0'.repeat(64),
-      }),
+      call(
+        { rawBody: s.rawBody },
+        {
+          eventId: 'evt_100',
+          eventType: 'order.shipped',
+          timestamp: s.timestamp,
+          signature: 'sha256=' + '0'.repeat(64),
+        },
+      ),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(store).not.toHaveBeenCalled();
   });
@@ -100,23 +118,29 @@ describe('SalvageOsWebhookController', () => {
     const old = String(Math.floor(Date.now() / 1000) - 3600);
     const s = signedRequest(eventBody, old);
     await expect(
-      call({ rawBody: s.rawBody }, {
-        eventId: 'evt_100',
-        eventType: 'order.shipped',
-        timestamp: old,
-        signature: s.signature,
-      }),
+      call(
+        { rawBody: s.rawBody },
+        {
+          eventId: 'evt_100',
+          eventType: 'order.shipped',
+          timestamp: old,
+          signature: s.signature,
+        },
+      ),
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it('stores a signed event and returns received', async () => {
     const s = signedRequest(eventBody);
-    const result = await call({ rawBody: s.rawBody }, {
-      eventId: 'evt_100',
-      eventType: 'order.shipped',
-      timestamp: s.timestamp,
-      signature: s.signature,
-    });
+    const result = await call(
+      { rawBody: s.rawBody },
+      {
+        eventId: 'evt_100',
+        eventType: 'order.shipped',
+        timestamp: s.timestamp,
+        signature: s.signature,
+      },
+    );
     expect(result).toEqual({ received: true, duplicate: false });
     expect(store).toHaveBeenCalledWith({
       eventId: 'evt_100',
@@ -128,24 +152,30 @@ describe('SalvageOsWebhookController', () => {
   it('reports a redelivered event as a duplicate, still 200', async () => {
     store.mockResolvedValue('duplicate');
     const s = signedRequest(eventBody);
-    const result = await call({ rawBody: s.rawBody }, {
-      eventId: 'evt_100',
-      eventType: 'order.shipped',
-      timestamp: s.timestamp,
-      signature: s.signature,
-    });
+    const result = await call(
+      { rawBody: s.rawBody },
+      {
+        eventId: 'evt_100',
+        eventType: 'order.shipped',
+        timestamp: s.timestamp,
+        signature: s.signature,
+      },
+    );
     expect(result).toEqual({ received: true, duplicate: true });
   });
 
   it('rejects a body whose type does not match X-Event-Type', async () => {
     const s = signedRequest(eventBody);
     await expect(
-      call({ rawBody: s.rawBody }, {
-        eventId: 'evt_100',
-        eventType: 'order.delivered',
-        timestamp: s.timestamp,
-        signature: s.signature,
-      }),
+      call(
+        { rawBody: s.rawBody },
+        {
+          eventId: 'evt_100',
+          eventType: 'order.delivered',
+          timestamp: s.timestamp,
+          signature: s.signature,
+        },
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(store).not.toHaveBeenCalled();
   });
@@ -153,11 +183,14 @@ describe('SalvageOsWebhookController', () => {
   it('rejects missing event headers with 400', async () => {
     const s = signedRequest(eventBody);
     await expect(
-      call({ rawBody: s.rawBody }, {
-        eventType: 'order.shipped',
-        timestamp: s.timestamp,
-        signature: s.signature,
-      }),
+      call(
+        { rawBody: s.rawBody },
+        {
+          eventType: 'order.shipped',
+          timestamp: s.timestamp,
+          signature: s.signature,
+        },
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

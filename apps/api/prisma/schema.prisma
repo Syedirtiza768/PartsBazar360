@@ -1208,9 +1208,10 @@ model SalvageOsWebhookEvent {
   eventId     String    @unique
   eventType   String
   payload     Json
-  status      String    @default("RECEIVED") // RECEIVED, PROCESSED, FAILED
+  status      String    @default("RECEIVED") // RECEIVED, PROCESSING, PROCESSED, FAILED
   lastError   String?
   receivedAt  DateTime  @default(now())
+  claimedAt   DateTime?
   processedAt DateTime?
 
   @@index([status, receivedAt])

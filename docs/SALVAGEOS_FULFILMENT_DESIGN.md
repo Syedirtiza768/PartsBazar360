@@ -1,7 +1,7 @@
 # SalvageOS fulfilment and stock design
 
 **Last reviewed:** 2026-12-19
-**Status:** Partly confirmed. SalvageOS's API spec (`SalvageOS <-> PartsBazar360 API Specification`, received 2026-12-19) confirms the order endpoints, webhook events and rules in this note. Items marked *open* are still unconfirmed. Built so far: the signed webhook receiver, off by default. Not built: the order sender, event processing, the stock mirror and the status sync.
+**Status:** Partly confirmed. SalvageOS's API spec (`SalvageOS <-> PartsBazar360 API Specification`, received 2026-12-19) confirms the order endpoints, webhook events and rules in this note. Items marked *open* are still unconfirmed. Built so far, off by default: the signed webhook receiver, and the processor that applies order events to seller orders. Not built: the order sender, inventory event processing (needs the SKU mapping) and the stock mirror.
 
 ## Context
 
@@ -113,7 +113,12 @@ The receiver is in `apps/api/src/modules/salvageos-webhooks/`. It is off unless 
 
 - **URL:** `POST https://partsbazar360.com/api/webhooks/salvageos`. Nginx strips the `/api` prefix, so the Nest route is `/webhooks/salvageos`.
 - **What it does now:** verifies the signature, rejects stale timestamps, checks the body type against `X-Event-Type`, and stores the event in `SalvageOsWebhookEvent`. A redelivered `X-Event-Id` is stored once and returns `duplicate: true`.
-- **Not built yet:** processing stored events into orders and stock. Those rows stay `RECEIVED`.
+- **Order events are applied** by `SalvageOsEventProcessor`, run every 10 seconds by `SalvageOsEventRunner` in the worker process only, and only while the flag is on. Each event is claimed (`PROCESSING`, `claimedAt`) before it is applied, and a claim older than 10 minutes is released.
+  - A newer status is applied, stepping through any skipped status so the transition rules hold (for example `order.delivered` on a `PROCESSING` order goes through `SHIPPED`).
+  - An older status is marked `PROCESSED` with "Ignored: older than the order status". A late `order.shipped` still fills in carrier and tracking number if they are empty, and never overwrites them.
+  - A cancel after shipping, any change to a cancelled order, an unknown seller order, or a missing `orderId` is marked `FAILED` with the reason, for operations to review.
+  - All changes go through `SellerOrderFulfillmentService`, the same service the admin fulfilment screen now uses, so both follow the same transitions, audit trail (`actorType` `SYSTEM`, `actorId` `salvageos`) and buyer notifications.
+- **Not built yet:** `inventory.updated` processing. Those rows stay `RECEIVED` until the SalvageOS SKU to SellerOffer mapping exists.
 
 Verification (from the spec):
 
@@ -142,8 +147,8 @@ Events:
 | Model | Purpose |
 |---|---|
 | `ExternalItemLink` | Maps our SKU (SellerOffer) to the SalvageOS SKU and, for eBay, the Omnicore listing ID. |
+| `SalvageOsWebhookEvent` | Built. Inbound log: `eventId` (unique), type, payload, status (`RECEIVED`, `PROCESSING`, `PROCESSED`, `FAILED`), `lastError`, `receivedAt`, `claimedAt`, `processedAt`. |
 | `FulfilmentJob` | Outbox for outbound work: status (`PENDING`, `DONE`, `EXCEPTION`), attempts, last error, `orderId`, next attempt time. |
-| `WebhookEvent` | Inbound log, unique on `X-Event-Id`: type, payload, received and processed times. Used for deduplication. |
 | `FulfilmentAllocation` | Per OrderItem: SalvageOS order reference, status, and the internal `location` and `location_code` (never exposed). |
 | `Shipment` | One row per parcel. Needed only if SalvageOS ever ships one order in several parcels. *(Open.)* |
 | `Inventory.quantitySource` | `SALVAGEOS` or `FEED`. Controls whether the Omnicore feed may write the count. |

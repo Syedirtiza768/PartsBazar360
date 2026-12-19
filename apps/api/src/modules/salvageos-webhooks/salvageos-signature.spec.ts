@@ -29,7 +29,9 @@ describe('verifySalvageOsSignature', () => {
 
   it('rejects a body that was changed after signing', () => {
     const ts = String(NOW);
-    const tampered = Buffer.from('{"id":"evt_1","type":"order.shipped","data":{"x":1}}');
+    const tampered = Buffer.from(
+      '{"id":"evt_1","type":"order.shipped","data":{"x":1}}',
+    );
     expect(
       verifySalvageOsSignature({
         secret: SECRET,

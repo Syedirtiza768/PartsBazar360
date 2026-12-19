@@ -1,6 +1,6 @@
 # api
 
-**Last reviewed:** 2026-12-12
+**Last reviewed:** 2026-12-19
 
 NestJS backend for the whole marketplace. Lives at `apps/api`.
 
@@ -468,6 +468,10 @@ shipment through `PATCH /operations/seller-orders/:sellerOrderId/fulfillment`;
 the API validates the next allowed transition, writes an audit event for
 status changes, and uses a compare-and-update guard so stale admin screens
 cannot overwrite a newer status.
+That logic lives in `SellerOrderFulfillmentService` (order module), which the
+SalvageOS event processor also uses, so SalvageOS status events follow the same
+transitions, audit trail and buyer notifications. See
+[[SALVAGEOS_FULFILMENT_DESIGN]] for the webhook receiver and event processing.
 
 After the payment provider confirms success, checkout sends the order
 confirmation to both the verified customer email (SendGrid) and phone

@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   Controller,
   Post,
   Param,
@@ -40,6 +39,7 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { OrderNotificationService } from '../order/order-notification.service';
 import { OrderStatusService } from '../order/order-status.service';
+import { SellerOrderFulfillmentService } from '../order/seller-order-fulfillment.service';
 import { StripeService } from '../checkout/stripe.service';
 import { PaymentSettingsService } from '../checkout/payment-settings.service';
 import { TamaraService, type TamaraCurrency } from '../checkout/tamara.service';
@@ -100,6 +100,7 @@ export class OperationsController {
     private readonly tamaraService: TamaraService,
     private readonly audit: AuditService,
     private readonly paymentSettings: PaymentSettingsService,
+    private readonly sellerOrderFulfillment: SellerOrderFulfillmentService,
   ) {
     this.redis = new Redis({
       host: process.env.REDIS_HOST || 'localhost',
@@ -712,102 +713,16 @@ export class OperationsController {
       );
     }
 
-    const current = await this.prisma.sellerOrder.findUniqueOrThrow({
-      where: { id: sellerOrderId },
-      select: {
-        status: true,
-        trackingNumber: true,
-        carrier: true,
-        trackingUrl: true,
-      },
-    });
-
-    if (body.status) {
-      this.orderStatus.assertSellerOrderTransition(current.status, body.status);
-    }
-
-    const trackingNumber =
-      body.trackingNumber === undefined
-        ? undefined
-        : body.trackingNumber.trim() || null;
-    const carrier =
-      body.carrier === undefined ? undefined : body.carrier.trim() || null;
-    const trackingUrl =
-      body.trackingUrl === undefined
-        ? undefined
-        : body.trackingUrl.trim() || null;
-    const statusChanged =
-      body.status !== undefined && current.status !== body.status;
-    const shipmentChanged =
-      (trackingNumber !== undefined &&
-        trackingNumber !== current.trackingNumber) ||
-      (carrier !== undefined && carrier !== current.carrier) ||
-      (trackingUrl !== undefined && trackingUrl !== current.trackingUrl);
-    const updated = await this.prisma.sellerOrder.updateMany({
-      where: {
-        id: sellerOrderId,
-        ...(body.status ? { status: current.status } : {}),
-      },
-      data: {
+    return this.sellerOrderFulfillment.update(
+      sellerOrderId,
+      {
         status: body.status,
-        trackingNumber,
-        carrier,
-        trackingUrl,
+        trackingNumber: body.trackingNumber,
+        carrier: body.carrier,
+        trackingUrl: body.trackingUrl,
       },
-    });
-    if (updated.count !== 1) {
-      throw new ConflictException(
-        'This seller order changed while you were editing it. Refresh and try again.',
-      );
-    }
-
-    const sellerOrder = await this.prisma.sellerOrder.findUniqueOrThrow({
-      where: { id: sellerOrderId },
-      include: {
-        seller: true,
-        parentOrder: {
-          include: { customer: { select: { email: true } } },
-        },
-        items: {
-          include: { sellerOffer: { include: { canonicalPart: true } } },
-        },
-      },
-    });
-
-    if (body.status && current.status !== body.status) {
-      await this.audit.record({
-        action: 'SELLER_ORDER_STATUS_CHANGED',
-        entityType: 'SellerOrder',
-        entityId: sellerOrderId,
-        actorType: user.role,
-        actorId: user.userId,
-        originalValue: { status: current.status },
-        normalizedValue: { status: body.status },
-        metadata: {
-          trackingNumber: body.trackingNumber,
-          carrier: body.carrier,
-          trackingUrl: body.trackingUrl,
-        },
-      });
-    }
-
-    if (statusChanged || shipmentChanged) {
-      void this.orderNotifications
-        .notifyOrderUpdated(sellerOrder.parentOrderId, {
-          type: 'SELLER_ORDER_UPDATED',
-          previousStatus: current.status,
-          status: sellerOrder.status,
-          sellerOrderId,
-          trackingNumber: sellerOrder.trackingNumber,
-          trackingUrl: sellerOrder.trackingUrl,
-          carrier: sellerOrder.carrier,
-        })
-        .catch((err) =>
-          this.logger.error(`Seller order notification failed: ${err}`),
-        );
-    }
-
-    return sellerOrder;
+      { type: user.role, id: user.userId },
+    );
   }
 
   @Get('stores')

@@ -4,8 +4,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 export const SALVAGEOS_MAX_SKEW_SECONDS = 300;
 
 export type SalvageOsSignatureResult =
-  | { ok: true }
-  | { ok: false; reason: 'missing' | 'stale' | 'mismatch' };
+  { ok: true } | { ok: false; reason: 'missing' | 'stale' | 'mismatch' };
 
 /**
  * Checks SalvageOS's signature: `X-Signature: sha256=<hex>` over

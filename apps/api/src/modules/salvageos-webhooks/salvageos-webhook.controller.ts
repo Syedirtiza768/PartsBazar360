@@ -79,7 +79,7 @@ export class SalvageOsWebhookController {
     const result = await this.events.store({
       eventId,
       eventType,
-      payload: body as object,
+      payload: body,
     });
     return { received: true, duplicate: result === 'duplicate' };
   }
