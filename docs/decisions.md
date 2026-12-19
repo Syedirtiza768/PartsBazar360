@@ -18,6 +18,614 @@
 
 **Revisit when:** SalvageOS's API has been checked against the contracts in [[SALVAGEOS_FULFILMENT_DESIGN]], or when the reserve-at-checkout versus reserve-at-payment question is decided.
 
+## 2026-12-12 — The storefront gets a rebuilt index beside the live one; what its fields mean
+
+**Context.** The storefront's index (`canonical_parts`) is written four ways, so a part's
+document depends on which writer touched it last. A read-only check of the production database
+(B0, 2026-12-12) found that no fitment row comes from an approved exact-fit source, that there
+are no superseded-number rows and no universal flags, and that RealTrack's staff search uses
+`/v1/search` and `canonical_parts_v3`.
+
+**Decision.**
+
+- Build `canonical_parts_v4` beside the live indexes, from one builder and one loader. Every
+  field the route reads keeps its name, type and analyser, so old and new can be compared with
+  the same compiled query before anything is switched. New fields are additions nothing reads
+  yet.
+- `fitments` keeps meaning "listed for this configuration": a fitment row at level A or B with
+  confidence 0.8 or more, from any source. Narrowing it to approved sources would empty the
+  vehicle filter. `fitmentsConfirmed` (approved sources) is mapped and empty; `fitmentsListed`
+  marks rows from a catalogue or a compatibility list. Fit labels are still decided per part by
+  the API from approved sources only. Nothing about fitment is inferred by the builder.
+- Seller SKUs are not indexed as searchable numbers. The live index does carry them in
+  `normalizedPartNumbers` for parts with a seller-SKU row; that is an expected difference.
+- No field for superseded numbers or universal fitment: there is no data, and neither is to be
+  derived from titles.
+- The rebuild job writes to `canonical_parts_v4` only, never moves an alias, never deletes an
+  index, and reads PostgreSQL through a read-only session.
+- While v4 is being checked it is kept current by a shadow write from the search outbox
+  (`STOREFRONT_INDEX_SHADOW_WRITE=1`). A failed shadow write never fails the outbox row; the
+  catch-up pass closes gaps.
+- `/v1/search`, the keyed RealTrack route and `canonical_parts_v3` stay as they are.
+
+**Why not the alternatives.** Moving the storefront to the staff route would mean rebuilding
+eleven slices of behaviour there. Reusing the staff index's builder would change the analyser
+under every query the storefront runs, which is exactly what a comparison cannot then separate
+from real differences.
+
+**Status.** Code only. Creating the index, running the job and switching the storefront each
+need the owner's approval.
+
+## 2026-12-12 — A product brand typed into a search becomes a scope, from a reviewed list
+
+**Context:** a brand word was one more word that had to appear in the listing title. "lemfoerder"
+found 4 of the 1,426 Lemförder parts (the catalogue writes "LEMFORDER"), "bosh wiper" found
+nothing, "brake pads by brembo" found 8 of 238, and "genuine bosch alternator" found 1 of 23.
+
+**Decision:** after the vehicle is read, `readBrandQuery` (`search/query/brand-reading.util.ts`)
+looks for a product brand in what is left and the rest is searched inside that brand
+(`search/reading-browse.util.ts`). The response carries `brandReading`; the storefront shows a
+removable brand chip, a note and an "as typed" link.
+
+- **The list is reviewed, not taken from the data** (`search/query/product-brands.ts`, 90
+  brands). On 2026-12-12 the brand field held 426 values for visible parts: vehicle makes,
+  placeholders ("UNBRANDED", "DOES NOT APPLY"), part names ("ENGINE", "FLOOR"), whole titles and
+  several spellings of one brand; 25,229 visible parts have no brand. Reading that field as the
+  list would have turned "engine mount" into a brand search.
+- **Left out on purpose:** vehicle makes (they are the vehicle); Continental (also a Bentley and
+  Lincoln model, in 675 titles); Schnieder, Topdrive and Maxpart (the listings under them name
+  other makers in their titles, so they look like a supplier's label); short values that could
+  not be confirmed. Typing one of these still searches it as words.
+- **Scope means the brand field or the title names the brand.** A used original part made by
+  Bosch is listed under the car's make and says Bosch only in its title. "febi bilstein" is
+  Febi: a Bilstein search excludes it (36 to 12 shock absorbers, all Bilstein).
+- **Spellings are listed, not guessed.** "lemfoerder", "lemförder" and "lemforder" are one
+  brand because the list says so. A misspelling not on the list goes to the ordinary spelling
+  help, which states what it changed.
+- **Two brands are alternatives** ("bosch brembo brake pads"), matching the filter rule: OR
+  within a facet.
+- **Nothing under the brand is said, not papered over.** The page offers the part under any
+  brand and, with a vehicle, each other thing that can be given up, with counts that equal what
+  each search returns. Another brand's parts are not shown in their place. Before this,
+  "dorman brake pads" showed 1,858 other brake pads under a notice.
+- **Not read** when a Brand filter is already chosen, when the buyer asked for exact words, or
+  when the search has a part number in it.
+- **Counts that fall are deliberate.** "bosch front brake pads set" goes from 393 to 3: the old
+  number was any three of the five words, mostly other brands.
+
+**Not done:** the brand chip does not tick the Brand filter in the sidebar; typos of brand names
+outside the list rely on the general spelling help; origin words ("genuine") still only order
+results.
+
+## 2026-12-11 — A vehicle typed into a search becomes the scope, and is the last thing given up
+
+**Context:** every word of a search had to appear in the listing title. "mercedes w222 headlight"
+found nothing (the S500 headlights do not say W222), "camry 2019 radiator" found nothing (no
+radiator title says 2019), and "nissan sunny door handle" showed Murano and Altima handles
+without saying that none is listed for a Sunny.
+
+**Decision:** `GET /search/parts` reads the make, model, chassis code and year out of the typed
+text (`search/query/vehicle-reading.util.ts`) and searches the rest, the part, inside that
+vehicle's scope (`search/reading-browse.util.ts`, named `vehicle-browse.util.ts` until
+2026-12-12). The response carries `vehicleReading` and the
+storefront shows it as two removable chips, vehicle and part, with a note and an "as typed" link.
+
+- **Scope means "listed for", not "fits".** A part is in scope when its title names the model
+  (or the chassis code, or one of the model line's designations), or it has a compatibility row
+  for one of the model's configurations. No fit label comes from this; those still need an
+  approved source.
+- **Only known names are read.** Makes, models and chassis codes come from the reviewed
+  vocabulary and from the vehicle catalogue the picker uses. A catalogue model that is an
+  ordinary word is read only directly after its make ("toyota crown headlight" yes, "toyota wiper
+  blade" no). "leaf spring", "pilot bearing", "spark plug" and a search with a part number in it
+  are left alone.
+- **Model lines.** For Mercedes-Benz, BMW and Lexus a line includes its designations: S-Class
+  includes S500 and S550, 5 Series includes 528i, IS includes IS250.
+- **A chassis code is a generation.** It limits compatibility rows to the generation's model
+  years, and a title that only names the model must carry a year in the generation and none
+  before it. The years are model years as listings write them, with no year shared between two
+  generations of a model (`CHASSIS_CODES`). A title carrying the code itself always matches.
+- **A typed year only orders results.** Titles give year ranges that cannot be compared at query
+  time, so filtering on the year would hide most of the model's parts. Listings with the year in
+  the title or compatibility data come first, and the page says so. The rebuilt index (B3) adds
+  the field that would make this a real filter.
+- **Nothing found for the vehicle.** The page says so and offers the same part for the make and
+  for any vehicle, with counts. Another vehicle's parts are never shown in their place. Only if
+  the part is listed nowhere does spelling and shorter-search help run, still inside the vehicle.
+  With a make alone the order is reversed, because the words are then the likelier problem.
+- **Words about origin order results.** Inside a reading, "oem", "oe", "genuine" and "original"
+  are not required in the title; listings that say them rank first and the page says so. Sellers
+  rarely write these words, and once the make left the text they had become required: "oem bmw
+  water pump" fell from 132 listings to 2. Added 2026-12-12 after the audit re-run.
+- **Preferences are strict.** A typed year, an origin word and a typed designation are fixed
+  weights (`constant_score`), so every listing that has one ranks above every listing that does
+  not, under Best match. They never change which listings match.
+- **Off switches.** "Use my exact words" (`synonyms=off`) turns the reading off. A vehicle
+  chosen in the picker (`vehicleConfigId`) is already the scope, so nothing is read.
+- The reading needs the vehicle catalogue, which the API builds on first use (about 10 s after a
+  start). Until it is ready, searches run as typed and are not cached.
+
+**Not done in this slice:** brand words ("brembo", "lemfoerder") as a brand filter; side and
+position ("left", "front") as filters, which need index fields the storefront index does not
+have; ranking compatibility-row matches above title matches.
+
+## 2026-12-10 — The header's All / New / Used choice is a URL filter, not hidden state
+
+**Context:** the brief asks for a persistent condition control. A choice that is remembered and
+applied out of sight would break two rules the storefront already keeps: filter state lives in
+the URL, and a buyer must always be able to see why a list is short.
+
+**Decision:** the choice is kept on the device (`pb360_condition_v1`) and applied as the
+ordinary `condition` URL parameter. The rules are in
+`packages/catalog-contracts/src/condition-preference.ts` (`decideConditionSync`):
+
+- Only the header control turns the choice on. Filtering one page from the filter panel does not
+  start filtering every other page.
+- Arriving at a listing with a choice set and no condition in the URL adds it. Search boxes, the
+  header's category links and the vehicle picker add it up front; any other link is caught by
+  the listing page, which reloads itself with the condition (a replace, so Back does not return
+  to the unfiltered page).
+- Never applied to a part-number search. The page says so. The buyer can still filter it by hand.
+- Removing the condition filter on a listing, by the chip, the panel, "Clear filters" or Back,
+  turns the choice off. Changing it in the panel to the other value changes the choice.
+- A link that arrives with its own condition (a shared link, or "used alternator" read as the
+  Used filter) is shown as it is and does not change the choice.
+- An empty listing with a condition filter counts the same listing in all conditions and offers it.
+
+The header shows what the page is filtered by on a listing, and the remembered choice elsewhere.
+Server-rendered links never carry the parameter, because the choice is read after the page loads;
+canonical URLs and indexing rules are unchanged. Remanufactured (9 offers) has no position in the
+header control and stays in the filter panel.
+
+**Not done:** the choice is not synced to an account, and related parts on a product page do not
+follow it.
+
+## 2026-12-10 — A partial part number gets suggestions, never a silent completion
+
+**Context:** a search that is only a part number is never loosened, so an unknown number reports
+zero (decision of the same date, below). That left a partial number as a dead end: "52119604"
+returned nothing, although "5211960481" is listed.
+
+**Decision:** when a part-number search matches nothing, `browseParts` looks for stored numbers
+that start with what was typed (`startsWithPattern`: any separators, either letter case, on
+`oeNumbers` and `manufacturerPartNumber.keyword`, inside the buyer's filters). For an all-digit
+number it also tries the `A`-prefixed form. Each number found is counted with the clause a
+search for it would run, and up to five with results are returned as `numberSuggestions`. The
+storefront lists them on the "No listing carries this number" page, each with its part count.
+
+The typed number is never replaced. Several parts can share the first digits of a number, so
+showing one of them as the answer would be a guess.
+
+Limits: at least six characters are needed; a stored value that holds several numbers in one
+field is skipped; a number that appears only in a title is not found.
+
+## 2026-12-10 — A condition word in a search becomes the Condition filter
+
+**Context:** "used alternator" asks for alternators that are used. The search required the word
+"used" in the listing. Live on 2026-12-10 (`condition-words.mjs`):
+
+| Typed | As typed | The same search with the condition as a filter |
+|---|---|---|
+| used alternator | 84 | 247 |
+| used headlight | 273 | 1,239 |
+| second hand engine bmw | 0 | 324 |
+| used bumper bmw x5 | 663, loosely matched | 42 |
+| new brake pads toyota camry | 87, loosely matched | 6 |
+
+**Decision:** the storefront search page reads the condition word with
+`readConditionFromQuery` (`packages/catalog-contracts/src/query-condition.ts`) and redirects to
+the same search with the word removed and `condition` set, for example
+`/search?q=alternator&condition=USED&was=used+alternator`. The condition then shows as the
+ordinary filter chip, which the buyer can remove, and facets, counts and sort all follow it. A
+line under the chips says "Read “used” as the Used condition filter" and links to the search
+exactly as typed.
+
+Rules, kept narrow on purpose:
+
+- Words read: used, second hand, secondhand, new, brand new, brandnew, remanufactured, reman,
+  rebuilt, refurbished, refurb, reconditioned.
+- Left alone: "new" before beetle, holland, yorker, shape, model, style, type, generation,
+  version, edition; "like new" and "as new"; "used for / in / on / with / by / to".
+- Left alone: a search naming two different conditions, a search with nothing else in it, and a
+  search where the buyer already chose a condition or asked for exact words (`synonyms=off`).
+
+**Why a redirect in the storefront and not a hidden rule in the API:** the filter becomes real
+URL state, so the chip, the facet selection and paging all agree, and nothing is applied that
+the buyer cannot see and undo. The API is unchanged; other clients can use the same shared
+function.
+
+**Not done: vehicle words.** Turning "bmw" or "2019" into a filter was considered and rejected
+for now. The make field is filled on most listings but not all (searching "audi" finds 13,933
+parts; the Audi make filter 12,188), so a make filter would hide parts, and a year in a search
+cannot be matched against titles that state a range ("2018-2022"). Both need the indexed
+vehicle data planned in B1 to B3.
+
+## 2026-12-10 — The price filter is read in the buyer's currency and converted per offer
+
+**Context:** found while fixing the price sort below. `minPrice` and `maxPrice` were compared with
+the bare number on each offer, and the storefront never said which currency the buyer was
+typing in. Live on 2026-12-10, in the first results of each filtered search:
+
+- "alternator, 100 to 500": 199 parts, 103 of them outside the range once converted (one at AED
+  1,689, which is USD 460).
+- "alternator, up to 200": 227 parts, 185 outside.
+- "bumper bmw, from 500": 30 parts returned; 163 parts are actually AED 500 or more.
+
+**Decision:**
+
+1. The storefront sends `priceCurrency` with a price range: the currency the buyer is viewing
+   prices in when they type it. The inputs are labelled "Min (AED)" and "Max (AED)" and the chip
+   reads "Price AED 100-500". A range already applied keeps its currency if the buyer switches
+   display currency afterwards, and the chip keeps saying which.
+2. The API turns the range into one indexed range per offer currency
+   (`offerPriceRangeQuery` in `search/offer-price.util.ts`), using `FX_TO_AED`. No script runs
+   for the filter. The same clause is used in the result query, in every facet, in the condition
+   facet's offer scope and in the price sort's nested filter, so counts, facets and order agree.
+3. The card's offer filter (`sanitizeSearchItem`) converts the same way, so a card never shows
+   an offer outside the range.
+4. A URL with a range and no `priceCurrency` is read as AED, the storefront's default. An
+   unknown code is read as AED too.
+
+An offer with no currency is treated as AED and an unknown currency as unconverted, the same as
+the sort.
+
+**Not changed:** the rate table is fixed and approximate, as before. Parts with offers in more
+than one currency were not found in a 1,391-part sample, so the card's "lowest offer" logic,
+which takes the smallest bare number, was left alone.
+
+## 2026-12-10 — Price sort compares offers in one currency
+
+**Context:** offers keep the currency the seller priced them in. On 2026-12-10 the buyer index
+held about 78,000 offers in USD and 29,000 in AED. `browseParts` sorted by the bare number
+(`minPrice`, or `offers.price` when an offer filter was active), so a USD 150 part (AED 551) sat
+between AED 149 and AED 151 ones. Across the first 200 results, "alternator, high to low" was out
+of order in 32 places and "low to high" in 14.
+
+**Decision:** both price sorts use one script sort over the nested offers: the cheapest offer
+that passes the active offer filters, with its price multiplied by the AED rate for its currency
+(`FX_TO_AED` in `checkout/currency.util.ts`, the same table checkout uses). An offer with no
+currency is read as AED, as the storefront does when it shows the price; a currency missing
+from the table is left unconverted; an offer with no price sorts last in either direction. The
+plan expected this to need a converted price in the index and a reindex. It did not.
+
+**Cost:** the whole-catalogue price sort (106,671 parts) took 0.3 to 0.5 s on the live index,
+facets included; a keyword search with a price sort took 0.04 to 0.2 s.
+
+**Rates:** the table is fixed and approximate, as it already was for display and checkout. A
+change to it reorders results at the next deploy.
+
+**Not fixed, found while checking this:** the price *filter* has the same flaw. `minPrice` and
+`maxPrice` are compared with the bare number, and the storefront does not say which currency the
+buyer is typing in. "alternator" filtered to 100 to 500 returned parts priced up to AED 1,689
+(USD 460). Fixing it means sending the buyer's display currency with the filter and converting
+the range per offer currency, in the query and in the card price logic. Proposed as the next
+slice.
+
+## 2026-12-10 — Home page entry points; the trade entry is an enquiry for now
+
+**Context:** the home page offered search, the vehicle picker and systems. Its "By manufacturer"
+list was the first sixteen brand names in alphabetical order, which on 2026-12-10 opened with
+"1623703186" and "2896B LEFT REAR BRAKE CALIPER LAND ROVER DISCOVERY". The `/vehicles/<make>`
+pages existed but nothing on the home page linked to them. There was no way in for a workshop
+buyer, and on phones the account and watchlist icons were hidden.
+
+**Decision:**
+
+1. Section III lists vehicle makes that have a landing page (`/seo/taxonomy?kind=make`,
+   indexable only), largest first, sixteen of them, each linking to its `/vehicles/<make>` page.
+   Below it, up to eight parts brands, largest first, taken from the brand facet after removing
+   values that are not brands, vehicle makes, and values that contain a vehicle make.
+2. The hero says that part numbers work with or without dashes and spaces and that several can
+   be pasted, which is what the search has done since the part-number change above.
+3. Workshop and trade buyers get a section on the home page, a footer link and a menu link. All
+   three open the support form with the subject "Trade enquiry: parts list". There is no trade
+   account, trade price or quotation document yet (owner decision D1 and D2, plan item C4), and
+   the copy says so.
+4. On phones the header shows the account icon always and the watchlist icon from 360 px up.
+   Under 360 px there is no room for both beside the cart; the watchlist stays in the menu.
+
+**Why an enquiry and not a trade page:** promising trade pricing or invoices before they exist
+would be a claim the site cannot keep. The enquiry reaches the same team by a route that works
+today.
+
+## 2026-12-10 — A category page filtered to nothing shows an empty state, not a 404
+
+**Context:** `TaxonomyLanding` returned a 404 whenever its listing query came back empty. That
+is right for a category, brand or vehicle node with no inventory: an empty indexable page is a
+soft 404. But the same check fired when the buyer's own filters left nothing (Febest filtered to
+"Remanufactured"), which threw them out of the category onto the error page with their filters
+gone. The pages also had no sort control and were fixed to newest first.
+
+**Decision:**
+
+1. A node with no listings and no filters still returns a 404. Nothing changes for crawlers on
+   clean URLs.
+2. When filters are active and the result is empty, the page renders with its heading, filter
+   controls and chips, a count of 0, and an empty state offering "Clear filters". That response
+   carries `<meta name="robots" content="noindex, follow">` so a URL that used to be a 404 does
+   not become an indexable empty page. The canonical is unchanged (the clean landing URL).
+3. Landing pages accept `?sort=newest|price_asc|price_desc` and show the sort control. There is
+   no keyword on these pages, so "Best match" is not offered. Sort is a query parameter like the
+   filters: the canonical URL and the metadata do not depend on it, and `/page/N` links carry it.
+4. Search results show breadcrumbs (Home, All parts, then one step for each single-valued
+   system, category, make and brand filter, then the query). Each step links to a search for
+   that step's filters. Search stays noindex and gets no breadcrumb markup.
+
+**Not changed:** which nodes are indexable, landing-page titles, descriptions, canonicals,
+structured data, and the 15-minute revalidation.
+
+## 2026-12-10 — "Genuine make" and "OEM no." need a part type and a brand that agree
+
+**Context:** the result card labelled the brand "Genuine make" and the number "OEM no." for every
+part that was not marked aftermarket or used, and "Original make" for every used part. Live on
+2026-12-10 (`labels-probe.mjs`, brand facet per part type):
+
+- 3,451 unclassified listings with a brand were shown as "Genuine make": FEBEST 1,400, MEYLE
+  185, BOSCH 128, FEBI 121 and others.
+- 6,742 used-genuine listings whose brand is not a vehicle manufacturer were shown as "Original
+  make": FEBI 2,230, STELLOX 1,947, LEMFORDER 342, BOSCH 326 and others.
+- 9 remanufactured NAPA parts and 6 "genuine" Bosch, Brembo and Topdrive parts likewise.
+
+**Decision:** one shared rule, `partIdentityLabels(partType, brand)` in
+`packages/catalog-contracts/src/part-identity.ts`, used by the card and the product page:
+
+| Part type | Brand | Brand label | Number label |
+|---|---|---|---|
+| Aftermarket | any | Brand / Aftermarket brand | Brand part no. |
+| Genuine | vehicle manufacturer, or none | Genuine make | OEM no. |
+| Used genuine | vehicle manufacturer, or none | Original make | OEM no. |
+| Genuine or used genuine | anything else | Brand | Part no. |
+| Unclassified and every other type | any | Brand | Part no. |
+
+A listing with no brand keeps its part type's wording, because nothing on it contradicts the
+type. A contradicted claim is withheld, not replaced: the part is not relabelled aftermarket.
+
+The filter titled "Part Type" is renamed "Genuine / Aftermarket", which is what it filters.
+
+**Not fixed here, and it should be:** those 6,742 listings still carry the "Used · Used Genuine
+OEM" line, because their part type and condition are wrong in the data. FEBI and STELLOX are new
+aftermarket parts. Correcting the stored type and condition is plan item C1 (a data change,
+which needs its own approval and a backup).
+
+## 2026-12-10 — Synonyms are applied at query time on the live buyer search
+
+**Context:** sellers name the same part differently, and the buyer search matched only the
+buyer's own words. Live on 2026-12-10: "bonnet audi a6" found 4 parts and "hood audi a6" 41;
+"number plate light" 0 and "license plate light" 26; "tyre pressure sensor" 1 and "tire pressure
+sensor" 17; "silencer" 65 and "muffler" 66, with no overlap. The 53 curated synonym groups in
+`search/query/automotive-vocabulary.ts` were read only by `/v1/search`, which the storefront
+does not call. The plan had this under B5, behind a reindex.
+
+**Decision:** expand at query time in `browseParts`, with no index change.
+
+1. `browse-synonyms.util.ts` finds the phrases of a query that have equivalents (longest phrase
+   first, at most three per query) and also links run-together spellings ("landcruiser" and
+   "land cruiser", "controlarm" and "control arm").
+2. The typed query is kept exactly as it was. One clause is added: each such phrase must appear
+   as itself or an equivalent, as a phrase in the title or category, and every other word of the
+   query must still be present. It scores at half weight, so listings in the buyer's own words
+   rank first. The result set can only grow, and only by listings that name the same part.
+3. Nine words are one-way (`boot`, `cat`, `damper`, `guard`, `indicator`, `rotor`, `steering`,
+   `strut`, `wing`): typing one finds its equivalents, but a search for the unambiguous name does
+   not pull them in. Found on live data: with `strut` and `damper` two-way, "shock absorber"
+   grew from 2,076 to 3,247 parts, most of the extra being tailgate struts and vibration dampers.
+4. Twelve regional groups were added to the shared vocabulary (number/license plate, tyre/tire,
+   gearbox/transmission, turn signal/blinker, handbrake/parking brake, grille/grill, light/lamp,
+   caliper, fuel tank, aluminium, centre). `/v1/search` and the staff search read the same file.
+5. The response lists what was also searched (`synonyms`), the page shows it, and
+   `?synonyms=off` restricts the search to the buyer's own words.
+
+**Why query time:** it needs no reindex and no downtime, it can be changed and rolled back with a
+deploy, and the groups are small. Index-time synonyms stay an option when the storefront moves
+to `/v1/search` (B2).
+
+**Not covered:** Arabic and transliterated terms (owner decision D3), stemming ("pad" and "pads"
+are handled only where a group lists both), and vehicle or condition words, which need the
+query parser.
+
+## 2026-12-10 — A search that matches nothing says so; adjustments are stated
+
+**Context:** when a buyer query matched nothing, `browseParts` retried it at
+`minimum_should_match: 2<50%`. For a three-word query that is one word. Live on 2026-12-10,
+"iphone 15 case" returned 490 parts, "tesla cybertruck windshield" 607 Tesla fenders and "land
+cruiser headlight" 3,593 parts, all under "No exact matches, showing related parts", with no word
+about what had been dropped. A misspelt word ("alternater") returned a bare zero.
+
+**Decision:** the loose retry is removed. A descriptive query with no match goes through
+`resolveNoMatch` (rules in `browse-relaxation.util.ts`):
+
+1. Count, across the whole buyer-visible catalogue, how many listings mention each word, and ask
+   the index's term suggester for spellings of the rare ones.
+2. Apply a spelling fix when a word is in at most 5 listings, a spelling within two edits scores
+   0.75 or more and is in at least 20 listings (and 20 times as many as the typed word), and the
+   corrected query has results. The response says so (`relaxation.applied.kind = "spelling"`).
+3. Otherwise leave out words no listing mentions, but only when no spelling was on offer for
+   them, the remaining words are the majority (numbers not counted) and they match together
+   (`kind = "dropped"`).
+4. Otherwise return nothing, with `relaxation.alternatives`: up to three shorter searches that
+   do have results, each with its count under the buyer's current filters. Dropping a number
+   (a year) ranks first, then fewer dropped words, then the larger count.
+5. When a vehicle or filters are active, also report how many parts the typed query finds
+   without them (`withoutVehicle`, `withoutFilters`).
+
+Every adjusted or suggested query is run with the same clause builder as a typed one, so it
+still requires all of its words and a count shown beside a suggestion is the count the buyer
+gets on clicking it. A query that is only part numbers is still never adjusted.
+
+A failed search now returns `searchFailed: true` and is not cached, so the storefront shows
+"We couldn't load results" instead of "No parts match".
+
+**Why not keep showing something:** unrelated parts under a "related" label cost trust and hide
+the real answer, which is usually a synonym the listing uses ("headlamp") or a part that is not
+stocked. Synonyms and Arabic terms are plan items B5 and B2; this change makes the zero honest
+and gives the buyer the nearest real searches in the meantime.
+
+**Cost:** two or three extra count-only requests, only for queries that match nothing (30 to
+160 ms in total on the live index).
+
+## 2026-12-10 — The vehicle picker is built from the search index
+
+**Context:** the picker read the raw vehicle tables. On the live site on 2026-12-10, 84 of the 191
+makes it offered had no selectable model (`TOYOTA`, `NISSAN`, `LEXUS`, `Range Rover`, `-`,
+`Accent`, `Volkswagen Group` and others), ten makes appeared twice under different spellings
+(`KIA` and `Kia`, `Mercedes Benz` and `Mercedes-Benz`, `Skoda` and `Škoda`), 60 models were
+duplicated inside a make (`LX 570` and `LX570`), a model's "generation" list was one entry per
+year plus overlapping ranges (Camry: 50), and each model list took up to 7 seconds because it
+checked fitment rows in Postgres.
+
+**Decision:**
+
+1. `VehicleService` builds an in-memory catalogue from the vehicle configurations the buyer
+   index lists parts for (`OpenSearchService.vehicleConfigPartCounts`, a composite aggregation on
+   `fitments` under the browse visibility filter) joined to the vehicle tables by id. The index
+   is what vehicle search filters on, so an option in the picker always returns parts.
+2. Makes and models are merged when their names match after lower-casing and removing accents,
+   spaces and punctuation (`vehicle-catalog.util.ts`). The spelling with the most parts is the
+   one shown, and any member id answers for the group. `VW` is the one alias (to Volkswagen).
+   No rows are changed in the database.
+3. The picker steps are Make, Model, Year, Engine. A configuration is offered under a year only
+   when its own generation row covers that year. Each option is still exactly one stored
+   configuration and shows how many parts list it.
+4. The catalogue is cached for 10 minutes and served stale while it refreshes. If the index
+   cannot be read, the service falls back to the previous table queries.
+
+**Why not merge the duplicate configurations too:** two configurations often describe the same
+car from different sources (Camry 2018: one with 340 parts, one with 58). Showing them as one
+vehicle means deciding that a part listed for one fits the other, which is a fitment inference.
+That belongs to the tiered vehicle mode (plan item B3, owner decision D4) and to a data repair,
+not to the picker.
+
+**Not done here:** the duplicate rows stay in the vehicle tables (a data repair needs its own
+approval). Cards still show nothing for a part with no fitment data for the saved vehicle; that
+follows the 2026-08-15 decision and is the owner's to revisit.
+
+## 2026-12-10 — Buyer search: vehicle is a filter, condition lives on the offer, identifiers are read out of the query
+
+**Context:** a read-only look at the production indexes on 2026-12-10 explained three storefront
+failures found by the search and navigation audit
+(`docs/audits/SEARCH_NAV_AUDIT_AND_PLAN_2026-12-10.md`):
+
+- `canonical_parts` maps `fitments` as a plain keyword (68,025 documents, 40,096 vehicle
+  configurations), but vehicle search filtered on `fitments.keyword`, a sub-field that does not
+  exist. Every vehicle returned zero parts.
+- The part-level `conditions` field is mapped but empty on all 106,671 documents, so the
+  `conditions.keyword` filter returned zero for NEW and for USED. The nested `offers.condition`
+  is populated (29,145 NEW, 77,517 USED, 9 REMANUFACTURED).
+- Only 28,784 documents carry `normalizedPartNumbers`; the rest were written by the bulk reindex
+  script with the field empty. A dashed, spaced or prefixed number therefore matched nothing.
+
+**Decision:**
+
+1. A `vehicleConfigId` is one more filter on `browseParts`. The separate
+   `searchCompatibleParts` branch in the controller is gone, so vehicle mode has facets, sorting,
+   price and condition filters and the relaxed retry.
+2. The condition filter, its facet and the price sort use the nested `offers.condition`. The
+   facet counts parts through `reverse_nested`, not offers.
+3. Part numbers are extracted from the query (`browse-identifiers.util.ts`) and probed on
+   `oeNumbers` and `manufacturerPartNumber.keyword` as well as `normalizedPartNumbers`,
+   including a separator-insensitive regular expression. A query that is only identifiers must
+   match all of its text and is never relaxed.
+4. Facet aggregations run under a `global` aggregation. Each facet already re-applied every
+   filter except its own, but ran inside the filtered result set, so choosing one make hid the
+   others and choosing "New" hid "Used".
+
+**Why query-side:** all four work against the index as it is today, so none needs a reindex or a
+data change. Identifier matching stays exact apart from separators and case; nothing is fuzzy.
+
+**Trade-offs:**
+
+- The regular-expression probe is capped at six number forms per query and skips values shorter
+  than six characters. A number that exists only in a title, typed without its separators, still
+  needs the normalised field (a reindex).
+- Vehicle mode lists parts with a catalog compatibility entry, which includes title-derived
+  fitment. The page says "listed for your vehicle" and cards say "Likely fit" at most. A positive
+  exact-fit label still requires an approved source (2026-10-09 entry). Parts with no fitment data
+  are not in vehicle mode yet; the storefront offers the vehicle as an optional narrowing and
+  states that limit on the page.
+- `global` facets cost one extra pass per facet. The replayed requests took 15 to 70 ms on production
+  data.
+
+**Revisit when:** `parts_search` is completed and the storefront moves to `/v1/search` (plan
+stage B). The part-level `conditions` roll-up and `normalizedPartNumbers` should be filled by
+the next legacy reindex either way.
+
+## 2026-12-08 — Storefront retheme via buyer-only token overrides, not the shared preset
+
+**Decision:** the luxury "Atelier" redesign of the buyer storefront overrides tokens in
+`apps/buyer-marketplace/tailwind.config.cjs` (colours, radii, shadows, a φ-based type scale) and
+translates legacy heavy/uppercase markup with compound CSS selectors in `app/globals.css`, instead
+of editing `packages/ui/tailwind-preset.cjs` or rewriting every call site.
+
+**Why:** the preset is shared with the seller, admin and workshop portals, which were not part of
+the brief. Keeping token *names* (`brand`, `signal`, `slate`) and changing only values moved ~90
+headings, 60 boxes and every button at once with no functional code touched, and is reversible in
+one file. Compound selectors (0-2-0 / 0-1-1) out-rank single utilities without `!important`.
+
+**Trade-off:** the names now lie a little (`brand` is graphite ink, `signal` is leather tan). New
+storefront code should prefer the Atelier module or the documented roles over the old names.
+
+## 2026-12-08 — Campaign landing page names manufacturers; WhatsApp enquiry is client-only
+
+**Decision:** `/luxury` is a hand-configured, noindex landing page that names
+specific makes (to match the TikTok creatives), unlike the taxonomy routes,
+which never name a manufacturer in code. Its enquiry form only builds a
+pre-filled `wa.me` link; nothing is stored or posted to the API.
+
+**Why:** ad review and bounce rate both depend on the landing page matching the
+ad. Keeping it noindex avoids a thin duplicate of `/vehicles/<make>` competing in
+search. A client-only WhatsApp hand-off needs no new endpoint, holds no buyer
+PII on our side, and lands where the sales team already works.
+
+**Trade-off:** enquiries are only countable as pixel Contact events and GTM
+`luxury_lp_click`, not as rows in our database. If lead volume needs CRM-style
+tracking, add a lead endpoint later.
+
+## 2026-12-07 — ChatGPT Ads pixel in the storefront <head>, outside the pixel frame
+
+**Decision:** OpenAI's ChatGPT Ads measurement pixel is an inline script at the
+top of the buyer root layout's `<head>`, not inside the same-origin
+`/buyer/advertising-pixel-frame/` that isolates Meta and TikTok. Storefront
+conversions reach it through the existing `trackAdvertising()` path, so it
+shares that path's consent check, dedupe and sanitized page paths. The footer
+opt-out (`pb_ad_optout`) also sets the pixel's own consent to false.
+
+**Why:** OpenAI requires the snippet in `<head>` on every page, and the pixel
+reads the `oppref` click id from the landing URL, which a frame on a fixed URL
+can't see. Wiring `measure` calls keeps one event source for every ad platform
+instead of a second set of hooks.
+
+**Trade-off:** unlike Meta/TikTok, the SDK runs in the storefront window, so
+it can see full URLs and page content. OpenAI's automatic advanced matching,
+which is set in Ads Manager, can hash customer details it finds on the page.
+For this reason the back-office portals don't load it.
+
+**Revisit when:** ChatGPT conversions should be sent server-side (Conversions
+API, reuse `event_id`). The `debug: true` flag from Ads Manager was removed
+the same day, once live events were confirmed.
+
+## 2026-12-06 — Offer cash on delivery in the UAE; confirm the order without payment
+
+**Decision:** UAE orders in AED can choose cash on delivery, up to a cap
+(default AED 5,000). COD is off by default; an admin switches it and sets the
+cap in admin > Payment settings, stored in a new `AppSetting` table so it
+changes without a deploy. The order is committed at checkout
+(stock taken, sellers start, cart closed, Purchase conversion queued) and the
+payment stays `PENDING` until staff mark the cash collected or the parcel
+refused. No new order status was added. `PENDING_PAYMENT` plus
+`PaymentIntent.provider = cod` identifies an open COD order.
+
+**Why:** in Nov–Dec 2026, 7 of the 10 Stripe attempts recorded as "declined" never
+submitted a card; buyers left at the hosted page. The stock ships from Al Sajaa,
+Sharjah, so UAE couriers can collect cash in 1–2 days. Reusing the existing
+status avoided a migration and a change to every order screen.
+
+**Trade-off:** a refused COD parcel costs two-way shipping, and ad platforms
+count it as a purchase. The cap limits the first; compare collected COD orders
+with reported purchases for the second.
+
+**Revisit when:** refusal rates are known (after about 50 COD orders), or COD
+should extend to other GCC countries.
+
 ## 2026-12-05 — Publish the return policy in structured data; keep shipping unstated
 
 **Decision:** Product offers and the site Organization carry a
@@ -32,6 +640,39 @@ any single figure in markup would be a guess.
 
 **Revisit when:** a default-destination shipping quote can be computed for the
 PDP from the same rate engine checkout uses.
+
+## 2026-12-05 — Edit listing photos in admin, locked against feed syncs
+
+**Decision:** admin Listings edits the part's whole gallery (`CanonicalPart.imageUrls`) through
+`PATCH /admin/listings/:offerId`, and an edit adds `imageUrls` to `feedLockedFields`. Both feed
+writers already spread `preserveFeedLockedFields(part)` last, so neither RealTrack ingestion nor
+Trading enrichment can replace a staff-edited gallery. Photos that were already on the part are
+accepted as stored. Only added photos must be uploads or https links, because feeds left
+`http://` and internal paths that would otherwise block every save.
+
+**Why:** staff needed to fix and add photos on existing listings. Without the lock, a push replaces
+the gallery and a pull merges feed photos back in, so removed photos would return.
+
+**Trade-off:** while locked, photos that the seller adds in RealTrack don't arrive. The gallery is
+per part, not per offer, so an edit shows on every seller's listing of that part.
+
+## 2026-12-05 — Lock staff-set listing prices against feed syncs
+
+**Decision:** `SellerOffer.priceLockedAt` is set whenever staff change a price
+in admin Listings. While it is set, RealTrack ingestion and the bulk reprices
+(`repriceSeller`, `repriceFromFilePrices`) do not write the offer's price,
+fee, proceeds or currency. Everything else about the offer keeps syncing.
+Staff clear the lock from the same row.
+
+**Why:** Every RealTrack sync or push re-quoted the offer from the feed price,
+so a hand-set price on a RealTrack listing was undone by the next sync. The lock
+sits on the offer, not in `CanonicalPart.feedLockedFields`, because price is
+per seller offer.
+
+**Trade-off:** while locked, a price change that the seller makes in RealTrack
+does not reach PartsBazar360. The sync still sets the offer back to `ACTIVE`,
+so a pause set in admin Listings on a RealTrack listing lasts only until the
+next sync.
 
 ## 2026-12-04 — Resolve legacy Shopify product URLs only by exact part number
 
@@ -61,6 +702,45 @@ targeted update is safer than rebuilding every app.
 **Consequences:** Use `./update.sh buyer-marketplace` for buyer-only changes;
 the no-argument command retains its existing full-stack behavior.
 
+## 2026-11-19 — Taxonomy page copy states the search total; blog is in the sitemap
+
+**Decision:** A taxonomy landing page's meta description and on-page
+description state the unfiltered search total (`listingCount`, from
+`/search/parts`), the same number as the "of N listings" line and the homepage
+system tiles (`/search/facets`). `productCount` (from `/seo/taxonomy`) is still
+used for indexability and sitemap eligibility only. `static.xml` now lists
+`/blog/` and every published post.
+
+**Why:** The two counts come from different sources by design.
+`/seo/taxonomy` counts Postgres `CanonicalPart` rows that qualify for the
+sitemap (slug, at least one image, an ACTIVE offer with price > 0 from an
+ACTIVE seller). The search index keeps any part with a buyer-visible offer,
+including parts with no photo. On 2026-11-19 Fuel System was 921 in search
+(442 with a photo, 479 without) and 442 in `/seo/taxonomy`, so one page said
+"of 921 listings" and "Browse 442 listings". The categoryGroup heading also
+read "Fuel System System Parts"; group names already ending in "System(s)"
+now get "<name> Parts".
+
+**Revisit when:** Parts without photos are hidden from buyer search. Then the
+two counts converge and `listingCount` can go.
+
+**Follow-up (same day):** listing the blog in the sitemap exposed two posts on
+one topic. `genuine-oem-fuel-system-parts` was merged into the older
+`genuine-oem-fuel-system` (its sections on how the system works, failure signs,
+Audi A6 / Infiniti Q50 / injector parts and safety now live there), set to
+`DRAFT` in the DB (not deleted; both original rows are backed up on the server
+in `/home/ubuntu/blog-merge-fuel-20261119.backup.jsonl`), and 301-redirected in
+`nginx/nginx.conf`. Blog posts have no redirect table, so future merges need
+the same nginx rule.
+
+## 2026-11-18 — PDP keeps Add to cart and Buy now visible
+
+**Decision:** The product page shows **Add to cart** and **Buy now** whenever the part can be bought. It hides them only for a real block: no delivery to the chosen country, a freight or specialist-review quote, or a known conflict with the selected vehicle. A missing delivery country no longer replaces the buttons with "Choose a delivery destination", and a buyer without a vehicle is no longer sent to the garage before buying.
+
+**Why:** Buyers whose country was not saved or detected saw a price but no way to buy. The 2026-10-09 policy also turned "Buy now" into "Check fitment" for buyers without a vehicle. The client asked for an intuitive journey. Checkout already collects the address, re-quotes shipping, and requires the server acknowledgment for no-vehicle and unverified lines, so these PDP gates added friction without adding safety.
+
+**Consequences:** Unconfirmed fitment is shown as a short note under the buttons instead of a gate. A missing destination shows "+ shipping at checkout". Geo detection now maps any listed country, not only the 15 hard-coded ISO codes.
+
 ## 2026-11-18 — RealTrack shipping-policy weights and freight cost for heavy international parcels
 
 **Decision:** Each part linked to an active RealTrack offer takes its listing weight from the upper kg limit in its RealTrack shipping-policy name (for example `BLAP shipping policy 3 KG` → 3 kg, `SUPERIOR AUTO Weight 1-1.99kg` → 1.99 kg). The write set 29,617 `CanonicalPart` rows to `weight`, `weightSource = 'SELLER'` and `billableWeightKg`, in one production transaction. Parts with several RealTrack offers take the largest limit (no conflicts were found). The full list, with each part's prior weight, is in `tmp/realtrack_policy_weights_2026-11-18.csv` (gitignored). International checkout no longer returns `FREIGHT_QUOTE_REQUIRED` above 2 kg. It extends the EMX sheet's 2 kg slope linearly, as `lookupAmount` already did for the sheet's upper band, so heavier parcels get a freight cost. UAE parcels above 25 kg still need a freight quote, because no UAE freight rate is on file.
@@ -76,6 +756,54 @@ the no-argument command retains its existing full-stack behavior.
 - The EMX rate sheet still lives in code (`checkout/emx-rate-sheet.ts`), not in the database. Moving it into a table is a separate change.
 
 **Revisit when:** A UAE heavy-freight rate or a courier heavy-freight tariff is provided, or when the EMX sheet is re-issued.
+
+## 2026-11-18 — Repair Superior Auto Parts listing text, brand, category and weight data in place
+
+**Decision:** The 68,928 canonical parts sold by Superior Auto Parts were corrected directly in production with one transaction (`UPDATE "CanonicalPart"`), not through the API. Changed: `title` / `normalizedTitle` (feed composites `Brand | Name | OE … | Fits …` split, marketing labels and feed codes removed, brand prefixed when missing), `brand` (label values such as `ORIGINAL`, `Genuine OEM`, `Unknown` replaced from the title or cleared), `category` (generic `General Automotive Parts` / `General` / make-name categories replaced by the part class's category), `partClassKey`, `weight` / `weightSource` (class estimate), `dimensionalWeightKg` / `billableWeightKg`, and `description` (factual template built from verified fields only; no "trusted supplier" claim). `slug`, `fitment` rows and `dimensions` JSON were not touched. A `SearchOutbox` UPSERT was queued for each part, which refreshes the `parts_search` alias (`canonical_parts_v3`). The public `/api/search/parts` endpoint reads the legacy `canonical_parts` index, so it was also refreshed with the upsert-only reindex (`SKIP_DELETE=1`).
+
+**Why:** Superior's feed carried label text in brand and title fields, template descriptions that claimed OEM status for aftermarket parts, and a generic category for about a third of its parts. Dimensional weight was null for every part.
+
+**Consequences:**
+- Checkout computes shipping live from `partClassKey`, `weight` and `dimensions`, so about 4,260 parts that were re-classified get new shipping weights and quotes. Their billable weight is estimated from typical carton dimensions with the app's 0.8 dampening, so it is an estimate, not a measurement.
+- Shared canonical parts also change on other sellers' offers.
+- Compatibility was not repaired. 40,852 Superior parts still have no verified fitment rows, and 449 have a title-make conflict that needs review.
+- Backup: `/home/ubuntu/backups/superior-20261118/canonical_parts_superior_before.csv` on the production host (full pre-change rows).
+- On its own, the repair did not hold for the 8,916 parts that RealTrack feeds. `IngestionProcessor.processListing` (pull and push) and the RealTrack Trading enrichment rewrite `title`, `brand`, `category` and `description` from the feed. Within hours, 95 brands went back to labels such as `Genuine OEM` and 192 descriptions went back to eBay HTML. The fix is the `CanonicalPart.feedLockedFields` lock (see below). The later RealTrack shipping-policy weight write (2,749 Superior parts, `weightSource = 'SELLER'`) landed after this repair and is the intended value.
+
+**Follow-up — feed locks:** `CanonicalPart.feedLockedFields` (migration `20261118120000_add_canonical_part_feed_locked_fields`) lists fields that feed writers must keep. Both feed writers spread `preserveFeedLockedFields(part)` last in their update. The repaired Superior parts are locked on `title`, `brand`, `category` and `description`. **Trade-off:** a title or description that Superior later edits in RealTrack no longer reaches these parts until the lock is removed. Prices, stock, images, offers and weights still sync.
+
+**Revisit when:** Superior sends measured dimensions or weights (replace `CLASS_DEFAULT`), a fitment backfill is approved for these parts, or Superior's RealTrack listings are cleaned at the source (then drop the locks so the feed owns the text again).
+
+## 2026-11-14 — Part numbers are not phone numbers; OE numbers must look like part numbers
+
+**Decision:**
+- The buyer-text phone redaction (`sanitizeBuyerText` in `buyer-visible-offers.util.ts`) keeps a digit run when it is the listing's own MPN, genuine OEM number or OE number, when a part-number label (`Part Number`, `P/N`, `OE`, `MPN`, `SKU`, `Ref`) precedes it, or when it is followed by `/<suffix>`. Callers pass the listing's numbers via `listingPartNumbers()`. Other phone-like runs are still removed.
+- `extractOeNumbers` only keeps tokens that pass `looksLikeOeNumber`: at least five digits and not a year. Spreadsheet titles such as "OE AUXILIARY – 2115410001" no longer store `AUXILIARY` as an OE number.
+- `partNumberVariants` also yields a Mercedes `A`-prefixed number without the `A` (`A2115410001` → `2115410001`). Buyer search (`browseParts`) now looks up these alternate forms as a second `terms` clause (boost 40), below the exact number (boost 60).
+- The exact part-number clauses in `opensearch.service.ts` query `normalizedPartNumbers` / `interchangePartNumbers` directly. They used to query `….keyword`, but the legacy `canonical_parts` index maps both as plain `keyword` with no sub-field, so those clauses never matched in production and pasted numbers only resolved through the `multi_match`.
+- Buyer search reads the legacy `canonical_parts` index, while the SearchOutbox worker writes only the `parts_search` alias (v3). A bulk SQL fix plus outbox rows therefore does not reach buyer search. `npm run reindex:legacy` (`REASON=<outbox reason>` or `IDS=a,b`) replays parts through the legacy `OpenSearchService.indexPart`. `canonical_parts_v3` also has `refresh_interval: -1`, so searches against it do not see new writes until it is refreshed or the setting is restored.
+
+**Why:** The 2026-11-13 audit of new listings found about 12,000 descriptions reading "Part Number," with the number blanked by the phone filter, about 6,500 listings with words stored as OE numbers, and Mercedes searches with the `A` prefix returning nothing. The stored data was cleaned directly in production the same day (backups in schema `la_20261113`, rollback script in `~/listing-audit-2026-11-13/` on the server). This change stops the display bug and stops new imports recreating the OE problem.
+
+**Revisit when:** sellers start putting real contact numbers next to part-number labels, or a make other than Mercedes needs prefix-stripping in search.
+
+## 2026-11-13 — Admin listing tools: fixed shipping override and local photo storage
+
+**Decision:** Per-listing shipping is an optional fixed AED amount per unit on
+`SellerOffer.shippingCost`, layered on top of the weight-based quote rather
+than replacing the rate engine. Admin-uploaded listing photos are stored on
+the API's `enrichment_media` volume and served by the API, not uploaded to S3.
+
+**Why:** The client asked to edit shipping cost per listing. Most of the
+catalog still needs the weight/destination quote, so an override that
+defaults to `null` changes nothing until staff set it. Fixed-charge lines
+still respect destination support and special-handling review. The S3 bucket
+is private and the server's AWS profile is deliberately read-only (see
+[[apps/private-image-proxy]]). Giving the API write credentials to add an
+upload feature would have widened that boundary.
+
+**Revisit when:** listing photos need a CDN or multi-host serving, or
+shipping needs per-destination fixed rates rather than one flat amount.
 
 ## 2026-11-06 — Use the current RealTrack US feed origin and store IDs
 
@@ -1051,3 +1779,53 @@ fulfillment; staff reconcile it in Stripe.
 **Revisit when:** A requirement needs links tied to marketplace orders; then
 create them from the order's existing payment attempt and preserve its webhook,
 authorization, and idempotency checks.
+
+## 2026-12-09 — Repair Superior prices from the 2026-12-06 feed update; hide loss-making copies
+
+**Decision:** 45,743 `SellerOffer` rows were changed on prod in one transaction:
+- **Restore (27,507 Superior offers):** the 2026-12-06 update matched Superior's eBay JSON feeds (`BST.json`, `TNRU.json`, `YNTD.json`) to offers by seller SKU. SKUs are reused across items, so these offers got the price, stock, status and seller title of a different item (a fuel pump got a wheel bearing's data, a suspension arm got a Schneider Electric PLC's). They were set back to their pre-update price, stock, status and seller title from `superior_before.csv`.
+- **Convert (18,150 Superior offers):** the correctly matched offers, plus the 3,215 `DIRECT-20261206` offers, held the raw eBay price in USD, EUR, GBP or AUD in an AED field. Each price was multiplied by the rate for its eBay site, read from the record's category tree (USD 3.6725, EUR 3.98, GBP 4.65, AUD 2.40). The tree tells the site apart: `eBay Motors` = US, `Auto & Motorrad`/`Auto e moto` = DE/IT, `Vehicle Parts & Accessories:Car Parts…` = UK, `…:Car & Truck Parts…` = AU.
+- **Off sale (783 Superior offers):** any Superior offer whose price would still be under 5 AED was set `INACTIVE`, because those prices are below cost.
+- **Off sale (3 BLK/SAL engines):** the cheaper copies of the Bentley Bentayga engine (5,876 AED against 36,644 AED for other copies) and an Audi TT 3.2 long block (5,508 AED against 12,449–17,533 AED) were set `INACTIVE`.
+
+Each update ran only where the offer's price was still the value seen on 2026-12-09. SearchOutbox rows carry `reason = price-fix-2026-12-09`. The legacy `canonical_parts` index got the Superior-scoped upsert-only reindex. The 1,031 parts left with no active offer had their PDP caches purged through `/buyer/api/revalidate/`.
+
+**Why:** the update undersold matched Superior stock at about a quarter of its price, and gave about 25,000 offers another item's price and stock.
+
+**Undo:** the backup is `/home/ubuntu/backups/price-fix-20261209/offers_before.csv` on the prod host (id, tag, price, status, seller title, updatedAt, inventory quantities). The files that were applied are `price_fix_apply.csv` and `price_fix.sql` in the same folder. The build scripts are in `tmp/listing-audit-2026-12-09/price-fix/`.
+
+**Revisit when:** someone imports a Superior feed again. Match on SKU **and** part number or title, never on SKU alone. Convert by eBay site currency. Blackline/Salvage/STX prices still mirror eBay through RealTrack, so the $93.99 placeholders and the other ~4,100 duplicate copies more than 2× apart in price must be fixed on eBay or RealTrack. A later pull sync may set the 3 hidden engine offers `ACTIVE` again if their eBay listings change.
+
+## 2026-12-10 — Remove images, OE numbers, brands and fitment copied from the wrong item on 2026-12-06
+
+**Decision:** on 2026-12-06 the Superior gap-fill (`enrich_gap.cjs`) filled empty fields on 32,104 parts from feed records matched by SKU only. On prod, 13,767 of those parts had the copied value emptied again, because the record that supplied it is a different item:
+- `imageUrls`: 12,214 parts
+- `oeNumbers`: 3,244 parts
+- `brand`: 329 parts
+- fitment: 1,006 parts, 5,666 `TITLE_MVL` rows created 2026-12-06, plus their evidence rows
+
+How it was decided: the fill's own selection logic was replayed read-only with the app's helpers, to find the record that supplied each field. That record's title was then compared with the part's title, by part number, maker, pack size, foreign item (Schneider Electric, Bobcat and so on) and near-identical wording. In a 40-part sample about 38 were plainly another item. Values that came from a matching record were kept: 4,160 image sets, 2,241 OE lists and 607 fitment parts. These fields were empty before 2026-12-06, so emptying them returns each part to its prior state. The image update only ran where the part's first image was still the copied one. SearchOutbox `reason = gap-fill-mismatch-fix-2026-12-10`. The legacy `canonical_parts` index got the Superior-scoped upsert reindex, and all 13,767 PDP caches were purged.
+
+**Why:** product pages showed another item's photo (a Touareg control arm showed a Metzger A/C pressure line), and fitment claimed vehicles the part does not fit.
+
+**Undo:** the backups are in `/home/ubuntu/backups/image-fix-20261210/` on the prod host: `gap_parts_before.csv` (id, imageUrls, oeNumbers, brand), `gap_fitment_before.csv` and `gap_fitment_evidence_before.csv`. The applied files are `gap_fix.csv` and `gap_fix.sql`.
+
+**Revisit when:** someone sources images or fitment for these parts again. 12,214 of them now have no photo. Fill them only from a source matched on part number, not SKU.
+
+## 2026-12-10 — Hide listings with no photo; sync Blackline/Salvage prices to live eBay
+
+**Decision (no photo):** at the user's request, 20,466 active offers whose part has no image (`imageUrls` empty and no `ProductMedia` image) were set `INACTIVE`. All were Superior: TNRU 8,683, YNTD 7,823, PSRC 2,233, GEN 1,301, BST 426. 19,796 parts are left with no active offer. Those parts, and the 1,031 parts hidden in the 2026-12-09 price fix, were bulk-deleted from the legacy `canonical_parts` index. The upsert-only reindex never removes documents. After that, the legacy index holds exactly the 109,911 parts that are on sale. SearchOutbox `reason = hide-no-photo-2026-12-10` (the worker deletes their `canonical_parts_v3` docs), and their PDP caches were purged. The list and backup is `/home/ubuntu/backups/hide-no-photo-20261210/no_photo_listings.csv` on the prod host, also copied to `tmp/listing-audit-2026-12-09/no_photo_listings_hidden_2026-12-10.csv`. To re-list an offer, set it `ACTIVE` once it has a photo and reindex.
+
+**Decision (eBay prices):** BLK/SAL offers were compared, read-only, with RealTrack's live `ebay_published_listings`. Pull offers were matched on `sourceKey` = listing id, push offers on eBay item id. 54,292 of 80,777 matched; STX and 17,484 SAL offers have no RealTrack row. 9,725 active offers were set to the live eBay price. 7,855 of them were plain price drift, mostly about +5%. 1,870 were eBay Motors US listings priced in GBP, EUR or AUD that PartsBazar had labelled USD; they were converted to USD at the `currency.util` rates (GBP 1.266, EUR 1.084, AUD 0.654). Each update ran only where the price was still the value read. 33 moves larger than 2× either way were held for review in `tmp/listing-audit-2026-12-09/blk_sal_price_moves_for_review.csv`. Backup: `/home/ubuntu/backups/ebay-price-sync-20261210/mirror_offers_before.csv`. SearchOutbox `reason = ebay-price-sync-2026-12-10`.
+
+**Findings left as they are:** the $93.99 "placeholder" is the real eBay price on 13,221 of 13,276 matched listings, so PartsBazar mirrors eBay correctly and any repricing has to happen on eBay. 2,186 of the 2,544 duplicate copies more than 2× apart in price carry the same prices on eBay. Of the 3,234 offers that are ended or out of stock on eBay US, 3,068 are the 2026-12-07 re-listings for stock on other eBay sites, and 166 are not.
+
+**Revisit when:** the pull ingestion (`ingestion.processor.ts`) still stores `listing.price` as USD (`MARKETPLACE_CURRENCY`) whatever the listing's currency, so the 1,870 converted offers revert when their eBay listings next sync. It should convert by the listing currency, or skip non-USD listings the way the push path does (`realtrack-publish.validation.ts`).
+
+## 2026-12-10 — RealTrack pull converts listing prices to USD by the listing's currency
+
+**Decision:** `IngestionProcessor.processListing` now prices offers from `listingPriceUsd(listing)`, which converts `listing.price` from `listing.currency` (GBP, EUR, AUD or CAD) to USD at the `FX_TO_AED` rates. AUD 2.40 and CAD 2.65 were added to that table. A listing in a currency with no rate is skipped and its offer deactivated.
+
+**Why:** before this change, eBay Motors US listings priced in GBP, EUR or AUD were stored as USD with the bare number. On 2026-12-10, 1,870 BLK/SAL offers carried that error, for example a £320.89 part sold as $320.89. They were corrected by a one-off sync, and this change stops the next pull from undoing it.
+
+**Revisit when:** live FX rates are introduced. The table holds fixed approximations.

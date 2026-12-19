@@ -23,9 +23,14 @@ import { MvlOeCatalogService } from './mvl-oe-catalog.service';
 import {
   applySuperiorPriority,
   sanitizeBuyerSpecifics,
+  listingPartNumbers,
   sanitizeBuyerText,
   sanitizeSearchItems,
 } from './buyer-visible-offers.util';
+import { resolvePriceCurrency } from './offer-price.util';
+import { ModuleRef } from '@nestjs/core';
+import { browsePartsReadingQuery } from './reading-browse.util';
+import type { VehicleLexicon } from './query/vehicle-reading.util';
 import { buildPartShippingSummary } from '../checkout/part-shipping-summary.util';
 import {
   partRequiresSpecialHandling,
@@ -122,6 +127,7 @@ export class SearchController implements OnModuleDestroy {
     private readonly enrichment: EnrichmentService,
     private readonly shippingService: ShippingService,
     private readonly seoSlugs: SeoSlugService,
+    private readonly moduleRef: ModuleRef,
   ) {
     try {
       this.redis = new Redis({
@@ -151,6 +157,34 @@ export class SearchController implements OnModuleDestroy {
 
   onModuleDestroy() {
     void this.redis?.quit();
+  }
+
+  /**
+   * Makes and models for reading a vehicle out of a typed search, or null
+   * when they are not available yet. VehicleModule imports this module, so
+   * the service is looked up at run time instead of injected.
+   */
+  private vehicleNames?: {
+    getSearchLexicon(): Promise<VehicleLexicon | null>;
+  } | null;
+
+  private async searchLexicon(): Promise<VehicleLexicon | null> {
+    if (this.vehicleNames === undefined) {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { VehicleService } = require('../vehicle/vehicle.service');
+        this.vehicleNames = this.moduleRef.get(VehicleService, {
+          strict: false,
+        });
+      } catch {
+        this.vehicleNames = null;
+      }
+    }
+    try {
+      return (await this.vehicleNames?.getSearchLexicon()) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   /** Build a stable cache key from all search params. */
@@ -184,7 +218,8 @@ export class SearchController implements OnModuleDestroy {
     }
   }
 
-  // Fitment-first search when a vehicleConfigId is provided; otherwise falls
+  // One browse query for everything. A vehicleConfigId narrows it to parts
+  // with a fitment row for that vehicle; without one it falls
   // back to a general catalog browse (keyword + brand/category filters +
   // sort + pagination) so buyers can "shop all parts" without picking a
   // vehicle first — matches the browse/collection experience of Shopify etc.
@@ -201,6 +236,9 @@ export class SearchController implements OnModuleDestroy {
     @Query('sourceTag') sourceTag?: string,
     @Query('minPrice') minPrice?: string,
     @Query('maxPrice') maxPrice?: string,
+    // The currency minPrice and maxPrice are typed in (the buyer's display
+    // currency). Offers are stored in several currencies.
+    @Query('priceCurrency') priceCurrencyParam?: string,
     @Query('sort') sort?: BrowseSort,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
@@ -211,60 +249,14 @@ export class SearchController implements OnModuleDestroy {
     // Interchange search is on unless explicitly disabled (?includeInterchange=false),
     // so a superseded part number resolves by default.
     @Query('includeInterchange') includeInterchange?: string,
+    // Equivalent part names are searched unless the buyer switches them off
+    // (?synonyms=off).
+    @Query('synonyms') synonyms?: string,
   ) {
-    if (vehicleConfigId) {
-      const pageNum = page ? parseInt(page, 10) : 1;
-      // `pageSize` (the buyer UI's selector) and `limit` (programmatic) are
-      // aliases here too. Ignoring pageSize paginated fitment results at 24
-      // while the UI displayed ranges computed at 75 ("Showing 1–75 of 98"
-      // above 24 cards).
-      const rawLimit = pageSize ?? limit;
-      const limitNum = rawLimit ? Math.min(parseInt(rawLimit, 10), 200) : 24;
-      const resolvedFitmentLimit =
-        Number.isFinite(limitNum) && limitNum > 0 ? limitNum : 24;
-
-      const cacheK = this.cacheKey('fitment', {
-        vehicleConfigId,
-        q,
-        page: pageNum,
-        limit: resolvedFitmentLimit,
-      });
-      const cached = await this.cacheGet<any>(cacheK);
-      if (cached) return cached;
-
-      const result = await this.searchService.searchCompatibleParts(
-        vehicleConfigId,
-        q,
-        {
-          page: pageNum,
-          limit: resolvedFitmentLimit,
-        },
-      );
-      if (countOnly === 'true') {
-        return { total: result.total, totalRelation: 'eq' as const };
-      }
-      const visible = sanitizeSearchItems(result.items);
-      // Canonical slugs are not in the search index (strict mapping); hydrate
-      // them by primary key so tiles link to /parts/<slug> not /part/<uuid>.
-      await this.seoSlugs.attachSlugs(visible);
-      // Fire-and-forget: FEBEST enrichment runs in background, doesn't block response.
-      void this.febestWebsite
-        .attachImagesToSearchItems(visible)
-        .catch(() => {});
-      void this.enrichment.requestEnrichmentByIds(
-        visible.map((item: { id?: string }) => item.id || ''),
-        { reason: 'search_results', priority: 50, limit: 3 },
-      );
-      const response = {
-        items: visible,
-        total: result.total,
-        page: result.page,
-        limit: result.limit,
-      };
-      this.cacheSet(cacheK, response, 60);
-      return response;
-    }
-
+    // A vehicle is a filter on the same browse query, not a separate search.
+    // The old dedicated path ignored category, brand, price, condition and
+    // sort, returned no facets, and filtered on a field that does not exist,
+    // so every vehicle came back empty.
     // `pageSize` (24/48/72 selector) and `limit` (programmatic) are aliases.
     const limitNum = pageSize
       ? Math.min(parseInt(pageSize, 10), 200)
@@ -277,8 +269,16 @@ export class SearchController implements OnModuleDestroy {
       Number.isFinite(limitNum) && limitNum > 0 ? limitNum : 24;
     const priceMin = parsePriceParam(minPrice);
     const priceMax = parsePriceParam(maxPrice);
+    const priceCurrency = resolvePriceCurrency(priceCurrencyParam);
     const isCountOnly = countOnly === 'true';
+    const conditionList = condition
+      ? String(condition)
+          .split(',')
+          .map((v) => v.trim())
+          .filter(Boolean)
+      : [];
     const cacheK = this.cacheKey('browse', {
+      vehicleConfigId,
       q,
       category,
       categoryGroup,
@@ -289,10 +289,14 @@ export class SearchController implements OnModuleDestroy {
       sourceTag,
       minPrice: priceMin,
       maxPrice: priceMax,
+      // Only part of the key when a price filter is set.
+      priceCurrency:
+        priceMin != null || priceMax != null ? priceCurrency : undefined,
       sort,
       page: pageNum,
       limit: resolvedLimit,
       includeInterchange,
+      synonyms: synonyms === 'off' ? 'off' : undefined,
     });
     if (!isCountOnly) {
       const cached = await this.cacheGet<any>(cacheK);
@@ -300,23 +304,35 @@ export class SearchController implements OnModuleDestroy {
     }
 
     const t0 = Date.now();
-    const result = await this.searchService.browseParts({
-      q,
-      category,
-      categoryGroup,
-      brand,
-      make,
-      partType,
-      condition,
-      sourceTag,
-      minPrice: priceMin,
-      maxPrice: priceMax,
-      sort,
-      page: pageNum,
-      limit: resolvedLimit,
-      includeInterchange: includeInterchange !== 'false',
-      includeFacets: !isCountOnly,
-    });
+    // A vehicle typed into the search ("mercedes w222 headlight") is read
+    // out and becomes the scope, and so is a product brand ("brembo brake
+    // pads"); the rest is the part. Applies to count previews too, so a
+    // count always matches the page it previews.
+    const lexicon = q?.trim() ? await this.searchLexicon() : null;
+    const result = await browsePartsReadingQuery(
+      this.searchService,
+      {
+        vehicleConfigId,
+        q,
+        category,
+        categoryGroup,
+        brand,
+        make,
+        partType,
+        condition,
+        sourceTag,
+        minPrice: priceMin,
+        maxPrice: priceMax,
+        priceCurrency,
+        sort,
+        page: pageNum,
+        limit: resolvedLimit,
+        includeInterchange: includeInterchange !== 'false',
+        includeSynonyms: synonyms !== 'off',
+        includeFacets: !isCountOnly,
+      },
+      lexicon,
+    );
     if (isCountOnly) {
       return { total: result.total, totalRelation: result.totalRelation };
     }
@@ -327,8 +343,10 @@ export class SearchController implements OnModuleDestroy {
             .map((v) => v.trim())
             .filter(Boolean)
         : [],
+      conditions: conditionList,
       minPrice: priceMin,
       maxPrice: priceMax,
+      priceCurrency,
     });
     await this.seoSlugs.attachSlugs(visible);
     result.items = visible;
@@ -347,7 +365,13 @@ export class SearchController implements OnModuleDestroy {
         `Slow browse: ${Date.now() - t0}ms q=${q || '-'} cat=${category || '-'} page=${pageNum}`,
       );
     }
-    this.cacheSet(cacheK, result, q ? 30 : 45);
+    // A failed search is not a result: caching it would keep showing the
+    // failure after the index has recovered.
+    // Nor is a search made before the vehicle names were loaded (the first
+    // seconds after a start): it would be served for 30 s after they are.
+    const namesMissing = !!q?.trim() && !lexicon;
+    if (!result.searchFailed && !namesMissing)
+      this.cacheSet(cacheK, result, q ? 30 : 45);
     return result;
   }
 
@@ -951,6 +975,8 @@ export class SearchController implements OnModuleDestroy {
         partWithOffers.description,
         buyerOffers,
         partWithOffers.brand,
+        true,
+        listingPartNumbers(partWithOffers),
       ),
       brand: canonicalizeCatalogBrand(partWithOffers.brand),
       manufacturer: sanitizeBuyerText(
@@ -1038,6 +1064,7 @@ export class SearchController implements OnModuleDestroy {
         normalizedItemSpecifics,
         buyerOffers,
         partWithOffers.brand,
+        listingPartNumbers(partWithOffers),
       ),
       // Always resolvable, so the PDP can render a shipping figure on first
       // paint instead of waiting on background enrichment.
@@ -1139,7 +1166,12 @@ export class SearchController implements OnModuleDestroy {
       throw new NotFoundException(`Part ${id} not found`);
     }
 
-    const publicItemSpecifics = sanitizeBuyerSpecifics(part.itemSpecifics);
+    const publicItemSpecifics = sanitizeBuyerSpecifics(
+      part.itemSpecifics,
+      [],
+      undefined,
+      listingPartNumbers(part),
+    );
 
     const locationDiagram = part.media.find(
       (m) => m.mediaType === 'LOCATION_DIAGRAM',
@@ -1188,6 +1220,13 @@ export class SearchController implements OnModuleDestroy {
         dimensions: true,
         enrichmentStatus: true,
         itemSpecifics: true,
+        // The buy-box offer's staff-set shipping charge, when one exists.
+        offers: {
+          where: { status: 'ACTIVE' },
+          orderBy: { price: 'asc' },
+          take: 1,
+          select: { shippingCost: true },
+        },
       },
     });
     if (!part) {
@@ -1206,6 +1245,7 @@ export class SearchController implements OnModuleDestroy {
           requiresSpecialHandling: partRequiresSpecialHandling(
             part.itemSpecifics,
           ),
+          fixedShippingAed: part.offers[0]?.shippingCost ?? null,
         },
       ],
       destination,

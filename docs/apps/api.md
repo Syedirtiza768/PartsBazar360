@@ -1,6 +1,6 @@
 # api
 
-**Last reviewed:** 2026-11-18
+**Last reviewed:** 2026-12-12
 
 NestJS backend for the whole marketplace. Lives at `apps/api`.
 
@@ -63,6 +63,19 @@ A push also **replaces** the part's image list with the pushed gallery (the pull
 override the salvage-OEM defaults so a new aftermarket part is not stored as used. Pushed
 `listing.price` is the seller base price; `PricingService.quote` applies the marketplace policy.
 
+**Feed locks (`CanonicalPart.feedLockedFields`, 2026-11-18).** Pull and push ingestion
+(`processListing`) and RealTrack Trading enrichment (`EnrichmentProcessor`) rewrite a part's
+`title`, `brand`, `category`, `description` and `imageUrls` from the feed on every run. A part can
+list any of those five names in `feedLockedFields` (`imageUrls` since 2026-12-05, set by admin
+Listings photo edits). The feed writers spread `preserveFeedLockedFields(part)`
+(`ingestion/feed-locks.util.ts`) last in their update, so locked columns keep their stored value.
+A title lock also keeps `normalizedTitle`. Unknown names are ignored. Everything else
+(price, stock, offers, weights, compatibility) still syncs; offer prices have their own lock,
+`SellerOffer.priceLockedAt`. Staff paths (admin listings,
+merchant uploads) do not read the locks. To let the feed own a field again, remove it from the
+array. The repaired Superior Auto Parts listings are the first users of these locks (see
+[[decisions]] 2026-11-18).
+
 Limits: Express' 100 kB JSON body (RealTrack trims its payload to 90 kB), batch ≤ 20 (RealTrack
 sends one per request). Client-side guide: RealTrack repo `docs/integrations/partsbazar360-publish.md`.
 Set `REALTRACK_PUSH_API_KEY` on the `api` service only; the worker never needs it.
@@ -77,6 +90,181 @@ order item's canonical part identity/unit price/quantity, and seller-order
 shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
+
+## 2026-12-12 storefront search index v4: builder and rebuild job (code only)
+
+Slice B3 of the search plan. Nothing here is deployed, no index exists yet, and nothing a buyer
+sees changes. Background: the storefront route reads `canonical_parts`, which has four writers
+with four document shapes (see the plan, sections 8.2 and 8.10).
+
+- `search/index/storefront-index.schema.ts`: mapping of `canonical_parts_v4`. Strict. Every
+  field the route reads keeps its name, type and analyser (still `text` with a `keyword`
+  sub-field), so the same compiled query runs on either index. New fields nothing reads yet:
+  `searchNumbers` (with a prefix sub-field), `offers.priceAed`, `minPriceAed`,
+  `vehicleModels`, `vehicleModelYears`, `fitmentsListed`, `fitmentsConfirmed`, `partTypeKey`,
+  `side`, `positions`, `brandKind`, `title.stem`, `updatedAt`, `indexedAt`. Not mapped:
+  descriptions, raw number rows, the raw compatibility JSON, seller SKUs.
+- `search/index/storefront-document.builder.ts`: `buildStorefrontDocument(part, context)`, a
+  pure function. `fitments` is "a fitment row at level A or B with confidence 0.8 or more, any
+  source" (the vehicle filter, not a fit claim); `fitmentsListed` is the subset from a
+  catalogue or compatibility list; `fitmentsConfirmed` is the subset from an approved exact-fit
+  source and is empty today. Numbers come from the part's own columns plus number rows; seller
+  SKU rows are never indexed; placeholder numbers are dropped by `identifier-sanitize.util.ts`.
+  Model and year keys use `vehicleKey` and the picker's `generationYears`, so the index agrees
+  with what the search reads and the picker shows. A compatibility-list model is indexed only
+  when the vehicle tables hold it for that make.
+- `search/index/storefront-part.loader.ts`: the one loader (`findMany` only) for the bulk job
+  and the single-part write.
+- `search/index/storefront-rebuild.ts` and `src/rebuild-storefront-index.cli.ts`
+  (`npm run rebuild:storefront-index`): full build, `--since` catch-up, `--dry-run`. Writes to
+  `canonical_parts_v4` only (`writableIndex()` refuses any other name), never moves an alias,
+  never deletes an index, and opens PostgreSQL with `default_transaction_read_only=on`. It does
+  not load the Nest app. Run it as a standalone container; the command is in the CLI's header.
+- `search/index/storefront-indexer.service.ts`: shadow writer. With
+  `STOREFRONT_INDEX_SHADOW_WRITE=1` the search outbox also writes each part's v4 document. It
+  never fails the outbox row and never creates the index. Off by default.
+- `buyerVisibleOffers` (staff index builder) gained a `keepUnpriced` option; its default
+  behaviour is unchanged.
+- `part-type-classifier.ts` no longer reads the spelling groups `light`, `aluminum` and `center`
+  as part types. This applies to the staff index's part-type facet as well.
+- A read-only dry run on 2026-12-12 built all 106,671 documents from production rows with no
+  failures; figures are in the plan, section 7.
+- `GET /v1/search`, the keyed RealTrack route and `canonical_parts_v3` are untouched: RealTrack's
+  staff search uses them.
+
+## 2026-12-12 buyer search: product brand read from the query
+
+`browsePartsReadingQuery` (`search/reading-browse.util.ts`, renamed from
+`browsePartsReadingVehicle` / `vehicle-browse.util.ts`) now also calls `readBrandQuery`
+(`search/query/brand-reading.util.ts`) on what the vehicle reading left, or on the whole search
+when no vehicle was read.
+
+- Brands come from the reviewed list in `search/query/product-brands.ts` (name, typed forms,
+  listed spellings, `notInTitle`). The catalogue's brand field is not used as the list: it holds
+  makes, placeholders and part names. Vehicle makes are not on it; they are the vehicle.
+- `browseParts` gained `brandScope: { filter, boosts? }`, applied like `vehicleScope` to the
+  results and to every facet, the brand facet included. The filter is "the brand field or the
+  title names the brand" (`match_phrase` on `brand` and `title`).
+- The response may carry `brandReading: { typed, text, part, label, brands, words,
+  preferredWords?, wider? }`. `text` is the search without the brand (vehicle words kept),
+  `part` is the part alone. With both readings, `vehicleReading.text` keeps the brand words.
+- Not read when a `brand` filter is already chosen, when `synonyms=off`, or when the search
+  contains a part number. A brand typed alone with nothing listed under it is searched as words.
+- A search read entirely into a scope (`q` empty after reading) is ordered as Best match:
+  preferences, photo, then newest.
+- The "without filters" count in a no-match answer now keeps the vehicle and brand scopes.
+- Rules and reasons: `docs/decisions.md`, 2026-12-12.
+
+## 2026-12-11 buyer search: vehicle read from the query
+
+`GET /search/parts` goes through `browsePartsReadingQuery` (`search/reading-browse.util.ts`;
+called `browsePartsReadingVehicle` in `vehicle-browse.util.ts` until 2026-12-12), which calls
+`readVehicleQuery`
+(`search/query/vehicle-reading.util.ts`) and then `browseParts` with two new options:
+`vehicleScope` (a filter that also scopes every facet, plus score-only `boosts`) and
+`relaxOnNoMatch`. The response may carry `vehicleReading: { typed, text, label, make, model?,
+chassis?, year?, words, yearIsPreference, wider? }`.
+
+- Vehicle names come from `VehicleService.getSearchLexicon()`, built from the picker's
+  catalogue (`VehicleCatalog.lexiconInput()`). `SearchController` looks the service up through
+  `ModuleRef` because `VehicleModule` already imports `SearchModule`. If the lookup or the
+  catalogue is unavailable the search runs as typed.
+- `CHASSIS_CODES` entries gained optional `model` and `years`; the vocabulary gained GCC models
+  (Sunny, Tiida, Yukon and others) and the codes W213, Y62 and J200.
+- Count-only requests are read the same way, so a count matches the page it previews.
+- Rules and reasons: `docs/decisions.md`, 2026-12-11.
+
+## 2026-12-10 buyer search: partial part numbers
+
+When a part-number-only query on `GET /search/parts` matches nothing, the response may carry
+`numberSuggestions: [{ number, total }]`: up to five listed numbers that start with the typed
+one (`startsWithPattern` and `partialNumberForms` in `search/browse-identifiers.util.ts`), each
+with the total a search for it returns under the same filters. Two extra count-only requests,
+only in that case.
+
+## 2026-12-10 buyer search: price filter
+
+`GET /search/parts` takes `priceCurrency` (a code in `FX_TO_AED`, default `AED`) alongside
+`minPrice` and `maxPrice`. The range is converted for each offer currency by
+`offerPriceRangeQuery` (`search/offer-price.util.ts`) and applied to results, facets and the
+price sort; `sanitizeSearchItems` takes the same `priceCurrency` so card offers respect it.
+`priceCurrency` is part of the result cache key only when a range is set.
+
+## 2026-12-10 buyer search: price sort
+
+`sort=price_asc` and `sort=price_desc` on `GET /search/parts` order by the cheapest offer that
+passes the active offer filters, converted to AED with `FX_TO_AED` (`OFFER_PRICE_IN_AED_SCRIPT` in
+`opensearch.service.ts`, a nested `_script` sort). The top-level `minPrice` field is no longer
+used for sorting: it has no currency. `minPrice` / `maxPrice` filters still compare the bare
+number (see `docs/decisions.md`, 2026-12-10).
+
+## 2026-12-10 buyer search: synonyms
+
+`GET /search/parts` also matches listings that name a part differently. The vocabulary is
+`SYNONYM_GROUPS` in `search/query/automotive-vocabulary.ts`; the query-side reading of it is
+`search/browse-synonyms.util.ts` (longest phrase first, one-way words, run-together spellings).
+
+- The typed query is unchanged; a `synonym` clause is added to it (phrase match on `title` and
+  `category`, every other word still required, half weight).
+- Response field `synonyms: [{ term, also: [...] }]` lists what was also searched. Absent when
+  nothing was expanded.
+- `?synonyms=off` switches it off. A query that is only part numbers is never expanded.
+- To add a pair, add a group to `SYNONYM_GROUPS`. If one of the words means several things on
+  its own, add it to `ONE_WAY_TERMS` in the util.
+
+## 2026-12-10 buyer search: no-match handling
+
+`GET /search/parts` no longer pads an empty result with loosely related parts. When a
+descriptive query matches nothing, the response carries `relaxation`:
+
+| Field | Meaning |
+|---|---|
+| `applied` | Present when results are shown for an adjusted query: `{ kind: "spelling" \| "dropped", query, corrections?, dropped? }`. `relaxed` is true only in this case |
+| `unknownTerms` | Words of the query no buyer-visible listing mentions |
+| `alternatives` | Up to three shorter searches with results: `{ query, dropped, total }`, counted under the current filters |
+| `withoutVehicle`, `withoutFilters` | Matches for the typed query once the vehicle, or every filter, is removed (only when one is active) |
+
+`searchFailed: true` marks a search that errored; such a response is not cached. Rules and
+thresholds are in `browse-relaxation.util.ts`; reasons in `docs/decisions.md` (2026-12-10).
+
+## 2026-12-10 vehicle picker catalogue
+
+`modules/vehicle` now serves the picker from an in-memory catalogue (`vehicle-catalog.util.ts`)
+built from the search index, not from fitment rows in Postgres. `VehicleModule` imports
+`SearchModule` for `OpenSearchService.vehicleConfigPartCounts()`.
+
+| Route | Returns |
+|---|---|
+| `GET /vehicles/makes` | Makes that have at least one configuration with parts, duplicate spellings merged |
+| `GET /vehicles/makes/:makeId/models` | Models of the make group, duplicate spellings merged |
+| `GET /vehicles/models/:modelId/years` | `[{ value, label }]`, newest first; `undated` when a generation has no years |
+| `GET /vehicles/models/:modelId/years/:year/configurations` | Configurations whose generation covers the year, with `generationName`, `startYear`, `endYear` and `partCount`, most parts first |
+| `GET /vehicles/models/:modelId/generations`, `GET /vehicles/generations/:id/configurations` | The older steps, still table-backed, kept for browsers on the previous bundle |
+
+The catalogue is built on the first picker request (not at start-up, because the worker and CLI
+tools load the module too), cached 10 minutes and served stale during a refresh. If the index is
+unreachable the make and model routes fall back to the vehicle tables and the year routes are
+derived from generation rows. Reasons are in `docs/decisions.md` (2026-12-10).
+
+## 2026-12-10 buyer search: one browse query
+
+`GET /search/parts` now runs every request through `OpenSearchService.browseParts`.
+
+- `vehicleConfigId` is a filter (`term` on `fitments`), combined with every other filter. The
+  response is the normal browse envelope, with facets, in vehicle mode too.
+- `condition` (comma list of `NEW`, `USED`, `REMANUFACTURED`, `REFURBISHED`) filters the nested
+  offer, together with price and source tag, so all three constrain the same offer. Cards are
+  priced from the matching offers (`sanitizeSearchItems` takes `conditions`).
+- `facets.conditions` counts parts with at least one offer in that condition.
+- Facets are computed under a `global` aggregation so a facet's own selection does not remove its
+  other options.
+- Identifiers: `browse-identifiers.util.ts` reads part numbers out of the query, whatever the
+  separators, prefixes ("OEM", "part no") or surrounding words, and treats a comma-separated list
+  as several numbers. The response carries `partNumbers` (normalised) and `identifierQuery`
+  (the query was numbers only; it is not relaxed, so an unknown number returns zero).
+- `partNumberVariants` also offers the `A`-prefixed form of a bare ten-digit number.
+
+Live index facts behind this are in `docs/decisions.md` (2026-12-10).
 
 ## 2026-10-09 buyer safety projections
 
@@ -144,6 +332,7 @@ and later fulfillment notifications remain separate lifecycle events.
 
 ## Modules (`src/modules/*`)
 
+- `admin-listings` — admin-only listing search/edit/create and listing photo upload; see "Admin listing management" below
 - `auth` — authentication (see [[../decisions]] re: email vs SMS OTP)
 - `cart`
 - `catalog-import` — bulk catalog import pipeline
@@ -182,6 +371,63 @@ Codes are normalized to uppercase, percentage discounts are constrained to
 are recorded as `COUPON_CREATED` or `COUPON_UPDATED` audit events. Coupons are
 deactivated rather than deleted so order history remains intact.
 
+## Admin listing management
+
+`admin-listings` backs the admin console's Listings page. All routes are
+`ADMIN`-only except the public photo read:
+
+- `GET /admin/listings` — paged offer search (title, MPN, SKU, offer or part
+  ID; seller and status filters).
+- `PATCH /admin/listings/:offerId` — buyer price, `shippingCost` override,
+  `priceLocked` and status. A price edit keeps seller cost/proceeds and
+  recomputes `marketplaceFee`. It also sets `SellerOffer.priceLockedAt`
+  (unless the body sends `priceLocked: false`); `priceLocked: false` on its
+  own hands pricing back to the feed. `imageUrls` replaces the part's whole
+  gallery in display order (≤1000). URLs already on the part pass as stored;
+  added ones must match `LISTING_IMAGE_URL_RE` (an uploaded photo or https).
+  A gallery edit adds `imageUrls` to `CanonicalPart.feedLockedFields` unless
+  `imagesLocked: false` is sent; `imagesLocked` alone toggles that lock. The
+  gallery belongs to the part, so every offer of the part shows it (the list
+  response carries `part.listingCount`).
+- `POST /admin/listings` — creates a `CanonicalPart` (with a `BRAND_MPN` part
+  number, slug and `READY` classification), a `SellerOffer`
+  (`sourceKey` `ADMIN_MANUAL:<uuid>`) and one `Inventory` row on the seller's
+  first warehouse.
+- `POST /admin/listings/images` — multipart `files` (≤8 × 8 MB, JPEG/PNG/WebP
+  checked by magic bytes). Files are written to
+  `$ENRICHMENT_MEDIA_DIR/listing-uploads/<uuid>.<ext>` on the persistent
+  `enrichment_media` volume and returned as `/api/listing-images/<file>`,
+  which `GET /listing-images/:file` serves with immutable caching.
+
+Every write records `LISTING_CREATED` / `LISTING_UPDATED` audit events and
+re-syncs search (outbox + live index) and the buyer cache.
+
+### Staff price lock
+
+`SellerOffer.priceLockedAt` (migration `20261205120000_add_offer_price_lock`)
+marks a price staff set by hand. While it is set, these automated writers leave
+`price`, `sellerBasePrice`, `marketplaceFee`, `sellerProceeds`, the pricing
+policy fields, `pricedAt` and `currency` alone:
+
+- RealTrack pull/push ingestion (`IngestionProcessor.processListing` spreads
+  `feedOfferPriceFields(offer, quote, currency)` from `feed-locks.util.ts`).
+  The rest of the offer, including stock and `status: 'ACTIVE'`, still syncs.
+- `PricingService.repriceSeller` (operations pricing-policy apply).
+- `UploadsService.repriceFromFilePrices`.
+
+Deliberate single-offer edits (admin Listings, merchant
+`PricingService.repriceOffer` with an explicit price) still write through.
+
+### Per-listing shipping override
+
+`SellerOffer.shippingCost` (AED, per unit) is optional. `null` keeps the
+weight/destination quote; `0` is free shipping. `ShippingService` quotes the
+remaining lines of a seller shipment normally and adds the fixed charges, so
+mixed shipments work. The destination must still be supported (UAE or an EMX
+rate-sheet country) and restricted items still go to specialist review. The
+PDP estimate (`GET /search/parts/:id/shipping-quote`) uses the lowest-priced
+active offer's override.
+
 ## Admin Stripe Payment Links
 
 `POST /admin/payment-links` accepts `ADMIN` and `PAYMENT_LINKS_ADMIN` and creates a fixed-price
@@ -205,6 +451,14 @@ manual link payment does not create, fulfill, or mark an `Order` paid. Reconcile
 these payments in Stripe unless a separate order-linked payment flow is added.
 
 ## Orders, fulfillment, and confirmations
+
+Cash on delivery (`paymentProvider: cod`, UAE and AED only, off by default,
+switched and capped from admin via `PaymentSettingsService` and the
+`AppSetting` table, the home for future runtime switches) commits the
+order at checkout through the same `commitConfirmedOrder` step a paid webhook
+uses, then leaves it `PENDING_PAYMENT` until staff record the collection.
+`GET /checkout/payment-options` tells the storefront whether to offer it.
+Details and the admin settle endpoints are in [[CHECKOUT_GUEST_FIRST]].
 
 The parent `Order.status` is the payment lifecycle (`PENDING_PAYMENT`,
 `PAID`, `PAYMENT_FAILED`, `CANCELLED`, `REFUNDED`). Delivery is tracked
@@ -532,6 +786,7 @@ repository deployment workflow.
 - The marketplace sync map is limited to Blackline US (`d16199c4-55b5-429e-ad27-892bed94e00d`) and Salvage US (`1ee76e27-7da8-4429-9cc7-0ee8be42c880`). The former SalvageA ID from the July baseline is superseded.
 - The bridge falls back to the read-only feed account when no `REALTRACK_BRIDGE_EMAIL` / `REALTRACK_BRIDGE_PASSWORD` override is configured. Bridge writes and optional eBay publishing still require a separately authorized account with `listings.create` and `ebay.publish`.
 - Verify one read-only feed page for each current store before any full marketplace sync. The full sync can change offer visibility for listings missing from the feed.
+- **Listing currency (2026-12-10):** eBay Motors US listings can be priced in GBP, EUR, AUD or CAD, and the feed reports this in `listing.currency`. The pull path (`IngestionProcessor.processListing`) converts the price to USD with `listingPriceUsd` (`listing-eligibility.util.ts`) before pricing the offer. The rates are the `FX_TO_AED` table in `checkout/currency.util.ts`. A listing priced in a currency with no rate is skipped and its offer deactivated, so the price is never guessed. `RawStagingListing` keeps the listing's own price and currency. The push path still accepts USD only.
 
 ## RealTrack listing bridge
 
@@ -669,7 +924,11 @@ relational `Fitment` rows. The targeted 499-request FCPEuro gap refresh cost
 $0.15614822; four product URLs were verified and the remaining requests were
 blocked or returned 404/429, so no compatibility was invented from an MPN alone.
 The gap-refresh and prior MVL rollback backups remain in the enrichment-workbench
-temporary area. Buyer search uses the `parts_search` alias (`canonical_parts_v3`).
+temporary area. The `SearchOutbox` indexer and `/v1/search` use the `parts_search` alias
+(`canonical_parts_v3`). The buyer's `/search/parts` (`OpenSearchService`) still reads the
+legacy `canonical_parts` index. So a bulk database repair needs both an outbox UPSERT per part
+and an upsert-only `scripts/reindex-active-from-db.mjs` run (`SKIP_DELETE=1`, standalone
+container). Without the second step, buyer search keeps serving the old text (seen 2026-11-18).
 
 The live buyer marketplace no longer renders the `unknown` fitment badge, so the
 warning pill is removed altogether; compatibility tables remain
@@ -710,3 +969,76 @@ The active-catalog rebuild deletes and recreates `canonical_parts` with text fie
 `makes`, `conditions`, and `sourceTags`). It reads only canonical parts with an ACTIVE offer from
 an ACTIVE seller, indexes bounded batches with `WORKERS`/`REINDEX_WORKERS` (capped at 16), refreshes
 once, and compares the final OpenSearch count to the Postgres eligible count.
+
+## Advertising delivery
+
+A consent record is referenced by an HTTP-only cookie and expires in 90 days.
+GET /advertising/consent exposes only readiness and consent state.
+POST /advertising/consent requires the storefront origin. Withdrawal closes
+pending deliveries and removes saved checkout attribution for the grant.
+
+The cart, checkout and freight ticket write paths add provider-specific rows to
+AdvertisingDelivery under a savepoint. A conversion can continue without
+tracking if advertising capture fails. The paid-order producer is inside the
+common Stripe/Tamara payment transition after it claims the first successful
+payment. AdvertisingCheckout keeps the consent reference and allowed
+attribution for up to seven days. The worker rechecks consent before send,
+claims a short lease, retries bounded transient failures, and checks provider
+response bodies. IDs are unique per provider and event. The paid confirmation
+uses the same recorded event only with the matching active grant, within the
+delivery age limit and after account or checkout-token authorization. Terminal
+records lose attribution immediately and are pruned after two days.
+
+Server events carry advanced matching: `withCustomer()` /`matchUser()` in
+`advertising-payload.ts` normalize and SHA-256 hash customer details into
+`AdvertisingContext.user` before anything is stored, so attribution rows only
+ever hold digests (and are cleared when delivery finishes). Meta receives
+`em`, `ph` (digits with country code), `fn`, `ln`, `ct`, `zp`, `country`,
+`external_id`; TikTok receives `email`, `phone` (`+` E.164) and `external_id`.
+Sources: AddToCart — the cart's signed-in account; InitiateCheckout — account
+plus the checkout draft (saved with the checkout attribution); Purchase — the
+order's `shippingAddress` name/email/phone/city/postal code/country, falling
+back to `verifiedPhone`, with the account (or customer) ID as `external_id`;
+Lead — the ticket email, name and shipping country.
+
+Production activation uses API and worker environment settings in
+`docker-compose.yml`:
+
+- `ADVERTISING_ENABLED=1` after the consent and policy review.
+- `ADVERTISING_META_TOKEN` and `ADVERTISING_TIKTOK_TOKEN` from the approved
+  production secret channel into the worker only. Use a fresh TikTok token.
+- Set ADVERTISING_META_CONFIGURED=1 or ADVERTISING_TIKTOK_CONFIGURED=1 on the
+  deployment after validating the corresponding worker token and catalog.
+- `ADVERTISING_META_VERSION` with a supported Graph API version verified in the
+  destination's Test Events.
+- `ADVERTISING_META_CATALOG_KEY` and `ADVERTISING_TIKTOK_CATALOG_KEY` set to
+  `partId` or `offerId` only after verifying actual feed records. A different
+  catalog ID shape needs an explicit mapping before launch.
+- `ADVERTISING_META_CURRENCIES` and `ADVERTISING_TIKTOK_CURRENCIES` with verified
+  uppercase, comma-separated codes. A destination skips unmapped item events or
+  unsupported totals.
+- `ADVERTISING_TRUST_NGINX=1` only after confirming the API is reached through
+  Nginx and its overwritten `X-Real-IP` is the visitor address. The default
+  omits IP. The worker never uses its own IP as visitor metadata.
+- `ADVERTISING_META_TEST_CODE` and `ADVERTISING_TIKTOK_TEST_CODE` are for the
+  isolated test rollout. Clear them before ordinary live delivery.
+
+Deploy through `update.sh` with the API and worker on the same revision.
+Production used `SCHEMA_MODE=skip` on 2026-11-15, so the API entrypoint skipped
+schema migrations. In that mode, check the pending list with
+`prisma migrate status`. Apply the release migrations from the running API service using
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.private-images.yml exec -T api ./node_modules/.bin/prisma migrate deploy
+```
+
+Verify that the advertising migration is recorded before enabling delivery.
+Verify both destinations and automatic tracking settings, the current catalog
+mapping, and account permissions. Compare provider Test Events before and after
+repeated actions. Check the worker's non-identifying delivery results independently
+from dashboard deduplication.
+
+Rollback delivery by setting `ADVERTISING_ENABLED=0` and applying the supported
+deployment workflow to reload API and worker configuration. For an application
+regression, revert the release commit and deploy that reviewed reversal through
+`update.sh`. The additive advertising tables can remain in place.

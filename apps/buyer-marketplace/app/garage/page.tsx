@@ -174,7 +174,7 @@ export default function GaragePage() {
         <h1 className="text-balance text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">My Garage</h1>
         <p className="mt-2 text-sm leading-relaxed text-graphite-600 sm:text-base">
           Save the vehicles you maintain. Your active vehicle follows you through search and
-          product pages, so every listing tells you whether it fits.
+          product pages, and listings with compatibility data for it are marked.
         </p>
         <p className="mt-3 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-graphite-600">
           <ShieldCheckIcon className="h-4 w-4 shrink-0 text-emerald-500" />

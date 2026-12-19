@@ -1,0 +1,515 @@
+/*
+ * "Atelier" — design tokens and primitives for the storefront's editorial
+ * surfaces (/luxury, the homepage, taxonomy landings, product figures).
+ * Rationale and benchmark: docs/brand/luxury-landing-design-system.md.
+ * Layout stays in Tailwind; this file holds what Tailwind can't say tidily:
+ * the palette, the type scale, hairlines, and CSS-only motion.
+ */
+
+.root {
+  --lx-porcelain: #f3f1ec;
+  --lx-paper: #faf9f6;
+  --lx-ink: #121416;
+  --lx-graphite: #2b2f32;
+  --lx-pewter: #686b6e;
+  --lx-hairline: #d8d4cc;
+  --lx-carbon: #0e1011;
+  --lx-aluminium: #a7abae;
+  --lx-hide: #6e2227;
+  --lx-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /*
+   * Proportion system — every size derives from φ = 1.618 on a 16px base.
+   * Full derivation: docs/brand/luxury-landing-design-system.md#proportion.
+   *
+   * Spacing (macro rhythm): 16·φⁿ
+   *   s-1 9.9px · s0 16 · s1 25.9 · s2 41.9 · s3 67.8 · s4 109.7 · s5 177.4
+   * Section padding is fluid s3 → s4 between a 375px and a 1440px viewport:
+   *   slope = (109.66 − 67.77) / 1065 = 3.933vw, intercept = 53.0px.
+   */
+  --lx-s-1: 0.618rem;
+  --lx-s0: 1rem;
+  --lx-s1: 1.618rem;
+  --lx-s2: 2.618rem;
+  --lx-s3: 4.236rem;
+  --lx-s4: 6.854rem;
+  --lx-s5: 11.09rem;
+  --lx-section: clamp(4.236rem, 3.314rem + 3.933vw, 6.854rem);
+
+  background: var(--lx-porcelain);
+  color: var(--lx-graphite);
+  font-family: var(--font-lux, var(--font-display)), ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+  line-height: 1.618;
+}
+
+/* ── Type ─────────────────────────────────────────────── */
+
+/* globals.css gives h1–h3 the marketplace display face and weight. */
+.root h1,
+.root h2,
+.root h3,
+.root dt {
+  font-family: inherit;
+}
+
+/*
+ * Scale: quarter-golden steps, 16·φ^(n/4) — 11.2 (label) · 12.6 · 14.2 ·
+ * 16 · 18.1 · 20.4 · 25.9 (φ) · 32.9 · 41.9 (φ²) · 53.3 · 67.8 (φ³).
+ * Fluid clamps interpolate between two steps from 375px to 1440px.
+ * Line height = 1 + φ⁻ⁿ, tighter as the type grows (1.618 → 1.056).
+ * Tracking follows Inter's dynamic-metrics curve,
+ *   −0.0223 + 0.185·e^(−0.1745·px) em;
+ * uppercase labels add +0.18em because capitals need air.
+ */
+
+/* φ² → φ³: 41.9px → 67.8px. Line height 1 + φ⁻⁶. */
+.display {
+  color: var(--lx-ink);
+  font-weight: 300;
+  font-size: clamp(2.618rem, 2.049rem + 2.432vw, 4.236rem);
+  line-height: 1.056;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+
+/* φ^1.5 → φ²: 32.9px → 41.9px. Line height 1 + φ⁻⁴. */
+.heading {
+  color: var(--lx-ink);
+  font-weight: 300;
+  font-size: clamp(2.058rem, 1.858rem + 0.845vw, 2.618rem);
+  line-height: 1.146;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+
+/* φ^1.5 → φ^2.5: 32.9px → 53.3px. */
+.marque {
+  font-weight: 300;
+  font-size: clamp(2.058rem, 1.607rem + 1.915vw, 3.33rem);
+  line-height: 1.056;
+  letter-spacing: -0.022em;
+}
+
+/* φ: 25.9px. Line height 1 + φ⁻³. */
+.subheading {
+  color: var(--lx-ink);
+  font-weight: 300;
+  font-size: 1.618rem;
+  line-height: 1.236;
+  letter-spacing: -0.02em;
+}
+
+/* 16·φ^(-3/4) ≈ 11.2px; tracking for capitals. */
+.label {
+  color: var(--lx-pewter);
+  font-size: 0.697rem;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  line-height: 1.618;
+}
+
+/* 16px, line height φ, measure 66 characters (Bringhurst: 45–75). */
+.body {
+  font-size: 1rem;
+  line-height: 1.618;
+  letter-spacing: -0.011em;
+  max-width: 66ch;
+  text-wrap: pretty;
+}
+
+/* 16·φ^(1/2) ≈ 20.4px lead paragraph; line height 1 + φ⁻². */
+.lead {
+  font-size: 1.272rem;
+  font-weight: 300;
+  line-height: 1.382;
+  letter-spacing: -0.017em;
+  max-width: 34em;
+  text-wrap: pretty;
+}
+
+/* φ → φ^1.5: 25.9px → 32.9px. */
+.figure {
+  color: var(--lx-ink);
+  font-weight: 300;
+  font-size: clamp(1.618rem, 1.465rem + 0.657vw, 2.058rem);
+  line-height: 1.056;
+  letter-spacing: -0.021em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Layout: golden section ───────────────────────────── */
+
+/* Vertical rhythm for every section: s3 → s4. */
+.section {
+  padding-block: var(--lx-section);
+}
+
+/* 61.8% / 38.2% and its mirror. Single column below 1024px. */
+.golden,
+.goldenReverse {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--lx-s2);
+  row-gap: var(--lx-s2);
+}
+
+@media (min-width: 1024px) {
+  .golden {
+    grid-template-columns: minmax(0, 1.618fr) minmax(0, 1fr);
+  }
+
+  .goldenReverse {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.618fr);
+  }
+}
+
+/* Gap between a section head and its content: s2 → s3. */
+.afterHead {
+  margin-top: clamp(2.618rem, 2.049rem + 2.432vw, 4.236rem);
+}
+
+.muted {
+  color: var(--lx-pewter);
+}
+
+.ink {
+  color: var(--lx-ink);
+}
+
+/* ── Surfaces ─────────────────────────────────────────── */
+
+.rule {
+  border-color: var(--lx-hairline);
+}
+
+.paper {
+  background: var(--lx-paper);
+}
+
+.carbon {
+  --lx-pewter: var(--lx-aluminium);
+  --lx-hairline: #2a2e31;
+  background: var(--lx-carbon);
+  color: #d9dadb;
+}
+
+.carbon .heading,
+.carbon .figure,
+.carbon .ink {
+  color: #f3f1ec;
+}
+
+/* ── Actions ──────────────────────────────────────────── */
+
+/* 16·φ^(5/2) ≈ 53px tall: above the 44px WCAG 2.5.5 / Apple HIG target. */
+.button {
+  display: inline-flex;
+  min-height: 3.33rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 0 1.75rem;
+  background: var(--lx-ink);
+  color: var(--lx-porcelain);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  transition: background-color 0.4s var(--lx-ease);
+}
+
+.button:hover {
+  background: var(--lx-graphite);
+}
+
+.buttonLine {
+  composes: button;
+  background: transparent;
+  color: var(--lx-ink);
+  box-shadow: inset 0 0 0 1px var(--lx-ink);
+}
+
+.buttonLine:hover {
+  background: var(--lx-ink);
+  color: var(--lx-porcelain);
+}
+
+.carbon .buttonLine,
+.onImage .buttonLine {
+  color: #f3f1ec;
+  box-shadow: inset 0 0 0 1px rgb(243 241 236 / 0.7);
+}
+
+.carbon .buttonLine:hover,
+.onImage .buttonLine:hover {
+  background: #f3f1ec;
+  color: var(--lx-ink);
+}
+
+/* Text link: label type, arrow, an underline that draws from the left. */
+.link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0;
+  color: var(--lx-ink);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0.28);
+  transform-origin: left;
+  transition: transform 0.6s var(--lx-ease);
+}
+
+.link:hover::after,
+.link:focus-visible::after {
+  transform: scaleX(1);
+}
+
+.carbon .link,
+.onImage .link {
+  color: #f3f1ec;
+}
+
+.arrow {
+  width: 1.1em;
+  height: 1.1em;
+  transition: transform 0.6s var(--lx-ease);
+}
+
+.link:hover .arrow,
+.row:hover .arrow,
+.row:focus-within .arrow {
+  transform: translateX(4px);
+}
+
+.root :focus-visible {
+  outline: 2px solid var(--lx-hide);
+  outline-offset: 3px;
+}
+
+/* Inputs: no box, one hairline that turns ink on focus. */
+.field {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--lx-hairline);
+  background: transparent;
+  padding: 0.7rem 0;
+  color: var(--lx-ink);
+  font-size: 1.0625rem;
+  font-weight: 400;
+  border-radius: 0;
+  transition: border-color 0.4s var(--lx-ease);
+}
+
+.field::placeholder {
+  color: #7a7d80; /* 3.67:1 on porcelain */
+}
+
+.field:focus {
+  outline: none;
+  border-bottom-color: var(--lx-ink);
+}
+
+.onImage .field {
+  color: #f3f1ec;
+  border-bottom-color: rgb(243 241 236 / 0.35);
+}
+
+.onImage .field:focus {
+  border-bottom-color: #f3f1ec;
+}
+
+.onImage .field::placeholder {
+  color: rgb(243 241 236 / 0.55);
+}
+
+/* ── Stills: listing photos as studio still lifes ─────── */
+
+.still {
+  position: relative;
+  overflow: hidden;
+  background: var(--lx-paper);
+}
+
+/* Multiply dissolves white/grey seller backdrops into the paper tone. */
+.still img {
+  mix-blend-mode: multiply;
+  /* Lifts the light-grey studio walls many sellers shoot against towards
+     white, so they dissolve too; parts themselves are barely affected. */
+  filter: brightness(1.07) contrast(1.06);
+  transition: transform 1.4s var(--lx-ease);
+}
+
+.still:hover img,
+a:hover > .still img,
+a:focus-visible > .still img {
+  transform: scale(1.03);
+}
+
+/* ── Marque index ─────────────────────────────────────── */
+
+.row {
+  position: relative;
+  transition: color 0.4s var(--lx-ease);
+}
+
+.rowName {
+  color: var(--lx-ink);
+  transition: transform 0.7s var(--lx-ease), color 0.4s var(--lx-ease);
+}
+
+.rowIndex {
+  font-variant-numeric: tabular-nums;
+  transition: color 0.4s var(--lx-ease);
+}
+
+.row[data-active="true"] .rowName {
+  transform: translateX(0.5rem);
+}
+
+.row[data-active="true"] .rowIndex {
+  color: var(--lx-hide);
+}
+
+.panelImage {
+  opacity: 0;
+  transition: opacity 0.9s var(--lx-ease);
+}
+
+.panelImage[data-active="true"] {
+  opacity: 1;
+}
+
+/* Tab-like text selectors (part finder marque choice). */
+.tab {
+  position: relative;
+  padding: 0.6rem 0;
+  color: var(--lx-pewter);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  transition: color 0.3s var(--lx-ease);
+}
+
+.tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--lx-hide);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.5s var(--lx-ease);
+}
+
+.tab:hover {
+  color: var(--lx-ink);
+}
+
+.tab[aria-checked="true"] {
+  color: var(--lx-ink);
+}
+
+.tab[aria-checked="true"]::after {
+  transform: scaleX(1);
+}
+
+/* ── Full-bleed photography ───────────────────────────── */
+
+.cinema {
+  position: relative;
+  overflow: hidden;
+  background: var(--lx-carbon);
+}
+
+.cinema img {
+  position: absolute;
+  inset: -6% 0;
+  width: 100%;
+  height: 112%;
+  object-fit: cover;
+}
+
+/* A flat scrim (no gradient glow) so type on the photo stays legible. */
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(14 16 17 / 0.66); /* worst case behind body text: 5.1:1 */
+}
+
+.onImage {
+  color: #e9e8e5;
+}
+
+.onImage .label {
+  color: rgb(233 232 229 / 0.75);
+}
+
+.onImage .heading {
+  color: #f3f1ec;
+}
+
+/* ── Motion: CSS only, progressive, off for reduced motion ─ */
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .reveal {
+      animation: lx-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 55%;
+    }
+
+    .parallax {
+      animation: lx-parallax linear both;
+      animation-timeline: view();
+      animation-range: cover 0% cover 100%;
+    }
+  }
+}
+
+@keyframes lx-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes lx-parallax {
+  from {
+    transform: translateY(-4%);
+  }
+  to {
+    transform: translateY(4%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root *,
+  .root *::after {
+    transition-duration: 0.01ms !important;
+  }
+}

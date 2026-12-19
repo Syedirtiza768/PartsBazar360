@@ -99,3 +99,19 @@ describe('PricingService', () => {
     });
   });
 });
+
+describe('PricingService.repriceSeller', () => {
+  it('skips offers whose price staff locked by hand', async () => {
+    const prisma = {
+      sellerOffer: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new PricingService(prisma as any);
+
+    await expect(service.repriceSeller('seller-1')).resolves.toBe(0);
+    expect(prisma.sellerOffer.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { sellerId: 'seller-1', priceLockedAt: null },
+      }),
+    );
+  });
+});

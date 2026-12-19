@@ -26,8 +26,10 @@ import {
 } from './listing-enrichment.util';
 import {
   BUYER_MARKETPLACE_ID,
+  hasUnsupportedListingCurrency,
   isImportableListing,
   isUsMotorsMarketplace,
+  listingPriceUsd,
   MARKETPLACE_CURRENCY,
   stockQuantityForImport,
 } from './listing-eligibility.util';
@@ -42,6 +44,10 @@ import {
   looksLikeEnglishTitle,
 } from './listing-title.util';
 import { MvlFitmentService } from './mvl-fitment.service';
+import {
+  feedOfferPriceFields,
+  preserveFeedLockedFields,
+} from './feed-locks.util';
 import { Prisma } from '@prisma/client';
 import { PricingService } from '../pricing/pricing.service';
 import {
@@ -713,6 +719,16 @@ export class IngestionProcessor extends WorkerHost {
       return 'skipped_wrong_marketplace';
     }
 
+    // A price in a currency we hold no rate for cannot be shown as USD
+    // without mispricing it, so the offer comes off sale until it can.
+    if (hasUnsupportedListingCurrency(listing)) {
+      this.logger.warn(
+        `Skipping listing ${listing.id}: price currency ${listing.currency} has no FX rate`,
+      );
+      await this.deactivateOfferForListing(listing, expectedStoreId);
+      return 'skipped_wrong_marketplace';
+    }
+
     if (!isImportableListing(listing)) {
       return 'skipped_inactive_or_zero_stock';
     }
@@ -761,12 +777,18 @@ export class IngestionProcessor extends WorkerHost {
       null;
     let compatibility = buildCompatibility(listing, parsedVehicle);
 
+    // Staging keeps the listing's own price and currency; the offer below
+    // stores the USD conversion.
+    const rawCurrency = String(listing.currency || MARKETPLACE_CURRENCY)
+      .trim()
+      .toUpperCase();
     await this.prisma.rawStagingListing.upsert({
       where: { sourceListingId: listing.id },
       update: {
         title: listing.title,
         sku: listing.sku,
         price: listing.price ? parseFloat(listing.price) : 0,
+        currency: rawCurrency,
         quantity: stockQty,
         status: listing.listingStatus,
         marketplaceId: listing.marketplaceId || BUYER_MARKETPLACE_ID,
@@ -793,7 +815,7 @@ export class IngestionProcessor extends WorkerHost {
         title: listing.title,
         sku: listing.sku,
         price: listing.price ? parseFloat(listing.price) : 0,
-        currency: MARKETPLACE_CURRENCY,
+        currency: rawCurrency,
         quantity: stockQty,
         status: listing.listingStatus,
         listingUrl: listing.listingUrl,
@@ -886,6 +908,9 @@ export class IngestionProcessor extends WorkerHost {
               : canonicalPart.compatibility === null
                 ? Prisma.JsonNull
                 : (canonicalPart.compatibility as Prisma.InputJsonValue),
+          // Last on purpose: staff-repaired text (feedLockedFields) keeps its
+          // stored value, so the feed values above never land.
+          ...preserveFeedLockedFields(canonicalPart),
         },
       });
     } else {
@@ -928,9 +953,12 @@ export class IngestionProcessor extends WorkerHost {
         },
       });
     }
-    const sellerBasePrice = listing.price
-      ? parseFloat(listing.price)
-      : (offer?.sellerBasePrice ?? offer?.price ?? 0);
+    // In USD whatever currency the eBay listing is priced in.
+    const sellerBasePrice =
+      listingPriceUsd(listing) ??
+      offer?.sellerBasePrice ??
+      offer?.price ??
+      0;
     const priceQuote = await this.pricing.quote(
       seller.id,
       canonicalPart.category,
@@ -941,14 +969,8 @@ export class IngestionProcessor extends WorkerHost {
       offer = await this.prisma.sellerOffer.update({
         where: { id: offer.id },
         data: {
-          price: priceQuote.customerPrice,
-          sellerBasePrice: priceQuote.sellerBasePrice,
-          marketplaceFee: priceQuote.marketplaceFee,
-          sellerProceeds: priceQuote.sellerProceeds,
-          pricingPolicyId: priceQuote.pricingPolicyId,
-          pricingPolicyVersion: priceQuote.pricingPolicyVersion,
-          pricedAt: new Date(),
-          currency: MARKETPLACE_CURRENCY,
+          // Empty when staff locked the price in admin Listings.
+          ...feedOfferPriceFields(offer, priceQuote, MARKETPLACE_CURRENCY),
           status: 'ACTIVE',
           canonicalPartId: canonicalPart.id,
           externalOfferId: listing.id,

@@ -7,19 +7,23 @@ import { TagIcon, RefreshIcon } from "@repo/ui/icons";
 import { partHref } from "@/lib/seo";
 import { PartImage } from "./PartImage";
 import { FitmentBadge } from "./FitmentBadge";
-import { ConditionBadge, SourceBadge } from "./ConditionBadge";
 import { Price } from "./Price";
 import { WatchlistButton } from "./WatchlistButton";
 import {
   lowestOfferPrice,
   offerCurrency,
   buyerVisibleOffers,
+  humanize,
 } from "@/lib/format";
 import { fitmentForConfig } from "@/lib/fitment";
 import { useGarage, vehicleShortLabel } from "@/lib/garage-context";
 import { prewarmEnrichment } from "@/lib/enrichment-client";
 import type { Part } from "@/lib/types";
-import { partTypeFromLegacy } from "@repo/catalog-contracts";
+import {
+  partIdentityLabels,
+  partTypeFromLegacy,
+  partTypeLabel,
+} from "@repo/catalog-contracts";
 
 /**
  * Marketplace product card. Shows, in priority order: image, fitment status
@@ -90,7 +94,17 @@ export function ProductCard({
     bestOffer?.partType || part.partType,
   );
   const isAftermarket = partType === "AFTERMARKET";
-  const isSalvage = partType === "SALVAGE_OEM";
+  // "Genuine make" and "OEM no." only when the part type says so AND the brand
+  // is a vehicle manufacturer; otherwise the neutral "Brand" and "Part no.".
+  const identity = partIdentityLabels(partType, part.brand);
+  // Condition and provenance as one quiet line (Atelier) instead of two
+  // pills — the genuine / used / aftermarket distinction stays explicit.
+  const provenance = [
+    qualityTier ? humanize(qualityTier) : null,
+    partSource || bestOffer?.partType || part.partType ? partTypeLabel(partType) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const referenceMakes = [
     ...new Set(
       (part.oemCrossReferences || [])
@@ -129,10 +143,10 @@ export function ProductCard({
       ref={rootRef}
       onMouseEnter={triggerPrewarm}
       onFocus={triggerPrewarm}
-      className="group relative flex min-w-0 flex-col overflow-hidden bg-white transition-all duration-150 hover:z-10 hover:shadow-card-hover focus-within:z-10"
+      className="group relative flex min-w-0 flex-col overflow-hidden bg-canvas-raised transition-shadow duration-300 hover:z-10 hover:shadow-card-hover focus-within:z-10"
     >
       {" "}
-      <div className="relative aspect-square overflow-hidden border-b border-stone-200 bg-[#f7f6f2]">
+      <div className="relative aspect-square overflow-hidden bg-canvas-raised">
         <Link
           href={partHref(part)}
           className="absolute inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
@@ -140,13 +154,13 @@ export function ProductCard({
           <PartImage
             src={image}
             alt={part.title}
-            className="object-contain p-3 transition-transform duration-300 group-hover:scale-[1.035] sm:p-4"
+            className="object-contain p-4 mix-blend-multiply brightness-[1.07] contrast-[1.06] transition-transform duration-700 ease-out group-hover:scale-[1.03] sm:p-6"
             sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
           />
           <span className="sr-only">View {part.title}</span>
         </Link>
         {offerCount > 1 && (
-          <span className="absolute left-0 top-0 border-b border-r border-stone-300 bg-white px-2 py-1 text-[10px] font-black uppercase tracking-wide text-slate-700">
+          <span className="absolute left-0 top-0 px-3 py-2 text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500">
             {offerCount} offers
           </span>
         )}
@@ -168,18 +182,14 @@ export function ProductCard({
           </div>
         )}
 
-        <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-          <ConditionBadge
-            qualityTier={qualityTier}
-            partSource={partSource}
-            partType={partType}
-            size="sm"
-          />
-          <SourceBadge partSource={partSource} partType={partType} size="sm" />
-        </div>
+        {provenance && (
+          <p className="mb-2 text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500">
+            {provenance}
+          </p>
+        )}
 
         {inferredProductType && (
-          <p className="mb-1 text-[11px] font-medium text-teal-700">
+          <p className="mb-1 text-[11px] text-slate-500">
             {inferredProductType}
             {inferredSystemCategory ? ` · ${inferredSystemCategory}` : ""}
           </p>
@@ -202,7 +212,7 @@ export function ProductCard({
           </p>
         )}
 
-        <h3 className="min-h-10 text-[13px] font-semibold leading-snug text-slate-800 group-hover:text-brand-800 xs:text-sm">
+        <h3 className="min-h-10 text-[14px] font-light leading-snug text-graphite-950 underline decoration-transparent underline-offset-4 transition-colors group-hover:decoration-graphite-950/40 xs:text-[15px]">
           <Link
             href={partHref(part)}
             className="break-words focus-visible:outline-none focus-visible:underline"
@@ -214,12 +224,7 @@ export function ProductCard({
         <div className="mt-1.5 flex-1 space-y-1">
           {part.brand && (
             <p className="text-xs text-graphite-600">
-              {isAftermarket
-                ? "Brand"
-                : isSalvage
-                  ? "Original make"
-                  : "Genuine make"}
-              :{" "}
+              {identity.brand}:{" "}
               <span className="font-semibold text-slate-700">{part.brand}</span>
             </p>
           )}
@@ -227,7 +232,7 @@ export function ProductCard({
             <p className="flex items-center gap-1 text-xs text-graphite-600">
               <TagIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
               <span className="hidden shrink-0 xs:inline">
-                {isAftermarket ? "Brand part no." : "OEM no."}
+                {identity.number}
               </span>
               <span className="part-number min-w-0 truncate">
                 {identityNumber}
@@ -241,11 +246,11 @@ export function ProductCard({
           )}
         </div>
 
-        <div className="mt-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-1.5 border-t border-stone-200 pt-3">
+        <div className="mt-4 flex flex-wrap items-end justify-between gap-x-3 gap-y-1.5 border-t border-stone-200 pt-3">
           <Price amount={price} currency={currency} from={offerCount > 1} />
           <Link
             href={partHref(part)}
-            className="inline-flex min-h-9 items-center whitespace-nowrap text-[10px] font-black uppercase tracking-[0.14em] text-brand-700 hover:text-brand-900"
+            className="inline-flex min-h-9 items-center whitespace-nowrap text-[10px] font-medium uppercase tracking-[0.18em] text-graphite-950 underline decoration-transparent underline-offset-4 transition-colors hover:decoration-current"
           >
             View listing
           </Link>
@@ -257,7 +262,7 @@ export function ProductCard({
 
 export function ProductCardSkeleton() {
   return (
-    <div className="flex flex-col overflow-hidden border border-stone-200 bg-white shadow-card">
+    <div className="flex flex-col overflow-hidden bg-canvas-raised">
       <Skeleton className="aspect-square rounded-none" />
       <div className="space-y-2.5 p-3.5">
         <Skeleton className="h-4 w-20 rounded-full" />

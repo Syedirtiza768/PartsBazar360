@@ -25,7 +25,7 @@ import {
   offerCurrency,
   buyerVisibleOffers,
 } from "@/lib/format";
-import { partTypeFromLegacy } from "@repo/catalog-contracts";
+import { partIdentityLabels, partTypeFromLegacy } from "@repo/catalog-contracts";
 import type { PartShippingQuote } from "@/lib/use-part-shipping-quote";
 import type { PurchaseActionPolicy } from "@/lib/purchase-action-policy";
 import { FitmentBadge } from "./FitmentBadge";
@@ -307,7 +307,11 @@ function OfferRow({
             <p className="mt-0.5 text-xs font-medium text-amber-600">
               + freight quote
             </p>
-          ) : !destination ? null : shippingLoading && !shippingQuote ? (
+          ) : !destination ? (
+            <p className="mt-0.5 text-xs text-graphite-600">
+              + shipping at checkout
+            </p>
+          ) : shippingLoading && !shippingQuote ? (
             <p className="mt-0.5 text-xs text-graphite-500">+ shipping…</p>
           ) : shippingQuote?.available && shippingQuote.amount != null ? (
             <p className="mt-0.5 text-xs text-graphite-600">
@@ -373,8 +377,13 @@ function OfferRow({
           {actionPolicy.blockedLabel || actionPolicy.addLabel}
         </div>
       )}
+      {actionPolicy.canPurchase && actionPolicy.note && (
+        <p className="mt-2 text-center text-xs text-graphite-600">
+          {actionPolicy.note}
+        </p>
+      )}
       <Link
-        href={`/support?partId=${part.id}&category=GENERAL&subject=${encodeURIComponent(`Question about ${part.title}`)}`}
+        href={`/support?partId=${part.id}&category=GENERAL&source=ask-part&subject=${encodeURIComponent(`Question about ${part.title}`)}`}
         className="mt-3 flex min-h-touch items-center justify-center gap-2 border border-stone-300 text-sm font-semibold text-graphite-700 hover:border-slate-500 hover:text-graphite-950"
       >
         <MessageIcon className="h-4 w-4" /> Ask about this part
@@ -406,14 +415,10 @@ export function BuyBox({ part, heading }: { part: Part; heading?: string }) {
     part.partSource || best?.partSource,
     part.partType || best?.partType,
   );
-  const identityLabel =
-    partType === "AFTERMARKET"
-      ? "Aftermarket brand"
-      : partType === "SALVAGE_OEM"
-        ? "Original make"
-        : partType === "GENUINE_OEM"
-          ? "Genuine vehicle make"
-          : "Brand";
+  // "Genuine" and "OEM" wording only when the part type says so AND the
+  // brand is a vehicle manufacturer (see @repo/catalog-contracts part-identity).
+  const identity = partIdentityLabels(partType, part.brand);
+  const identityLabel = identity.brandLong;
 
   // Record this visit for the recently-viewed rail.
   useEffect(() => {
@@ -446,7 +451,7 @@ export function BuyBox({ part, heading }: { part: Part; heading?: string }) {
           />
           {part.category && <Badge tone="neutral">{part.category}</Badge>}
         </div>
-        <h1 className="mt-2.5 text-balance text-xl font-bold leading-snug tracking-tight text-slate-900 sm:text-2xl">
+        <h1 className="mt-2.5 text-balance text-xl font-light leading-snug text-graphite-950 sm:text-2xl">
           {heading || part.title}
         </h1>
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-graphite-600">
@@ -477,9 +482,7 @@ export function BuyBox({ part, heading }: { part: Part; heading?: string }) {
         (part.oeNumbers && part.oeNumbers.length > 0)) && (
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-graphite-600">
-            {partType === "AFTERMARKET"
-              ? "Brand part number"
-              : "OEM part number"}
+            {identity.numberLong}
           </p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {(part.manufacturerPartNumber
@@ -586,6 +589,7 @@ export function StickyMobileBar({ part }: { part: Part }) {
   const { addToCart } = useCart();
   const { push } = useToast();
   const { format } = useCurrency();
+  const router = useRouter();
   const {
     activeVehicleConfigId,
     destination,
@@ -596,6 +600,22 @@ export function StickyMobileBar({ part }: { part: Part }) {
   const [adding, setAdding] = useState(false);
 
   if (!best) return null;
+
+  const handleBuyNow = async () => {
+    setAdding(true);
+    try {
+      await addToCart(best.id, 1, activeVehicleConfigId);
+      router.push("/checkout");
+    } catch (err: unknown) {
+      push({
+        title: "Couldn't start checkout",
+        description: err instanceof Error ? err.message : "Please try again.",
+        tone: "error",
+      });
+    } finally {
+      setAdding(false);
+    }
+  };
 
   const handleAdd = async () => {
     setAdding(true);
@@ -631,17 +651,30 @@ export function StickyMobileBar({ part }: { part: Part }) {
           <p className="truncate text-[11px] text-graphite-600">
             {shippingStatus === "AVAILABLE" && shippingQuote?.amount != null
               ? `${destination}: ${format(shippingQuote.amount, shippingQuote.currency)} shipping`
-              : actionPolicy.blockedLabel || actionPolicy.addLabel}
+              : actionPolicy.blockedLabel ||
+                (destination
+                  ? "Calculating shipping…"
+                  : "Shipping calculated at checkout")}
           </p>
         </div>
-        {actionPolicy.canPurchase && actionPolicy.buyHref ? (
+        {actionPolicy.canPurchase ? (
           <div className="flex shrink-0 flex-col items-center gap-1">
-            <Link
-              href={actionPolicy.buyHref}
-              className="inline-flex min-h-touch items-center justify-center rounded-lg bg-brand-700 px-3 py-2 text-center text-xs font-semibold text-white"
-            >
-              {actionPolicy.buyLabel}
-            </Link>
+            {actionPolicy.buyHref ? (
+              <Link
+                href={actionPolicy.buyHref}
+                className="inline-flex min-h-touch items-center justify-center rounded-lg bg-brand-700 px-3 py-2 text-center text-xs font-semibold text-white"
+              >
+                {actionPolicy.buyLabel}
+              </Link>
+            ) : (
+              <Button
+                onClick={handleBuyNow}
+                disabled={adding}
+                className="shrink-0"
+              >
+                {actionPolicy.buyLabel}
+              </Button>
+            )}
             <button
               type="button"
               onClick={handleAdd}
@@ -651,10 +684,6 @@ export function StickyMobileBar({ part }: { part: Part }) {
               {adding ? "Adding…" : actionPolicy.addLabel}
             </button>
           </div>
-        ) : actionPolicy.canPurchase ? (
-          <Button onClick={handleAdd} loading={adding} className="shrink-0">
-            {actionPolicy.addLabel}
-          </Button>
         ) : actionPolicy.blockedHref ? (
           <Link
             href={actionPolicy.blockedHref}

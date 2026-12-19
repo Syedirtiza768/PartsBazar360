@@ -270,6 +270,70 @@ export interface BrowseFacets {
   sourceTags: Facet[];
 }
 
+/** What the API found out about a descriptive query that matched nothing. */
+/** What the API read as the vehicle in a typed search. */
+export interface VehicleReading {
+  typed: string;
+  /** The part, as searched. Also the search with the vehicle removed. */
+  text: string;
+  /** "Mercedes-Benz S-Class (W222)". */
+  label: string;
+  make: string;
+  model?: string;
+  chassis?: string;
+  year?: number;
+  /** The typed words read as the vehicle. */
+  words: string[];
+  /** True when the typed year only orders the results. */
+  yearIsPreference: boolean;
+  /** Typed words that only order the results ("oem", "genuine"). */
+  preferredWords?: string[];
+  /**
+   * Present when nothing is listed for the vehicle: the same part for the
+   * make and for any vehicle, with the count a search for each returns.
+   */
+  wider?: Array<{ label: string; query: string; total: number }>;
+}
+
+/** A product brand the API read out of the typed search ("brembo brake pads"). */
+export interface BrandReading {
+  typed: string;
+  /** The search with the brand removed: the vehicle words and the part. */
+  text: string;
+  /** The part alone, with the vehicle and the brand removed. May be empty. */
+  part: string;
+  /** "Brembo", or "Bosch or Brembo". */
+  label: string;
+  brands: string[];
+  /** The typed words read as the brand. */
+  words: string[];
+  /** Typed words that only order the results ("oem", "genuine"). */
+  preferredWords?: string[];
+  /**
+   * Present when nothing is listed under the brand: the same part under any
+   * brand, and the brand for any vehicle, with the count each returns.
+   */
+  wider?: Array<{ label: string; query: string; total: number }>;
+}
+
+export interface BrowseRelaxation {
+  /** Set when the results shown are for a different query than the one typed. */
+  applied?: {
+    kind: "spelling" | "dropped";
+    query: string;
+    corrections?: Array<{ from: string; to: string }>;
+    dropped?: string[];
+  };
+  /** Words of the query that no listing mentions. */
+  unknownTerms: string[];
+  /** Shorter searches that do have results, best first. */
+  alternatives: Array<{ query: string; dropped: string[]; total: number }>;
+  /** Matches for the typed query once the vehicle restriction is removed. */
+  withoutVehicle?: number;
+  /** Matches for the typed query once every filter is removed. */
+  withoutFilters?: number;
+}
+
 export interface BrowseResponse {
   items: Part[];
   total: number;
@@ -282,11 +346,35 @@ export interface BrowseResponse {
   /** Post-filter facets scoped to the active search/filters — consistent counts. */
   facets?: BrowseFacets;
   /**
-   * The catalog had almost no exact match, so the API re-ran the query with
-   * terms optional. These are related parts, not matches, and the page says so
-   * rather than letting the buyer read them as exact hits.
+   * The query as typed matched nothing and the results are for the adjusted
+   * query in `relaxation.applied`. The page says what was changed.
    */
   relaxed?: boolean;
+  /** Present when a descriptive query matched nothing as typed. */
+  relaxation?: BrowseRelaxation;
+  /** The search itself failed; not the same as an empty result. */
+  searchFailed?: boolean;
+  /**
+   * For a part-number search that matched nothing: listed numbers that start
+   * with what was typed, with the parts a search for each returns.
+   */
+  numberSuggestions?: Array<{ number: string; total: number }>;
+  /**
+   * A vehicle read out of the typed search ("mercedes w222 headlight"). The
+   * results are then the part (`text`) among listings for that vehicle.
+   */
+  vehicleReading?: VehicleReading;
+  /** A product brand read out of the typed search. */
+  brandReading?: BrandReading;
+  /**
+   * Words of the query that were also searched under an equivalent name
+   * ("headlight" also as "headlamp"), so the page can say what was matched.
+   */
+  synonyms?: Array<{ term: string; also: string[] }>;
+  /** Part numbers the API read out of the query (normalised). */
+  partNumbers?: string[];
+  /** The query was part numbers only; such a query is never relaxed. */
+  identifierQuery?: boolean;
   /**
    * True when the requested page is beyond the offset result window. The API
    * still returns the true total; the page redirects to the last valid page.

@@ -425,11 +425,11 @@ make every imaged listing match every query.
   search page's out-of-range `redirect()` did not, so a deep page went
   307 -> 308. The WebSite `SearchAction` template also uses `/search/?q=`.
 - `/search/suggest` (Shopify predictive search) returns **410**.
-- **`www.partsbazar360.com` still resolves to Shopify** (CNAME
-  `shops.myshopify.com`): HTTP 409, HTTPS handshake fails, so Search Console
-  logs 403/4xx for it. nginx's port-80 block now accepts `www` and 301s to the
-  apex; a commented 443 block is ready. Both need the DNS record changed to
-  this host first, then a `www` certificate.
+- **`www.partsbazar360.com` 301s to the apex** over HTTP and HTTPS. Until
+  2026-12-05 its CNAME pointed at Shopify (HTTP 409, failed TLS), which Search
+  Console logged as 403/4xx. DNS (GoDaddy) is now `CNAME www -> @`. The cert
+  is its own certbot lineage, `www.partsbazar360.com`, so renewal must name it
+  as well as `partsbazar360.com`.
 - Expected and left alone: 404s for delisted parts, `noindex` on `/search` and
   deep pages, "Alternate page with proper canonical" for `?page=1` views,
   `/buyer/part/<uuid>/` redirects. `aggregateRating`/`review` stay absent (no

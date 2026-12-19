@@ -4,6 +4,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -16,6 +17,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import { Prisma } from '@prisma/client';
+import { isPurchaseConfirmed } from './purchase-tracking.util';
 import { PrismaService } from '../../prisma.service';
 import { AuthService } from '../auth/auth.service';
 import {
@@ -24,6 +26,18 @@ import {
   normalizeUnvalidatedPhone,
 } from '../auth/phone.util';
 import { SmsGlobalService } from '../sms/smsglobal.service';
+import { AdvertisingService } from '../advertising/advertising.service';
+import {
+  withCustomer,
+  type AdvertisingContext,
+  type Conversion,
+} from '../advertising/advertising-payload';
+import {
+  convertAmount,
+  isChargeCurrency,
+  resolveChargeCurrency,
+  roundMoney,
+} from './currency.util';
 
 const OTP_EXPIRY_MS = 5 * 60 * 1000;
 const OTP_RESEND_COOLDOWN_MS = 45 * 1000;
@@ -50,8 +64,22 @@ const ALLOWED_EVENTS = new Set([
   'account_creation_skipped',
 ]);
 
+/**
+ * Crawlers such as Storebot-Google load checkout to verify price and
+ * shipping. Their sessions still work, but they must not count as shoppers.
+ */
+export function isAutomatedUserAgent(agent: string | undefined): boolean {
+  return (
+    !agent ||
+    /bot\b|spider|crawler|headless|preview|curl\/|google-inspectiontool/i.test(
+      agent,
+    )
+  );
+}
+
 const ALLOWED_METADATA_KEYS = new Set([
   'provider',
+  'failureCode',
   'reason',
   'retry',
   'step',
@@ -66,25 +94,105 @@ export class CheckoutIdentityService {
     private readonly prisma: PrismaService,
     private readonly sms: SmsGlobalService,
     private readonly auth: AuthService,
+    @Optional() private readonly advertising?: AdvertisingService,
   ) {}
 
-  async createSession(cartId: string, draft?: Record<string, unknown>) {
+  async createSession(
+    cartId: string,
+    draft?: Record<string, unknown>,
+    context?: AdvertisingContext,
+    chargeCurrency?: string,
+    automated = false,
+  ) {
     const cart = await this.prisma.cart.findUnique({ where: { id: cartId } });
     if (!cart || cart.status !== 'ACTIVE') {
       throw new BadRequestException('This cart is no longer available');
     }
 
-    const session = await this.prisma.checkoutSession.create({
-      data: {
-        cartId,
-        draft: this.cleanDraft(draft) as Prisma.InputJsonValue | undefined,
-      },
-    });
-    await this.trackEvent(session.id, 'checkout_started');
+    const data = {
+      cartId,
+      draft: this.cleanDraft(draft) as Prisma.InputJsonValue | undefined,
+    };
+    const advertising = this.advertising;
+    const { session, conversion } =
+      advertising && context
+        ? await this.prisma.$transaction(async (tx) => {
+            const session = await tx.checkoutSession.create({ data });
+            const conversion = await advertising.capture(tx, async () => {
+              const cartItems = await tx.cartItem.findMany({
+                where: { cartId },
+                include: {
+                  sellerOffer: {
+                    include: { canonicalPart: { select: { title: true } } },
+                  },
+                },
+              });
+              if (!cartItems.length) return;
+              const currency = resolveChargeCurrency(chargeCurrency);
+              const account = cart.userId
+                ? await tx.user.findUnique({
+                    where: { id: cart.userId },
+                    select: { id: true, email: true, phone: true, name: true },
+                  })
+                : null;
+              const typed = data.draft as Record<string, string> | undefined;
+              const matched = withCustomer(
+                context,
+                account && { ...account, externalId: account.id },
+                typed && {
+                  email: typed.email,
+                  name: typed.name,
+                  city: typed.city,
+                  postalCode: typed.postalCode,
+                  country: typed.country,
+                },
+              );
+              // Preserve the checkout attribution even when some catalog items cannot yet be mapped.
+              await advertising.saveCheckout(tx, session.id, matched);
+              if (
+                !cartItems.every(({ sellerOffer }) =>
+                  isChargeCurrency(sellerOffer.currency),
+                )
+              )
+                return;
+              const items = cartItems.map(({ quantity, sellerOffer }) => ({
+                partId: sellerOffer.canonicalPartId,
+                offerId: sellerOffer.id,
+                name: sellerOffer.canonicalPart.title,
+                quantity,
+                price: convertAmount(
+                  Number(sellerOffer.price),
+                  sellerOffer.currency,
+                  currency,
+                ),
+              }));
+              const conversion: Conversion = {
+                name: 'InitiateCheckout',
+                id: 'ic_' + session.id,
+                currency,
+                value: roundMoney(
+                  items.reduce(
+                    (sum, item) => sum + item.price * item.quantity,
+                    0,
+                  ),
+                ),
+                items,
+              };
+              await advertising.enqueue(tx, conversion, matched);
+              return conversion;
+            });
+            return { session, conversion };
+          })
+        : {
+            session: await this.prisma.checkoutSession.create({ data }),
+            conversion: undefined,
+          };
+    if (!automated) await this.trackEvent(session.id, 'checkout_started');
     return {
       checkoutSessionId: session.id,
       status: session.status,
       otpRequired: !this.isOtpBypassed(),
+      ...(conversion ? { advertising: conversion } : {}),
     };
   }
 
@@ -460,8 +568,10 @@ export class CheckoutIdentityService {
     );
     const order = await this.prisma.order.findUnique({
       where: { checkoutSessionId },
+      include: { paymentIntent: { select: { status: true, provider: true } } },
     });
-    if (!order || order.status !== 'PAID') {
+    // Paid orders, plus cash on delivery orders confirmed at checkout.
+    if (!order || (order.status !== 'PAID' && !isPurchaseConfirmed(order))) {
       throw new ConflictException(
         'Payment confirmation is still processing. Please try again in a moment.',
       );

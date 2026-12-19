@@ -9,6 +9,7 @@ import { SearchV1Controller } from './v1/search-v1.controller';
 import { SearchIndexerService } from './index/search-indexer.service';
 import { SearchOutboxService } from './index/search-outbox.service';
 import { SearchOutboxRunner } from './index/search-outbox.runner';
+import { StorefrontIndexerService } from './index/storefront-indexer.service';
 import { InternalSearchService } from './internal/internal-search.service';
 import { InternalSearchController } from './internal/internal-search.controller';
 import { RealtrackSearchGuard } from './internal/internal-search.guard';
@@ -28,6 +29,9 @@ import { SeoModule } from '../seo/seo.module';
     MvlOeCatalogService,
     SearchV1Service,
     SearchIndexerService,
+    // Shadow writer for canonical_parts_v4; off unless
+    // STOREFRONT_INDEX_SHADOW_WRITE=1.
+    StorefrontIndexerService,
     SearchOutboxService,
     // Only ticks where RUN_SEARCH_OUTBOX_WORKER is enabled (the worker
     // process), so the API does not compete for the same outbox rows.

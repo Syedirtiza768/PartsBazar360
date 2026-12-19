@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { XIcon } from "@repo/ui/icons";
-import { partTypeLabel } from "@repo/catalog-contracts";
 import {
   buildHref,
   csvList,
@@ -8,6 +7,7 @@ import {
   countActiveFilters,
   clearFiltersHref,
   priceFilterLabel,
+  displayLabelFor,
   MULTI_SELECT_FIELDS,
   type SearchParamsShape,
 } from "@/lib/filter-params";
@@ -35,19 +35,42 @@ export {
 export function ActiveFilterChips({
   params,
   path = "/search",
+  vehicleReading,
+  brandReading,
 }: {
   params: SearchParamsShape;
   path?: string;
+  /**
+   * A vehicle the search read out of the typed text. The one search chip then
+   * becomes two, the vehicle and the part, each removable on its own.
+   */
+  vehicleReading?: { label: string; text: string; words: string[] };
+  /** A product brand read out of the typed text: one more chip of its own. */
+  brandReading?: { label: string; text: string; part: string; words: string[] };
 }) {
   const chips: Array<{ field: string; value: string; label: string }> = [];
   const refinementCount = countActiveFilters(params);
-  if (params.q) chips.push({ field: "q", value: "", label: `“${params.q}”` });
+  // The words that were read, and the part that is left once they are out.
+  const readWords = [
+    ...(vehicleReading?.words ?? []),
+    ...(brandReading?.words ?? []),
+  ].join(" ");
+  const part = brandReading ? brandReading.part : (vehicleReading?.text ?? "");
+  if (params.q && (vehicleReading || brandReading)) {
+    if (vehicleReading)
+      chips.push({ field: "vehicle", value: "", label: vehicleReading.label });
+    if (brandReading)
+      chips.push({ field: "readBrand", value: "", label: brandReading.label });
+    if (part) chips.push({ field: "part", value: "", label: `“${part}”` });
+  } else if (params.q) {
+    chips.push({ field: "q", value: "", label: `“${params.q}”` });
+  }
   for (const field of MULTI_SELECT_FIELDS) {
     for (const value of csvList(params[field])) {
       chips.push({
         field,
         value,
-        label: field === "partType" ? partTypeLabel(value) : value,
+        label: displayLabelFor(field, value),
       });
     }
   }
@@ -69,12 +92,25 @@ export function ActiveFilterChips({
   const chipHref = (chip: { field: string; value: string }) =>
     chip.field === "q"
       ? buildHref(params, { q: undefined }, path)
-      : chip.field === "includeInterchange"
+      : chip.field === "vehicle"
+        ? // Without the vehicle: the part, and the brand if one was read.
+          buildHref(params, { q: vehicleReading?.text }, path)
+        : chip.field === "readBrand"
+          ? // Without the brand: the part, and the vehicle if one was read.
+            buildHref(params, { q: brandReading?.text || undefined }, path)
+          : chip.field === "part"
+          ? // Without the part: the words that were read, alone.
+            buildHref(params, { q: readWords }, path)
+          : chip.field === "includeInterchange"
         ? buildHref(params, { includeInterchange: undefined }, path)
         : chip.field === "price"
           ? buildHref(
               params,
-              { minPrice: undefined, maxPrice: undefined },
+              {
+                minPrice: undefined,
+                maxPrice: undefined,
+                priceCurrency: undefined,
+              },
               path,
             )
           : buildHref(

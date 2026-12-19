@@ -1,9 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
+import { Suspense } from "react";
+import { AdvertisingPreferences } from "@/components/AdvertisingPreferences";
 import localFont from "next/font/local";
 import "./globals.css";
 import { CartProvider } from "@/lib/cart-context";
 import { GarageProvider } from "@/lib/garage-context";
+import { ConditionPreferenceProvider } from "@/lib/condition-context";
 import { ToastProvider } from "@/lib/toast-context";
 import { WatchlistProvider } from "@/lib/watchlist-context";
 import { AuthProvider } from "@/lib/auth-context";
@@ -17,6 +20,24 @@ import { absoluteUrl, getSiteUrl, INDEX_ROBOTS } from "@/lib/seo";
 import type { FacetsResponse } from "@/lib/types";
 
 type NavCategory = FacetsResponse["categories"][number] & { href: string };
+
+/**
+ * ChatGPT Ads measurement pixel (OpenAI), as issued by Ads Manager. OpenAI
+ * wants it near the top of <head> on every page, once per page: the root
+ * layout renders once per document and the loader's `if(w.oaiq)return`
+ * makes any second copy a no-op. It captures the `oppref` click id on the
+ * landing page; conversions are sent by `trackAdvertising` in
+ * lib/advertising.ts. A visitor who used the footer opt-out (`pb_ad_optout=1`)
+ * starts with pixel consent off, which stops its pings and clears its cookies.
+ * Ads Manager issued it with `debug:true`; that is off since the live check
+ * passed. Add it back to `init` while testing to log SDK activity.
+ * Kept here, not in lib/advertising.ts: that module is "use client", and a
+ * server component importing a value from it gets a client reference.
+ */
+const CHATGPT_ADS_PIXEL =
+  '!function(w,d,s,u){if(w.oaiq)return;var q=function(){q.q.push(arguments)};q.q=[];w.oaiq=q;var j=d.createElement(s);j.async=1;j.src=u;var f=d.getElementsByTagName(s)[0];f.parentNode.insertBefore(j,f);}(window,document,"script","https://bzrcdn.openai.com/sdk/oaiq.min.js");' +
+  'if(/(?:^|;\\s*)pb_ad_optout=1(?:;|$)/.test(document.cookie))oaiq("consent",false);' +
+  'oaiq("init",{pixelId:"8pBBbQ3DKQCx6KAheTFPVN"});';
 
 /**
  * Self-hosted so the type system is deterministic on every device and the
@@ -40,15 +61,15 @@ const sans = localFont({
   fallback: ["ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
 });
 
+// Atelier (2026-12-08): headings use Inter's light weights rather than the
+// condensed workshop face — the luxury marques all set display type light.
 const display = localFont({
-  src: "./fonts/RobotoCondensed-latin-var.woff2",
-  weight: "400 900",
+  src: "./fonts/Inter-latin-var.woff2",
+  weight: "200 800",
   style: "normal",
   variable: "--font-display",
   display: "swap",
-  // Narrow faces are the fallback most likely to be missing, so name the
-  // platform condensed faces before the generic stack.
-  fallback: ["Arial Narrow", "ui-sans-serif", "system-ui", "sans-serif"],
+  fallback: ["ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
 });
 
 const siteUrl = getSiteUrl();
@@ -141,6 +162,9 @@ export default async function RootLayout({
       data-scroll-behavior="smooth"
       className={`${sans.variable} ${display.variable}`}
     >
+      <head>
+        <script id="chatgpt-ads-pixel" dangerouslySetInnerHTML={{ __html: CHATGPT_ADS_PIXEL }} />
+      </head>
       <Script id="gtm" strategy="afterInteractive">{`
         (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
         new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
@@ -148,31 +172,12 @@ export default async function RootLayout({
         'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
         })(window,document,'script','dataLayer','GTM-5ZKV5KGG');
       `}</Script>
-      <Script id="meta-pixel" strategy="afterInteractive">{`
-        !function(f,b,e,v,n,t,s)
-        {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-        n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-        if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-        n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;
-        s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}
-        (window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
-        fbq('init', '873024462353915');
-        fbq('track', 'PageView');
-      `}</Script>
       {/* min-h-dvh, not min-h-screen: `100vh` on mobile Safari is the *largest*
           viewport, so a min-h-screen column leaves a scroll gap the height of
           the retracted toolbar under every short page. */}
       <body className="flex min-h-dvh flex-col">
         <noscript>
           <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-5ZKV5KGG" height="0" width="0" style={{ display: "none", visibility: "hidden" }} />
-          {/* eslint-disable-next-line @next/next/no-img-element -- Meta Pixel requires this exact noscript image. */}
-          <img
-            height="1"
-            width="1"
-            style={{ display: "none" }}
-            src="https://www.facebook.com/tr?id=873024462353915&ev=PageView&noscript=1"
-            alt=""
-          />
         </noscript>
         {/*
           Site-wide Organization + WebSite nodes, emitted once here and
@@ -192,12 +197,17 @@ export default async function RootLayout({
               <GarageProvider>
                 <WatchlistProvider>
                   <CartProvider>
-                    <Header categories={categories} />
-                    <main id="main-content" className="flex-1">
-                      {children}
-                    </main>
-                    <Footer />
-                    <WhatsAppButton />
+                    <ConditionPreferenceProvider>
+                      <Header categories={categories} />
+                      <main id="main-content" className="flex-1">
+                        {children}
+                      </main>
+                      <Footer />
+                      <Suspense fallback={null}>
+                        <AdvertisingPreferences />
+                      </Suspense>
+                      <WhatsAppButton />
+                    </ConditionPreferenceProvider>
                   </CartProvider>
                 </WatchlistProvider>
               </GarageProvider>

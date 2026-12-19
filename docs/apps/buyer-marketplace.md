@@ -1,6 +1,6 @@
 # buyer-marketplace
 
-**Last reviewed:** 2026-11-13
+**Last reviewed:** 2026-12-12
 
 Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-marketplace`, Next.js, dev port 3000.
 
@@ -10,6 +10,9 @@ Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-mar
 - [[../packages/catalog-contracts]] — shared types
 - [[api]] — all data (search, cart, checkout, orders) comes from here
 - `libphonenumber-js` — phone input/validation (checkout, WhatsApp contact)
+- `lib/payment-options.ts` — payment provider type and the runtime cash on
+  delivery switch (`GET /api/checkout/payment-options`); COD shows only for
+  UAE deliveries and skips the hosted payment page ([[CHECKOUT_GUEST_FIRST]])
 
 ## Ecommerce dataLayer contract
 
@@ -42,6 +45,213 @@ should also use `transaction_id` as its idempotency key.
   the Hex P symbol on petrol (see [[../brand/partsbazar360-logo]]). The header and
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
   `/buyer/` base path.
+
+## 2026-12-12 search: product brand read from the typed text
+
+When the API returns `brandReading` ("brembo brake pads", "lemfoerder"), the search page shows:
+
+- a brand chip beside the part chip, and beside the vehicle chip when a vehicle was read too
+  (`ActiveFilterChips`, `brandReading` prop). Removing the brand chip searches `brandReading.text`
+  (the vehicle words and the part); removing the part chip searches the words that were read;
+  a brand typed alone gets the brand chip only;
+- `SearchReadAsBrand` (`components/SearchNoMatch.tsx`): what was read, that the results are
+  parts listed under the brand or naming it in the title, any word that only orders the results,
+  and the "as typed" link. With both readings the vehicle note comes first without its link
+  (`asTyped={false}`);
+- `SearchNoBrandMatch` when nothing is listed under the brand: each wider search the API
+  offers with its count ("Any brand, for BMW 5 Series (F10) · 19 parts"), and a sourcing link.
+  It is checked before `SearchNoVehicleMatch`.
+
+The brand chip is not the Brand filter: the filter (`brand=` in the URL) stays a separate,
+exact choice, and when one is set the API reads no brand from the text.
+
+## 2026-12-11 search: vehicle read from the typed text
+
+When the API returns `vehicleReading`, the search page shows:
+
+- two chips instead of one (`ActiveFilterChips`, `vehicleReading` prop): the vehicle
+  ("Mercedes-Benz S-Class (W222)", removing it searches the part alone) and the part
+  ("“headlight”", removing it searches the vehicle words alone);
+- `SearchReadAsVehicle` (`components/SearchNoMatch.tsx`): what was read, that the results are
+  parts listed for the vehicle and not a fit check, and a link to search the words as typed;
+- `SearchNoVehicleMatch` when nothing is listed for the vehicle: the same part for the make and
+  for any vehicle with counts, and a sourcing link.
+
+The note also says which words only order the results (a typed year; "oem", "genuine"), and
+says "under Best match" when the buyer has chosen another sort. The page heading and URL keep
+the search as typed.
+
+## 2026-12-10 header condition control (All / New / Used)
+
+- `components/ConditionControl.tsx`: `ConditionControl` (the header control, second header row,
+  same on phone and desktop), `ConditionListingSync` (rendered by `app/search/page.tsx` and
+  `TaxonomyLanding.tsx`; keeps the page and the choice in step) and `AllConditionsLink` (empty
+  listing with a condition filter: "n parts are listed in other conditions").
+- `lib/condition-context.tsx`: `ConditionPreferenceProvider` in the root layout. Device key
+  `pb360_condition_v1` (`NEW`, `USED` or absent).
+- Entry points that carry the choice: header search and `HeroSearch` (not for a possible part
+  number, `mayBePartNumberQuery`), header category links and "See all", the menu's "Shop all
+  parts", and the vehicle picker's shop link.
+- On phones the second header row wraps: vehicle and condition on one line, the category rail on
+  the next.
+- Rules and the reasons for them: `docs/decisions.md`, same date.
+
+## 2026-12-10 partial part numbers
+
+The "No listing carries …" state on the search page shows `SearchNumberSuggestions`
+(`components/SearchNoMatch.tsx`) when the API returns `numberSuggestions`: "Listed numbers that
+start with 52119604", one button per number with its part count.
+
+## 2026-12-10 condition words in a search
+
+`app/search/page.tsx` calls `readConditionFromQuery` before fetching. When the search names one
+condition and the buyer has not set one (and `synonyms` is not `off`), it redirects to the same
+URL with the word removed, `condition` set and `was` holding the search as typed.
+`SearchReadAsFilter` shows the note and the "as typed" link (which sets `synonyms=off`). `was` is
+not carried by filter, sort or paging links, so the note shows only on the first page after the
+redirect. To change which words are read, edit `CONDITION_PHRASES` and the guard lists in
+`packages/catalog-contracts/src/query-condition.ts`.
+
+## 2026-12-10 price filter currency
+
+`FilterState` carries `priceCurrency`. `useStagedFilters` sets it to the display currency
+(`useCurrency`) when the buyer first types a range; `filterStateToHref` writes it to the URL only
+when a range is set; `priceFilterLabel` and `priceStateLabel` show it ("Price AED 100-500"); the
+inputs read "Min (AED)" / "Max (AED)". The search page and the landing pages forward the
+parameter to the API. Removing the price chip or clearing filters removes it.
+
+## 2026-12-10 home entry points and phone header
+
+- `app/page.tsx` section III: vehicle makes from `getTaxonomy({ kind: "make", indexableOnly:
+  true })`, largest first, linking with `makePath`; then parts brands from the brand facet,
+  filtered with `isMeaningfulBrand` and `isVehicleMakeName`. Do not go back to
+  `facets.brands.slice(0, 16)`: that list is alphabetical and starts with stray values.
+- Section V and the footer and menu links send trade buyers to
+  `/support?category=GENERAL&subject=Trade enquiry: parts list` (`TRADE_ENQUIRY_HREF`). Replace
+  the target when a trade account exists.
+- `Header`: account icon on every width, watchlist icon from 360 px (`min-[360px]:flex`).
+- Search toolbar: the result count no longer shrinks; the sort control does.
+
+## 2026-12-10 category pages: sort and empty state; search breadcrumbs
+
+- `TaxonomyLanding` shows `SortSelect` (newest, price low to high, price high to low) and passes
+  `?sort=` to the listing query through `taxonomySort` in `lib/taxonomy.ts`. `SortSelect` takes a
+  `path` (default `/search`) and `keyword={false}` to drop "Best match".
+- A landing page whose active filters leave nothing renders an empty state with "Clear
+  filters" and a noindex meta tag. A node with no listings and no filters is still a 404.
+- The search page renders `Breadcrumbs` from `lib/search-crumbs.ts`.
+- On phones the landing toolbar shows Filters and Sort only; the "Refine these listings" label
+  is hidden below `sm` because it was cut to "REFI…".
+
+## 2026-12-10 brand and number labels
+
+`ProductCard` and `BuyBox` take the words beside a part's brand and number from
+`partIdentityLabels(partType, brand)` in `@repo/catalog-contracts`. "Genuine make", "Original
+make" and "OEM no." appear only when the part type says genuine or used genuine and the brand is
+a vehicle manufacturer or absent; otherwise "Brand" and "Part no.". Do not add a local default
+that claims genuine. The provenance filter is titled "Genuine / Aftermarket" (`FILTER_GROUPS` in
+`lib/filter-params.ts`); its parameter is still `partType`.
+
+## 2026-12-10 search: "Also searched" note
+
+When the API reports `synonyms`, the search page shows "Also searched: hood for “bonnet”." with
+a link "Use my exact words only", which adds `synonyms=off` to the URL. With it off the page says
+so and offers "Include other names for the same part". The parameter is carried through filter,
+sort and paging links like the other search parameters (`SearchAlsoSearched` in
+`components/SearchNoMatch.tsx`).
+
+## 2026-12-10 search: no-match and adjusted states
+
+`components/SearchNoMatch.tsx` renders what the API's `relaxation` object says:
+
+- `SearchAdjustedNotice`: results are for an adjusted query ("No listing matches “hedlight
+  toyota”. Showing results for “headlight toyota” instead." or "No listing mentions
+  “cybertruck”…"). The adjusted query is a link that makes it the search.
+- `SearchNoMatch`: nothing matched. It names the words no listing mentions, or says the words
+  never appear together, or that the vehicle or filters are the reason, and offers "Closest
+  searches" with counts, "Show N parts without your vehicle / without filters", the sourcing
+  request and "Clear".
+- The old "No exact matches, showing related parts" banner is gone.
+- A response with `searchFailed` is treated like a failed request ("We couldn't load results").
+
+Part-number-only queries keep their own zero state ("No listing carries …").
+
+## 2026-12-10 vehicle picker and vehicle bar
+
+- `VehiclePicker` steps are Make, Model, Year, Engine. It calls `/vehicles/models/:id/years` and
+  `/vehicles/models/:id/years/:year/configurations`. Each engine option is one stored
+  configuration and shows its part count; an entry with no engine or trim reads "Engine not
+  specified", and an entry from a multi-year range says so. A year with one entry selects it.
+- The saved vehicle keeps the configuration's own generation name and year range.
+- `VehicleScopeLink` (the "show the N listed for your vehicle" bar) also renders on category,
+  system, brand and make landing pages. Its link goes to `/search`, so landing-page URLs and
+  canonicals never carry a vehicle parameter.
+- Copy no longer promises that every listing is checked: home ("Set it once. See what is listed
+  for it."), the picker footer and the garage intro.
+
+## 2026-12-10 search: condition filter, vehicle mode, part-number states
+
+Audit and plan: `docs/audits/SEARCH_NAV_AUDIT_AND_PLAN_2026-12-10.md`.
+
+- **Condition** is a filter group (first in the quick row and the drawer) with the URL parameter
+  `condition`, on search and taxonomy pages. It appears only when the API returns condition
+  counts.
+- **Vehicle mode** (`?vehicleConfigId=`) keeps the query, filters, sort and page size. The heading
+  reads "Parts listed for your vehicle", not "fit": the listing is catalog compatibility entries.
+  The banner states that parts without fitment data are not listed there. "Show all parts" removes
+  only the vehicle.
+- **`VehicleScopeLink`** appears on a search that is not narrowed to a vehicle when the garage
+  has an active one. It shows how many of the current results are listed for that vehicle and
+  links to the narrowed search. The vehicle is offered, never applied silently, because most
+  listings have no fitment data.
+- **Part numbers:** when the API reads identifiers out of the query the page shows them ("Read as
+  part number: 5211960481"). A number-only query with no listing gets its own empty state instead
+  of "related parts".
+
+## 2026-12-08 Atelier storefront redesign
+
+The storefront moved to the "Atelier" design language and a golden-ratio proportion system:
+see [[../brand/luxury-landing-design-system]] for tokens, maths and what was verified. Buyer-only
+token overrides live in `tailwind.config.cjs`; type translation rules in `app/globals.css`; shared
+editorial primitives in `components/atelier/atelier.module.css` (used by /luxury, the homepage,
+footer and `TaxonomyLanding`). `ProductCard` shows provenance as one tracked text line instead of
+`ConditionBadge`/`SourceBadge` pills (the badges still exist for the PDP and elsewhere).
+The homepage feed over-fetches 24 newest listings and leads with genuine parts that have a real
+photo.
+
+## 2026-12-08 /luxury TikTok campaign landing page
+
+`app/luxury/page.tsx` is the landing page for the TikTok luxury-brands campaign
+(Mini, Cadillac, Maserati, Bentley, Audi, plus Land Rover and Jaguar as
+secondary tiles). Config lives in `lib/luxury-campaign.ts`; client pieces in
+`components/luxury/`.
+
+- **URL.** The app serves it at `/buyer/luxury/`; nginx 301s the clean `/luxury` (and
+  `/luxury?brand=…`, query string kept, so `ttclid` survives) there, via the root-path
+  allowlist in `nginx/nginx.conf`. A new top-level buyer route must be added to that
+  allowlist or its clean URL 404s.
+- **noindex, follow.** Paid-traffic page; `/vehicles/<make>` stays the indexable
+  version of the same inventory.
+- **All stock data is live.** Brand counts and photos come from the same
+  `getTaxonomyListings` page-1 fetch `/vehicles/<make>` makes, so the numbers
+  match the brand page. Model chips are curated (the model taxonomy has parse
+  artefacts like "Flying", "F") and only render when the model node exists.
+- **`?brand=<make-slug>`** moves that brand first, marks it "Your brand",
+  pre-selects it in the part finder and scopes the hero mosaic and "Just in"
+  rail to it, so each ad group can deep-link its own brand.
+- **WhatsApp enquiries never touch our servers**: `luxuryWhatsAppHref()` builds a
+  `wa.me/971588443114` link with brand/model/year/part/VIN pre-filled and a
+  "(via TikTok · luxury parts page)" tag for the sales team.
+- **Tracking:** every WhatsApp link carries `data-pb-ad="whatsapp"`, so the
+  shared advertising listener sends Contact to Meta/TikTok/ChatGPT Ads. Other
+  clicks push a GTM custom event `luxury_lp_click` (`lp_action`, `lp_brand`,
+  `lp_detail`) from `[data-lp-click]` elements. No UTM pass-through on internal
+  links: GA4 would start a new session on every tile click.
+- The global floating `WhatsAppButton` hides on `/luxury*`; the page has its
+  own sticky mobile bar (Shop parts / WhatsApp us).
+- The headline saving claim is the `SAVING_CLAIM` constant. Payment copy names
+  Card and Tamara only: Tabby is not integrated even though the ad creatives
+  show its badge.
 
 ## 2026-10-12 listing image delivery
 
@@ -93,11 +303,16 @@ acknowledgment only for no-vehicle or unverified lines. Checkout acknowledgments
 survive a refresh only when a fresh validation returns the same opaque
 fingerprint; a changed address, vehicle, coupon, currency, provider, price,
 stock, shipping quote or fitment policy invalidates the saved choice. One PDP
-purchase context drives desktop offer actions and the sticky mobile bar. It
-prioritizes shipping blocks, waits for the selected vehicle's server fitment
-result, and directs buyers without a vehicle to fitment setup first. When a
-public MPN/OE identifier exists, an explicitly labeled add-without-vehicle path
-remains available and checkout requires its server acknowledgment. PDP add/buy
+purchase context drives desktop offer actions and the sticky mobile bar
+(`lib/purchase-action-policy.ts`). Since 2026-11-18 it always shows **Add to
+cart** and **Buy now** unless something definitely blocks the purchase: no
+delivery to the chosen country, a freight or specialist-review quote, or a
+known conflict with the selected vehicle. A missing destination shows "+
+shipping at checkout", and an unconfirmed fitment (no vehicle, or a result
+still loading) shows a short note under the buttons; checkout re-quotes
+shipping and requires the server acknowledgment for those lines. The default
+destination is the saved country, else the geo-detected country when it is in
+the shipping list. PDP add/buy
 actions send the selected canonical vehicle configuration to the cart;
 adding the same offer for another vehicle creates a separate line. Cart review
 and checkout continue to rely on server validation rather than this display
@@ -247,3 +462,103 @@ facets when the catalog has no classified groups. Fallback links use `/parts/cat
 legacy or uncategorized inventory does not lead to empty system pages; the synthetic `Other` group is
 not shown in the navigation rail. Compatibility tables omit source/verification labels and the
 fitment badges are suppressed for check and unknown states so the UI does not show a warning pill.
+
+## Order tracking on purchase details
+
+`/account/purchases/[id]` starts from the device-local order snapshot, then
+fetches `GET /checkout/orders/:id` for live status. Signed-in buyers use their
+bearer token. A guest can use the checkout session and token, but only in the
+same browser tab: the order snapshot now stores `checkoutSessionId`, and the
+token is in `sessionStorage`. The **Shipments & tracking** panel shows each
+shipment's status, carrier, tracking ID and an http(s) **Track shipment**
+link. Guests who can't fetch it see a prompt to sign in; tracking also goes
+out by SMS and email when staff save it.
+
+## Meta and TikTok advertising measurement
+
+The storefront used a direct Meta PageView for pixel 873024462353915. The new
+integration removes that tag and adds consent-gated Meta 1629408292294202 and
+TikTok DBS6C7RC77U657ENO7K0. The GA4 ecommerce data layer and GTM container
+remain in the storefront. Before cutover, inspect GTM and each Events Manager
+for automatic or overlapping rules and retire any old storefront copies there.
+
+Advertising is off until a destination is configured (`ADVERTISING_ENABLED`).
+Once configured, measurement is **on by default (opt-out)** since 2026-11-15:
+on the first status check `lib/advertising.ts` posts a consent grant for any
+visitor without an existing grant, unless the `pb_ad_optout=1` cookie is set
+or the browser reports `navigator.webdriver`. The footer link then reads
+"Opt out of Meta, TikTok and ChatGPT advertising measurement"; opting out revokes the
+server grant, clears ad cookies and sets `pb_ad_optout` for a year so the
+default grant is not re-applied. The APIs and the browser both honor that
+choice. The browser loads the SDKs within a same-origin frame using
+query-free section paths, without sending checkout-return parameters, product
+slugs, or raw referrers. Search terms suggesting phone numbers, email addresses
+or VINs are omitted. Automatic capture and advanced matching settings in the
+ad accounts must be reviewed against the approved consent policy before
+activation.
+
+**Advanced matching (since 2026-11-15).** `setAdvertisingCustomer()` in
+`lib/advertising.ts` normalizes and SHA-256 hashes customer details in the
+storefront window, keeps only the hashes (memory + `sessionStorage`
+`pb_ad_user`, cleared on opt-out) and sends them with each event to the pixel
+frame, which passes them to `fbq('init', …)` and `ttq.identify()`. Raw details
+never reach the frame. Sources: the signed-in account (email, phone, name,
+user ID as `external_id`), the checkout submit (name, email, phone, city,
+postal code, country) and a submitted support ticket (email, name, country).
+Phones are only hashed when they carry a country code; guest placeholder
+emails (`@guest.partsbazar360.com`) are skipped. The server events do the same
+in the API; see [[api#Advertising delivery]].
+
+| Browser event | Source | Server copy |
+|---|---|---|
+| PageView | Initial eligible load and committed storefront navigation | |
+| ViewContent | Loaded product and visible offer, once on the product view | |
+| Search | Loaded results for a submitted, eligible query | |
+| AddToCart | Successful API mutation receipt | Yes |
+| InitiateCheckout | New checkout-session receipt with cart contents | Yes |
+| Purchase | Recent paid-order receipt tied to the same consent grant | Yes |
+| AddToWishlist | Successful watchlist add | |
+| Lead | Accepted freight support request | Yes |
+| Contact | Accepted Ask about this part ticket, or phone/WhatsApp activation | |
+| EbayStoreClick | Designated eBay store link | |
+
+**ChatGPT Ads pixel (since 2026-12-07).** OpenAI's measurement pixel
+`8pBBbQ3DKQCx6KAheTFPVN` is an inline `<script>` in the root layout's
+`<head>` (`CHATGPT_ADS_PIXEL` in `app/layout.tsx`), not in the pixel frame:
+OpenAI asks for it near the top of `<head>` on every page, and it must see
+the landing URL to capture the `oppref` click id (stored in the first-party
+`__oppref` cookie, 30 days; `__obref` browser reference, 365 days). It runs
+once per document, before consent is checked, so it loads even when
+`ADVERTISING_ENABLED` is off; it sends no conversions until a `measure` call.
+A visitor with `pb_ad_optout=1` starts with `oaiq("consent", false)`, and the
+footer toggle calls `oaiq("consent", …)` directly, which stops pings and
+clears both cookies. Ads Manager issued it with `debug: true` (console
+logging only); that was removed later on 2026-12-07 after the live check. Add it
+back to `init` while testing.
+
+Conversions: `trackAdvertising()` mirrors each consented, deduplicated event to
+`oaiq("measure", …)` via `measureChatGpt()`: PageView → `page_viewed` (sanitized
+section path only), ViewContent → `contents_viewed`, AddToCart → `items_added`,
+InitiateCheckout → `checkout_started`, Purchase → `order_created`, Lead and
+Contact → `lead_created`. Search, AddToWishlist and EbayStoreClick have no
+standard OpenAI event and are not sent. Amounts are integer minor units
+(value × 100; every storefront currency has two decimals) and `event_id` is the
+storefront event id, ready for deduplication if the server-side Conversions
+API is added later. There is no server copy yet. Only the buyer storefront
+carries the pixel. The admin, seller and workshop portals are left out on
+purpose: OpenAI's automatic advanced matching would hash customer emails shown
+on back-office screens.
+
+The part-page freight links and checkout freight links preselect the freight
+category. Ask about this part uses the current support-ticket flow and tracks
+when the ticket is accepted. Product view, wishlist and cart amounts use the
+offer currency. Checkout uses the initial checkout currency and the item
+subtotal. Purchase uses the paid order total (including shipping and discounts)
+and immutable order line quantities and prices.
+
+See [[api#Advertising delivery]] for configuration and rollback. Use the
+approved vendor Test Events procedure before enabling the production flag. Compare browser and server event names and IDs for a successful
+cart add, session, freight quote, and paid order. Check consent rejection and
+withdrawal, repeated cart adds, paid confirmation refresh, and a failed payment
+followed by a successful retry. A browser request and an API acceptance are
+separate from dashboard receipt and provider deduplication.

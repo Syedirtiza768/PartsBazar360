@@ -5,6 +5,7 @@ import {
   Get,
   Headers,
   Param,
+  Optional,
   Patch,
   Post,
   Query,
@@ -36,8 +37,18 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { CHARGE_CURRENCIES } from './currency.util';
+import {
+  CHECKOUT_PAYMENT_PROVIDERS,
+  publicCodOptions,
+  type CheckoutPaymentProvider,
+} from './cash-on-delivery.util';
 import type { TamaraWebhookPayload } from './tamara.service';
-import { CheckoutIdentityService } from './checkout-identity.service';
+import { PaymentSettingsService } from './payment-settings.service';
+import {
+  CheckoutIdentityService,
+  isAutomatedUserAgent,
+} from './checkout-identity.service';
+import { AdvertisingService } from '../advertising/advertising.service';
 
 class CheckoutDto {
   @IsOptional()
@@ -56,8 +67,8 @@ class CheckoutDto {
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
   @IsString()
-  @IsIn(['stripe', 'tamara'])
-  paymentProvider?: 'stripe' | 'tamara';
+  @IsIn([...CHECKOUT_PAYMENT_PROVIDERS])
+  paymentProvider?: CheckoutPaymentProvider;
 
   @IsObject()
   shippingAddress!: Record<string, unknown>;
@@ -135,8 +146,8 @@ class CheckoutValidationDto {
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
   @IsString()
-  @IsIn(['stripe', 'tamara'])
-  paymentProvider?: 'stripe' | 'tamara';
+  @IsIn([...CHECKOUT_PAYMENT_PROVIDERS])
+  paymentProvider?: CheckoutPaymentProvider;
 
   @IsOptional()
   @Transform(({ value }) =>
@@ -148,6 +159,10 @@ class CheckoutValidationDto {
 }
 
 class CheckoutSessionDto {
+  @IsOptional()
+  @IsIn([...CHARGE_CURRENCIES])
+  chargeCurrency?: string;
+
   @IsOptional()
   @IsObject()
   draft?: Record<string, unknown>;
@@ -198,14 +213,24 @@ export class CheckoutController {
     private readonly checkoutService: CheckoutService,
     private readonly identity: CheckoutIdentityService,
     private readonly auth: AuthService,
+    private readonly paymentSettings: PaymentSettingsService,
+    @Optional() private readonly advertising?: AdvertisingService,
   ) {}
 
   @Post(':cartId/session')
-  createCheckoutSession(
+  async createCheckoutSession(
     @Param('cartId') cartId: string,
     @Body() body: CheckoutSessionDto,
+    @Req() req: Request,
   ) {
-    return this.identity.createSession(cartId, body.draft);
+    const context = await this.advertising?.context(req);
+    return this.identity.createSession(
+      cartId,
+      body.draft,
+      context,
+      body.chargeCurrency,
+      isAutomatedUserAgent(req.headers['user-agent']),
+    );
   }
 
   @Patch('sessions/:sessionId/draft')
@@ -259,6 +284,16 @@ export class CheckoutController {
     );
   }
 
+  /** Which payment methods the storefront may offer; read at runtime so ops can toggle COD without a rebuild. */
+  @Get('payment-options')
+  async paymentOptions() {
+    return {
+      cashOnDelivery: publicCodOptions(
+        await this.paymentSettings.getCodSettings(),
+      ),
+    };
+  }
+
   @Get('orders')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('BUYER', 'SELLER', 'ADMIN', 'SUPPORT_AGENT', 'FULFILLMENT_OPERATOR')
@@ -272,16 +307,21 @@ export class CheckoutController {
     @Headers('authorization') authorization: string | undefined,
     @Headers('x-checkout-session') checkoutSessionId: string | undefined,
     @Headers('x-checkout-token') checkoutToken: string | undefined,
+    @Req() req: Request,
   ) {
     const accountToken = authorization?.replace(/^Bearer\s+/i, '').trim();
     const userId = accountToken
       ? this.auth.verifyToken(accountToken).sub
       : undefined;
-    return this.checkoutService.getCustomerOrder(orderId, {
-      userId,
-      checkoutSessionId,
-      checkoutToken,
-    });
+    return this.checkoutService.getCustomerOrder(
+      orderId,
+      {
+        userId,
+        checkoutSessionId,
+        checkoutToken,
+      },
+      req,
+    );
   }
 
   /** Stripe-hosted Checkout webhook — card data never touches our servers. */

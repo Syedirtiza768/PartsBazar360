@@ -1570,8 +1570,9 @@ export class MerchantUploadsService {
       );
     }
 
+    // Offers whose price staff locked by hand (admin Listings) are left alone.
     const offers = await this.prisma.sellerOffer.findMany({
-      where: { sellerId },
+      where: { sellerId, priceLockedAt: null },
       include: { prices: true },
     });
 

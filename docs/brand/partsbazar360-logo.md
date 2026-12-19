@@ -1,6 +1,6 @@
 # PartsBazar360 identity (draft v1.0)
 
-Last reviewed: 2026-10-25
+Last reviewed: 2026-12-08
 
 The PartsBazar360 identity system: the Hex P symbol, the PartsBazar360 wordmark, a ten-variant logo family, and print, digital and app assets. It is a draft for approval, not a cleared mark. No trademark search has been done, and the Pantone references are unvalidated candidates. The GBC Atlas character is a separate set of assets ([[brand/gbc-atlas]]) and is not used here.
 
@@ -31,3 +31,29 @@ Everything lives in `assets/brand/partsbazar360/` and regenerates from `source/`
 - **Wired in.** All four apps serve the favicon set (`app/icon.svg`, `app/favicon.ico`, `app/apple-icon.png`) and show the horizontal lockup: the buyer header and drawer, and the admin, seller and workshop rails through the shared `AppShell` `logo` prop. The workshop rail is dark and uses the reversed lockup. `site.webmanifest` is not wired; PWA install behaviour is a separate decision.
 - **Not done:** trademark search and legal review (UAE, GCC and export markets, Nice classes 12 and 35); Pantone validation; embroidery stitch-out; press proofs; an Arabic companion lockup.
 - **No AI file.** EPS files were generated but not render-tested, because no PostScript interpreter was available. The PDFs were rendered back and verified.
+
+
+## 2026-12-08 — Storefront logo: bag mark + PARTSBAZAR360, Atelier colours
+
+The buyer storefront now uses the owner-supplied logo (bag mark with handle, condensed
+PARTSBAZAR wordmark, "360" in the accent colour), recoloured to the Atelier palette
+([[brand/luxury-landing-design-system]]). The hex-P identity above is no longer used on the storefront;
+the seller/admin/workshop portals are unchanged.
+
+| Variant | File (`apps/buyer-marketplace/public/brand/`) | Mark + wordmark | "360" |
+|---|---|---|---|
+| Light grounds (header, menu) | `pb360-luxury-horizontal.svg` | ink `#121416` | cognac `#9C6B3C` |
+| Dark grounds (footer) | `pb360-luxury-horizontal-reversed.svg` | porcelain `#F3F1EC` | tan `#C09468` |
+| Favicon / app icon | `app/icon.svg`, `app/apple-icon.png`, `app/favicon.ico` | ink mark on porcelain | — |
+
+Cognac replaces the original amber: same warm hue family, but leather rather than safety yellow,
+consistent with the storefront's tan/oxblood accents.
+
+- **Source:** `assets/brand/pb360-logo-source.webp` (the supplied 1253px raster).
+- **Vectorised** with `scripts/brand/trace-logo.py` (numpy + Pillow only): separates the ink and
+  amber layers, blurs 0.9px, traces the 0.5 iso-line by marching squares with sub-pixel
+  interpolation, simplifies with RDP (0.35px) and emits evenodd paths. Re-run it on a higher
+  resolution or official vector source to sharpen further; the SVG viewBox is 955.2 × 320.2.
+- **Sizing:** the lockup is ~3:1 and the wordmark is ~31% of its height, so keep it ≥ 40px tall
+  (header: 40/44/48px; footer: 56px) for legible caps.
+- Favicon `.ico` frames must be RGBA PNGs or Next's build rejects the file.

@@ -11,6 +11,15 @@ export * from "./seo";
  *  indexers and the SEO engine alike, so it lives outside `seo/`. */
 export * from "./catalog-visibility";
 
+/** Which words may describe a part's brand and number ("Genuine make",
+ *  "OEM no."). Shared so the card, the product page and any feed agree. */
+export * from "./part-identity";
+
+/** Reading a condition word ("used", "new") out of a buyer search, so it can
+ *  become the Condition filter. Shared so any client reads it the same way. */
+export * from "./query-condition";
+export * from "./condition-preference";
+
 export const PART_TYPES = [
   "GENUINE_OEM",
   "OEM_EQUIVALENT",

@@ -1,6 +1,34 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Client } from '@opensearch-project/opensearch';
 import { normalizePartNumber } from '../catalog-import/part-normalization.util';
+import { partNumberVariants } from './query/part-number.util';
+import { FX_TO_AED } from '../checkout/currency.util';
+import { offerPriceRangeQuery, resolvePriceCurrency } from './offer-price.util';
+import {
+  SynonymSegment,
+  analyseSynonyms,
+  displayVariants,
+} from './browse-synonyms.util';
+import {
+  AppliedRelaxation,
+  STOP_WORDS,
+  RelaxationAlternative,
+  RelaxationCandidate,
+  SpellingOption,
+  applyCorrections,
+  dropVariants,
+  knownWordsCarryTheQuery,
+  pickCorrections,
+  queryTerms,
+  rankAlternatives,
+} from './browse-relaxation.util';
+import {
+  MAX_NUMBER_SUGGESTIONS,
+  partialNumberForms,
+  startsWithPattern,
+  analyseBrowseIdentifiers,
+  separatorInsensitivePattern,
+} from './browse-identifiers.util';
 import {
   applySuperiorPriority,
   sanitizeSearchItem,
@@ -62,17 +90,74 @@ export interface BrowseResult {
   maxPage: number;
   facets: BrowseFacets;
   /**
-   * True when strict matching found almost nothing and the query was retried
-   * with terms optional. These are related parts, not exact ones, and the
-   * buyer UI should say so rather than presenting them as matches.
+   * True when the query as typed matched nothing and the results shown are
+   * for the adjusted query in `relaxation.applied` (a corrected spelling, or
+   * the query without words no listing mentions). The buyer UI must say so.
    */
   relaxed?: boolean;
+  /**
+   * Present when a descriptive query matched nothing as typed: what was
+   * adjusted, which words no listing mentions, and the closest shorter
+   * searches with their counts. See browse-relaxation.util.ts.
+   */
+  relaxation?: BrowseRelaxation;
+  /**
+   * True when the search itself failed. Without it a failure looked exactly
+   * like "no parts match".
+   */
+  searchFailed?: boolean;
+  /**
+   * For a part-number search that matched nothing: listed numbers that start
+   * with what was typed, each with the parts a search for it returns. A
+   * partial number is never completed silently; the buyer picks.
+   */
+  numberSuggestions?: Array<{ number: string; total: number }>;
+  /**
+   * Set by `browsePartsReadingQuery` when a vehicle was read out of the
+   * typed search. `total`, `items` and facets are then for the part inside
+   * that vehicle's scope.
+   */
+  vehicleReading?: import('./reading-browse.util').VehicleReadingSummary;
+  /**
+   * Set by `browsePartsReadingQuery` when a product brand was read out of
+   * the typed search. `q` was then searched without the brand words.
+   */
+  brandReading?: import('./reading-browse.util').BrandReadingSummary;
+  /**
+   * Words or phrases of the query that were also searched under an
+   * equivalent name ("headlight" also as "headlamp"), so the buyer UI can
+   * say what was matched. Absent when nothing was expanded.
+   */
+  synonyms?: Array<{ term: string; also: string[] }>;
   /**
    * True when the requested page sits beyond the offset result window. The
    * response still carries the TRUE total (never a fake 0) so the UI can
    * recover to the last valid page instead of claiming the catalog is empty.
    */
   pageOutOfRange?: boolean;
+  /**
+   * Normalised part numbers found in the query, so the buyer UI can show what
+   * was read as an identifier. Absent for a purely descriptive query.
+   */
+  partNumbers?: string[];
+  /**
+   * True when the query was identifiers only. Such a query is never relaxed:
+   * an unknown number reports zero instead of loosely related parts.
+   */
+  identifierQuery?: boolean;
+}
+
+export interface BrowseRelaxation {
+  /** Set when the results shown are for a different query than the one typed. */
+  applied?: AppliedRelaxation;
+  /** Words of the query that no buyer-visible listing mentions. */
+  unknownTerms: string[];
+  /** Shorter searches that do have results, best first. Empty when one was applied. */
+  alternatives: RelaxationAlternative[];
+  /** Matches for the query as typed once the vehicle restriction is removed. */
+  withoutVehicle?: number;
+  /** Matches for the query as typed once every filter is removed. */
+  withoutFilters?: number;
 }
 
 /** Coerce a query param (string | string[] | comma-list) into a de-duplicated string[]. */
@@ -90,19 +175,99 @@ function asArray(value: string | string[] | undefined | null): string[] {
   return out;
 }
 
-/** How strictly the descriptive terms of a browse query must all match. */
-type MatchStrictness = 'strict' | 'relaxed';
-
 /**
  * `3<75%` — require every term of a short query, 75% beyond three terms.
- * `relaxed` is the fallback for when the catalogue genuinely has no such part:
- * strict matching on a long query ("front bumper for 2018 Audi Q7", 6 terms)
- * would otherwise return an empty page rather than close alternatives.
+ *
+ * There is no looser retry any more. The old fallback (`2<50%`) required a
+ * single word of a three-word query, which is how "iphone 15 case" returned
+ * 490 "related" parts. A query that matches nothing is now handled by
+ * `resolveNoMatch` in browseParts, which states what it changed.
  */
-const BROWSE_MSM: Record<MatchStrictness, string> = {
-  strict: '3<75%',
-  relaxed: '2<50%',
-};
+const BROWSE_MSM = '3<75%';
+
+/**
+ * An offer's price in AED, for sorting. Offers are stored in the currency the
+ * seller priced them in (about 78,000 USD and 29,000 AED on 2026-12-10), and
+ * the price sort compared the bare numbers, so a USD 150 part (AED 551) sat
+ * between AED 149 and AED 151 ones. An offer with no currency is read as AED,
+ * which is what the storefront does when it displays it; a currency missing
+ * from the table is left unconverted.
+ */
+const OFFER_PRICE_IN_AED_SCRIPT = [
+  "if (doc['offers.price'].size() == 0) { return params.missing; }",
+  "def currency = doc['offers.currency'].size() == 0 ? 'AED' : doc['offers.currency'].value.toUpperCase();",
+  "def rate = params.rates.containsKey(currency) ? params.rates[currency] : 1.0;",
+  "return doc['offers.price'].value * rate;",
+].join(' ');
+
+/** The fields the descriptive part of a browse query is matched against. */
+const BROWSE_TEXT_FIELDS = [
+  'title^2',
+  'brand',
+  'category',
+  'manufacturerPartNumber^3',
+  'oeNumbers^2',
+];
+
+/** Where an equivalent phrase is looked for. Identifier fields are left out. */
+const SYNONYM_TEXT_FIELDS = ['title^2', 'category'];
+
+/** The synonym segments of a query that actually have another name. */
+function expandableSynonyms(text: string): {
+  segments: SynonymSegment[];
+  rest: string[];
+} | null {
+  const analysis = analyseSynonyms(text);
+  if (!analysis.segments.some((segment) => segment.variants.length > 0))
+    return null;
+  return {
+    segments: analysis.segments,
+    rest: analysis.rest.filter((word) => !STOP_WORDS.has(word)),
+  };
+}
+
+/**
+ * Adds listings that name the same thing differently. Each phrase of the
+ * query that has equivalents must appear as itself or as one of them, and
+ * every other word of the query must still be present. It is an addition to
+ * the typed query, never a replacement, and it scores below it so a listing
+ * in the buyer's own words ranks first.
+ */
+function synonymClause(text: string): any | null {
+  const expandable = expandableSynonyms(text);
+  if (!expandable) return null;
+  return {
+    bool: {
+      must: [
+        ...expandable.segments.map((segment) => ({
+          bool: {
+            should: [segment.term, ...segment.variants].map((phrase) => ({
+              multi_match: {
+                query: phrase,
+                type: 'phrase',
+                fields: SYNONYM_TEXT_FIELDS,
+              },
+            })),
+            minimum_should_match: 1,
+          },
+        })),
+        ...(expandable.rest.length
+          ? [
+              {
+                multi_match: {
+                  query: expandable.rest.join(' '),
+                  fields: BROWSE_TEXT_FIELDS,
+                  minimum_should_match: '100%',
+                },
+              },
+            ]
+          : []),
+      ],
+      boost: 0.5,
+      _name: 'synonym',
+    },
+  };
+}
 
 @Injectable()
 export class OpenSearchService implements OnModuleInit {
@@ -465,7 +630,10 @@ export class OpenSearchService implements OnModuleInit {
       const limit = Math.min(Math.max(1, opts?.limit || 24), 200);
       const from = (page - 1) * limit;
 
-      const must: any[] = [{ term: { 'fitments.keyword': vehicleConfigId } }];
+      // `fitments` is mapped as a plain keyword. Filtering on
+      // `fitments.keyword` (a sub-field that does not exist) matched nothing,
+      // which is why every vehicle returned zero parts until 2026-12-10.
+      const must: any[] = [{ term: { fitments: vehicleConfigId } }];
 
       if (query) {
         must.push({
@@ -485,7 +653,7 @@ export class OpenSearchService implements OnModuleInit {
               },
               {
                 term: {
-                  'normalizedPartNumbers.keyword': normalizePartNumber(query),
+                  'normalizedPartNumbers': normalizePartNumber(query),
                 },
               },
             ],
@@ -558,8 +726,19 @@ export class OpenSearchService implements OnModuleInit {
     partType?: string | string[];
     condition?: string | string[];
     sourceTag?: string | string[];
+    /**
+     * Restrict to parts with a fitment row for this vehicle configuration.
+     * A filter like any other, so vehicle mode keeps facets, sorting, price
+     * and condition filters and the relaxed retry.
+     */
+    vehicleConfigId?: string;
     minPrice?: number;
     maxPrice?: number;
+    /**
+     * The currency `minPrice` and `maxPrice` are typed in. Offers are stored
+     * in several currencies, so the range is converted for each. Default AED.
+     */
+    priceCurrency?: string;
     sort?: BrowseSort;
     page?: number;
     limit?: number;
@@ -572,6 +751,29 @@ export class OpenSearchService implements OnModuleInit {
     includeInterchange?: boolean;
     /** Count previews do not need the comparatively expensive facet aggregations. */
     includeFacets?: boolean;
+    /**
+     * Also match listings that name the part differently ("headlamp" for
+     * "headlight"). Default true; a buyer can switch it off to see only
+     * listings in their own words.
+     */
+    includeSynonyms?: boolean;
+    /**
+     * A vehicle read out of the typed search (`readVehicleQuery`). `q` is
+     * then the part text alone, and this keeps results to listings for the
+     * vehicle. Like `vehicleConfigId` it is context: it scopes every count.
+     */
+    vehicleScope?: { filter: any; boosts?: any[] };
+    /**
+     * A product brand read out of the typed search (`readBrandQuery`): the
+     * listing's brand is the one typed, or its title names it. Context like
+     * `vehicleScope`, so it scopes every count, the brand facet included.
+     */
+    brandScope?: { filter: any; boosts?: any[] };
+    /**
+     * False to report a search that matches nothing as zero, without trying
+     * a corrected or shorter one. The caller then decides what to offer.
+     */
+    relaxOnNoMatch?: boolean;
   }): Promise<BrowseResult> {
     const {
       q,
@@ -580,7 +782,11 @@ export class OpenSearchService implements OnModuleInit {
       limit = 24,
       includeInterchange = true,
       includeFacets = true,
+      includeSynonyms = true,
+      relaxOnNoMatch = true,
     } = opts;
+    const vehicleScope = opts.vehicleScope?.filter ? opts.vehicleScope : null;
+    const brandScope = opts.brandScope?.filter ? opts.brandScope : null;
 
     const pageNum = Math.max(1, Math.floor(page || 1));
     const size = Math.min(Math.max(1, Math.floor(limit || 24)), 200);
@@ -594,6 +800,8 @@ export class OpenSearchService implements OnModuleInit {
     const partTypes = asArray(opts.partType);
     const conditions = asArray(opts.condition);
     const sourceTags = asArray(opts.sourceTag);
+    const vehicleConfigId = String(opts.vehicleConfigId ?? '').trim();
+    const identifiers = analyseBrowseIdentifiers(hasQuery ? q! : '');
     const minPrice =
       typeof opts.minPrice === 'number' && Number.isFinite(opts.minPrice)
         ? opts.minPrice
@@ -618,52 +826,118 @@ export class OpenSearchService implements OnModuleInit {
     // `3<75%` reads: with 3 terms or fewer require them ALL, beyond that
     // require 75%. A bare `75%` rounds *down*, which would still let a
     // two-token query match on one token and change nothing here.
-    const buildQClause = (strictness: MatchStrictness): any | null => {
-      if (!hasQuery) return null;
-      const qq = q!.trim();
+    const clauseFor = (text: string | undefined): any | null => {
+      const qq = String(text ?? '').trim();
+      if (!qq) return null;
+      // Read per text: the same builder serves the typed query and the
+      // adjusted or shorter queries tried when it matches nothing.
+      const ids = analyseBrowseIdentifiers(qq);
       const should: any[] = [
         {
           multi_match: {
             query: qq,
-            fields: [
-              'title^2',
-              'brand',
-              'category',
-              'manufacturerPartNumber^3',
-              'oeNumbers^2',
-            ],
-            minimum_should_match: BROWSE_MSM[strictness],
+            fields: BROWSE_TEXT_FIELDS,
+            // A query that is only identifiers must match all of its text in
+            // one field. Under the 75% rule "a 212 820 01 39" matched every
+            // listing sharing three of those five groups: six unrelated
+            // Mercedes numbers and not the part itself.
+            minimum_should_match: ids.identifierOnly ? '100%' : BROWSE_MSM,
             _name: 'primary',
           },
         },
-        // Part-number clauses stay outside the msm guard: a buyer pasting a
-        // bare number must still resolve it, and the outer minimum_should_match
-        // of 1 lets either signal satisfy the query on its own.
-        {
-          term: {
-            'normalizedPartNumbers.keyword': {
-              value: normalizePartNumber(qq),
-              boost: 60,
-              _name: 'primary',
-            },
-          },
-        },
       ];
-      if (includeInterchange) {
+
+      // Part-number clauses stay outside the msm guard: a buyer pasting a
+      // number must still resolve it, and the outer minimum_should_match of 1
+      // lets either signal satisfy the query on its own.
+      //
+      // The numbers come from the query's identifier tokens, not the whole
+      // string, so "52119-60481", "OEM 5211960481" and "toyota 5211960481
+      // bumper" all probe 5211960481. A query with no identifier token falls
+      // back to the whole normalised string, as before.
+      const exactNumbers = ids.partNumbers.length
+        ? ids.partNumbers
+        : [normalizePartNumber(qq)].filter(Boolean);
+      const altNumbers = ids.partNumbers.length
+        ? ids.probes.filter((probe) => !exactNumbers.includes(probe))
+        : partNumberVariants(qq).slice(1);
+
+      if (exactNumbers.length) {
         should.push({
-          term: {
-            'interchangePartNumbers.keyword': {
-              value: normalizePartNumber(qq),
-              boost: 25,
-              _name: 'interchange',
-            },
+          terms: {
+            normalizedPartNumbers: exactNumbers,
+            boost: 60,
+            _name: 'primary',
           },
         });
+      }
+      // Alternate forms of the same number ("A2115410001" -> "2115410001",
+      // seller prefixes, leading zeros), scored below the exact form.
+      if (altNumbers.length) {
+        should.push({
+          terms: {
+            normalizedPartNumbers: altNumbers,
+            boost: 40,
+            _name: 'primary',
+          },
+        });
+      }
+
+      // Most live documents were written by the bulk reindex script and have
+      // an empty `normalizedPartNumbers`, so the two clauses above cannot
+      // find them. `oeNumbers` and `manufacturerPartNumber.keyword` are on
+      // every document; they store the number as the seller wrote it, so they
+      // are probed with the compact form and with a separator-insensitive
+      // pattern ("521190K510" finds a stored "52119-0K510").
+      const allProbes = [...exactNumbers, ...altNumbers];
+      if (ids.partNumbers.length && allProbes.length) {
+        should.push({
+          terms: { oeNumbers: allProbes, boost: 55, _name: 'primary' },
+        });
+        should.push({
+          terms: {
+            'manufacturerPartNumber.keyword': allProbes,
+            boost: 55,
+            _name: 'primary',
+          },
+        });
+        for (const probe of allProbes.slice(0, 6)) {
+          const pattern = separatorInsensitivePattern(probe);
+          if (!pattern) continue;
+          for (const field of ['oeNumbers', 'manufacturerPartNumber.keyword']) {
+            should.push({
+              regexp: {
+                [field]: {
+                  value: pattern,
+                  case_insensitive: true,
+                  boost: 45,
+                  _name: 'primary',
+                },
+              },
+            });
+          }
+        }
+      }
+
+      if (includeInterchange && exactNumbers.length) {
+        should.push({
+          terms: {
+            interchangePartNumbers: [...exactNumbers, ...altNumbers],
+            boost: 25,
+            _name: 'interchange',
+          },
+        });
+      }
+      // Equivalent names ("headlight" / "headlamp", "bonnet" / "hood"). Not
+      // for a query that is only part numbers.
+      if (includeSynonyms && !ids.identifierOnly) {
+        const synonyms = synonymClause(qq);
+        if (synonyms) should.push(synonyms);
       }
       return { bool: { should, minimum_should_match: 1 } };
     };
 
-    let qClause = buildQClause('strict');
+    let qClause = clauseFor(hasQuery ? q : undefined);
     let must: any[] = qClause ? [qClause] : [{ match_all: {} }];
 
     // --- filters: AND across dimensions, OR within (terms). ---
@@ -673,12 +947,20 @@ export class OpenSearchService implements OnModuleInit {
     const offerFilter: any[] = [{ exists: { field: 'offers.sellerId' } }];
     if (sourceTags.length)
       offerFilter.push({ terms: { 'offers.sourceTag': sourceTags } });
-    if (minPrice != null || maxPrice != null) {
-      const offerPriceRange: Record<string, number> = {};
-      if (minPrice != null) offerPriceRange.gte = minPrice;
-      if (maxPrice != null) offerPriceRange.lte = maxPrice;
-      offerFilter.push({ range: { 'offers.price': offerPriceRange } });
-    }
+    // One range in the buyer's currency, converted for each offer currency.
+    const priceCurrency = resolvePriceCurrency(opts.priceCurrency);
+    const priceRangeFilter =
+      minPrice != null || maxPrice != null
+        ? offerPriceRangeQuery(minPrice, maxPrice, priceCurrency)
+        : null;
+    if (priceRangeFilter) offerFilter.push(priceRangeFilter);
+    // Condition is a property of an offer, and the part-level `conditions`
+    // roll-up is empty on every live document (0 of 106,671 on 2026-12-10), so
+    // the old `conditions.keyword` filter returned nothing for NEW and for
+    // USED. Filtering the nested offer also means condition, price and source
+    // tag constrain the SAME offer.
+    if (conditions.length)
+      offerFilter.push({ terms: { 'offers.condition': conditions } });
 
     const matchingOffersFilter = {
       nested: {
@@ -698,12 +980,42 @@ export class OpenSearchService implements OnModuleInit {
     if (makes.length) baseFilters.push({ terms: { 'makes.keyword': makes } });
     if (partTypes.length)
       baseFilters.push({ terms: { 'partType.keyword': partTypes } });
-    if (conditions.length)
-      baseFilters.push({ terms: { 'conditions.keyword': conditions } });
+    const vehicleFilter = vehicleConfigId
+      ? { term: { fitments: vehicleConfigId } }
+      : null;
+    if (vehicleFilter) baseFilters.push(vehicleFilter);
+    if (vehicleScope) baseFilters.push(vehicleScope.filter);
+    if (brandScope) baseFilters.push(brandScope.filter);
+    // Buyer visibility only, with none of the buyer's own refinements.
+    const visibilityFilters: any[] = [
+      {
+        nested: {
+          path: 'offers',
+          query: {
+            bool: { filter: [{ exists: { field: 'offers.sellerId' } }] },
+          },
+        },
+      },
+      paymentTestPartFilter(),
+    ];
+    const hasRefinements =
+      cats.length > 0 ||
+      groups.length > 0 ||
+      brands.length > 0 ||
+      makes.length > 0 ||
+      partTypes.length > 0 ||
+      conditions.length > 0 ||
+      sourceTags.length > 0 ||
+      minPrice != null ||
+      maxPrice != null;
 
     // --- sort. Relevance only means something for a keyword; a no-query
     //     browse falls back to newest so the feed is stable, not arbitrary. ---
-    const useRelevance = sort === 'relevance' && hasQuery;
+    // A search that was read entirely into a scope ("lemfoerder", "bosch
+    // bmw") is still a search: Best match then means the scope's preferences,
+    // listings with a photo, then newest.
+    const useRelevance =
+      sort === 'relevance' && (hasQuery || !!vehicleScope || !!brandScope);
 
     /**
      * Relevance may use image availability as a small tie-breaker, but an
@@ -720,14 +1032,29 @@ export class OpenSearchService implements OnModuleInit {
     // this tied to the live mapping rather than assuming a .keyword child.
     const idTiebreak = { id: { order: 'asc' } };
 
+    // A part's price is its cheapest offer that matches the active offer
+    // filters (condition, price, source tag), compared in one currency. The
+    // nested filter always applies: with no offer filter chosen it is just
+    // "offers that exist", so this one clause replaces the old split between
+    // the nested sort and the top-level `minPrice` field, which carries no
+    // currency and could not be converted.
     const offerPriceSort = (order: 'asc' | 'desc') => ({
-      'offers.price': {
+      _script: {
+        type: 'number',
         order,
         mode: 'min',
-        missing: '_last',
         nested: {
           path: 'offers',
           filter: { bool: { filter: offerFilter } },
+        },
+        script: {
+          lang: 'painless',
+          source: OFFER_PRICE_IN_AED_SCRIPT,
+          params: {
+            rates: FX_TO_AED,
+            // An offer with no price goes last in either direction.
+            missing: order === 'asc' ? 1e15 : -1,
+          },
         },
       },
     });
@@ -746,17 +1073,13 @@ export class OpenSearchService implements OnModuleInit {
         ]
       : sort === 'price_asc'
         ? [
-            sourceTags.length || minPrice != null || maxPrice != null
-              ? offerPriceSort('asc')
-              : { minPrice: { order: 'asc', missing: '_last' } },
+            offerPriceSort('asc'),
             { createdAt: { order: 'desc' } },
             idTiebreak,
           ]
         : sort === 'price_desc'
           ? [
-              sourceTags.length || minPrice != null || maxPrice != null
-                ? offerPriceSort('desc')
-                : { minPrice: { order: 'desc', missing: '_last' } },
+              offerPriceSort('desc'),
               { createdAt: { order: 'desc' } },
               idTiebreak,
             ]
@@ -776,12 +1099,10 @@ export class OpenSearchService implements OnModuleInit {
       const scopedOffers: any[] = [{ exists: { field: 'offers.sellerId' } }];
       if (!skip('sourceTag') && sourceTags.length)
         scopedOffers.push({ terms: { 'offers.sourceTag': sourceTags } });
-      if (!skip('price') && (minPrice != null || maxPrice != null)) {
-        const offerPriceRange: Record<string, number> = {};
-        if (minPrice != null) offerPriceRange.gte = minPrice;
-        if (maxPrice != null) offerPriceRange.lte = maxPrice;
-        scopedOffers.push({ range: { 'offers.price': offerPriceRange } });
-      }
+      if (!skip('price') && priceRangeFilter)
+        scopedOffers.push(priceRangeFilter);
+      if (!skip('condition') && conditions.length)
+        scopedOffers.push({ terms: { 'offers.condition': conditions } });
       const f: any[] = [
         {
           nested: {
@@ -801,14 +1122,24 @@ export class OpenSearchService implements OnModuleInit {
         f.push({ terms: { 'makes.keyword': makes } });
       if (!skip('partType') && partTypes.length)
         f.push({ terms: { 'partType.keyword': partTypes } });
-      if (!skip('condition') && conditions.length)
-        f.push({ terms: { 'conditions.keyword': conditions } });
+      // The vehicle is context, not a facet: it scopes every count.
+      if (vehicleConfigId) f.push({ term: { fitments: vehicleConfigId } });
+      if (vehicleScope) f.push(vehicleScope.filter);
+      if (brandScope) f.push(brandScope.filter);
       if (qClause) f.push(qClause);
       return f;
     };
-    // Rebuilt per attempt: `facetFilter` closes over `qClause`, which the
-    // relaxed retry below reassigns, and facet counts must describe the result
-    // set the buyer is actually looking at.
+    /** Offer-level filters other than condition, for the condition facet. */
+    const conditionFacetOfferFilter = (): any[] => {
+      const scoped: any[] = [{ exists: { field: 'offers.sellerId' } }];
+      if (sourceTags.length)
+        scoped.push({ terms: { 'offers.sourceTag': sourceTags } });
+      if (priceRangeFilter) scoped.push(priceRangeFilter);
+      return scoped;
+    };
+    // Rebuilt per attempt: `facetFilter` closes over `qClause`, which is
+    // reassigned below when an adjusted query is applied, and facet counts
+    // must describe the result set the buyer is actually looking at.
     const buildAggs = () => ({
       categories: {
         filter: {
@@ -889,14 +1220,28 @@ export class OpenSearchService implements OnModuleInit {
           },
         },
       },
+      // Counted on the nested offers and walked back up with reverse_nested,
+      // so each bucket is "parts with at least one such offer", the same unit
+      // as the result total, rather than a count of offers.
       conditions: {
         filter: { bool: { filter: facetFilter('condition') } },
         aggs: {
-          names: {
-            terms: {
-              field: 'conditions.keyword',
-              size: 50,
-              order: { _key: 'asc' },
+          offers: {
+            nested: { path: 'offers' },
+            aggs: {
+              matching: {
+                filter: { bool: { filter: conditionFacetOfferFilter() } },
+                aggs: {
+                  names: {
+                    terms: {
+                      field: 'offers.condition',
+                      size: 20,
+                      order: { _key: 'asc' },
+                    },
+                    aggs: { parts: { reverse_nested: {} } },
+                  },
+                },
+              },
             },
           },
         },
@@ -914,6 +1259,384 @@ export class OpenSearchService implements OnModuleInit {
         },
       },
     });
+
+    /**
+     * Called only when the query as typed matched nothing. Works out which
+     * words no listing mentions, whether a spelling fix or leaving those
+     * words out gives results, and otherwise which shorter searches do.
+     * Two or three count-only requests; never throws.
+     */
+    const resolveNoMatch = async (): Promise<BrowseRelaxation | null> => {
+      try {
+        const terms = queryTerms(q ?? '');
+        if (terms.length === 0) return null;
+
+        // Request 1: how many listings mention each word (catalogue-wide, so
+        // "no listing mentions X" is true whatever filters are on), and what
+        // the index offers as a spelling for the rare ones.
+        const termFilters: Record<string, any> = {};
+        terms.forEach((term, i) => {
+          termFilters[`t${i}`] = {
+            multi_match: {
+              query: term,
+              fields: BROWSE_TEXT_FIELDS,
+              minimum_should_match: '100%',
+            },
+          };
+        });
+        const first = await this.client.search({
+          index: this.INDEX_NAME,
+          body: {
+            size: 0,
+            track_total_hits: false,
+            query: { match_none: {} },
+            aggs: {
+              all: {
+                global: {},
+                aggs: {
+                  visible: {
+                    filter: { bool: { filter: visibilityFilters } },
+                    aggs: { terms: { filters: { filters: termFilters } } },
+                  },
+                },
+              },
+            },
+            suggest: {
+              text: terms.join(' '),
+              spelling: {
+                term: {
+                  field: 'title',
+                  suggest_mode: 'popular',
+                  min_word_length: 4,
+                  prefix_length: 1,
+                  max_edits: 2,
+                  size: 3,
+                },
+              },
+            },
+          } as any,
+        });
+        const firstBody = first.body as any;
+        const termBuckets =
+          firstBody.aggregations?.all?.visible?.terms?.buckets ?? {};
+        const counts = new Map<string, number>();
+        terms.forEach((term, i) =>
+          counts.set(term, Number(termBuckets[`t${i}`]?.doc_count ?? 0)),
+        );
+        const spelling = new Map<string, SpellingOption[]>();
+        for (const entry of firstBody.suggest?.spelling ?? []) {
+          if (!entry?.text || !Array.isArray(entry.options)) continue;
+          spelling.set(
+            String(entry.text),
+            entry.options.map((option: any) => ({
+              text: String(option.text),
+              freq: Number(option.freq ?? 0),
+              score: Number(option.score ?? 0),
+            })),
+          );
+        }
+
+        const unknown = terms.filter((term) => (counts.get(term) ?? 0) === 0);
+        const known = terms.filter((term) => (counts.get(term) ?? 0) > 0);
+        const corrections = pickCorrections(terms, counts, spelling);
+
+        // Request 2: count each candidate under the buyer's current filters,
+        // with the same clause a search for it would run, so a count shown
+        // next to a suggestion is the count the buyer gets on clicking it.
+        const corrected: RelaxationCandidate | null = corrections.length
+          ? { query: applyCorrections(terms, corrections), dropped: [] }
+          : null;
+        const withoutUnknown: RelaxationCandidate | null =
+          unknown.length && known.length
+            ? { query: known.join(' '), dropped: unknown }
+            : null;
+        const shorter: RelaxationCandidate[] =
+          known.length >= 2
+            ? dropVariants(known, 1).map((variant) => ({
+                query: variant.query,
+                dropped: [...unknown, ...variant.dropped],
+              }))
+            : [];
+        // The corrected query one word shorter, for when the corrected query
+        // itself finds nothing: "nissan patrol hedlight" has no listing as
+        // "nissan patrol headlight" either, but "nissan headlight" does.
+        const originalOf = new Map(corrections.map((c) => [c.to, c.from]));
+        const correctedShorter: RelaxationCandidate[] =
+          corrected && terms.length >= 2
+            ? dropVariants(corrected.query.split(' '), 1).map((variant) => ({
+                query: variant.query,
+                dropped: variant.dropped.map(
+                  (word) => originalOf.get(word) ?? word,
+                ),
+              }))
+            : [];
+        const countCandidates = async (
+          candidates: RelaxationCandidate[],
+          withScopeCounts: boolean,
+        ) => {
+          const filters: Record<string, any> = {};
+          candidates.forEach((candidate, i) => {
+            filters[`c${i}`] = clauseFor(candidate.query) ?? {
+              match_none: {},
+            };
+          });
+          const typed = clauseFor(q) ?? { match_none: {} };
+          const wantVehicle = withScopeCounts && !!vehicleFilter;
+          const wantFilters = withScopeCounts && hasRefinements;
+          if (!candidates.length && !wantVehicle && !wantFilters) {
+            return {
+              totals: [] as RelaxationAlternative[],
+              withoutVehicle: undefined as number | undefined,
+              withoutFilters: undefined as number | undefined,
+            };
+          }
+          const response = await this.client.search({
+            index: this.INDEX_NAME,
+            body: {
+              size: 0,
+              track_total_hits: false,
+              query: { match_none: {} },
+              aggs: {
+                all: {
+                  global: {},
+                  aggs: {
+                    ...(candidates.length
+                      ? {
+                          scoped: {
+                            filter: { bool: { filter: baseFilters } },
+                            aggs: { candidates: { filters: { filters } } },
+                          },
+                        }
+                      : {}),
+                    ...(wantVehicle
+                      ? {
+                          withoutVehicle: {
+                            filter: {
+                              bool: {
+                                must: [typed],
+                                filter: baseFilters.filter(
+                                  (filter) => filter !== vehicleFilter,
+                                ),
+                              },
+                            },
+                          },
+                        }
+                      : {}),
+                    ...(wantFilters
+                      ? {
+                          withoutFilters: {
+                            filter: {
+                              bool: {
+                                must: [typed],
+                                // What was read out of the search stays:
+                                // the link this count sits on keeps the
+                                // typed words, which read back the same.
+                                filter: [
+                                  ...visibilityFilters,
+                                  ...(vehicleFilter ? [vehicleFilter] : []),
+                                  ...(vehicleScope ? [vehicleScope.filter] : []),
+                                  ...(brandScope ? [brandScope.filter] : []),
+                                ],
+                              },
+                            },
+                          },
+                        }
+                      : {}),
+                  },
+                },
+              },
+            } as any,
+          });
+          const all = (response.body as any).aggregations?.all ?? {};
+          const buckets = all.scoped?.candidates?.buckets ?? {};
+          return {
+            totals: candidates.map((candidate, i) => ({
+              ...candidate,
+              total: Number(buckets[`c${i}`]?.doc_count ?? 0),
+            })),
+            withoutVehicle: all.withoutVehicle?.doc_count as number | undefined,
+            withoutFilters: all.withoutFilters?.doc_count as number | undefined,
+          };
+        };
+
+        const roundOne = [
+          ...(corrected ? [corrected] : []),
+          ...(withoutUnknown ? [withoutUnknown] : []),
+          ...shorter,
+          ...correctedShorter,
+        ];
+        const counted = await countCandidates(roundOne, true);
+        const totalOf = (candidate: RelaxationCandidate | null) =>
+          candidate
+            ? (counted.totals.find((c) => c.query === candidate.query)?.total ??
+              0)
+            : 0;
+
+        let applied: AppliedRelaxation | undefined;
+        if (corrected && totalOf(corrected) > 0) {
+          applied = {
+            kind: 'spelling',
+            query: corrected.query,
+            corrections,
+          };
+        } else if (
+          // A word with a likely spelling is a word the buyer meant. Leaving
+          // it out and showing the rest ("honda civic" for "honda civic
+          // alternater") answers a different question, so that case gets the
+          // alternatives below instead.
+          corrections.length === 0 &&
+          withoutUnknown &&
+          totalOf(withoutUnknown) > 0 &&
+          knownWordsCarryTheQuery(terms, unknown)
+        ) {
+          applied = {
+            kind: 'dropped',
+            query: withoutUnknown.query,
+            dropped: unknown,
+          };
+        }
+
+        let alternatives: RelaxationAlternative[] = [];
+        if (!applied) {
+          let pool = counted.totals;
+          // Nothing one word shorter matches either: try two words shorter
+          // and the single words, so there is always somewhere to go.
+          if (!pool.some((c) => c.total > 0) && known.length >= 3) {
+            const deeper = [
+              ...(known.length >= 4 && known.length <= 6
+                ? dropVariants(known, 2)
+                : []),
+              ...dropVariants(known, known.length - 1),
+            ].map((variant) => ({
+              query: variant.query,
+              dropped: [...unknown, ...variant.dropped],
+            }));
+            pool = (await countCandidates(deeper, false)).totals;
+          }
+          alternatives = rankAlternatives(pool);
+        }
+
+        return {
+          ...(applied ? { applied } : {}),
+          unknownTerms: unknown,
+          alternatives,
+          ...(typeof counted.withoutVehicle === 'number'
+            ? { withoutVehicle: counted.withoutVehicle }
+            : {}),
+          ...(typeof counted.withoutFilters === 'number'
+            ? { withoutFilters: counted.withoutFilters }
+            : {}),
+        };
+      } catch (error) {
+        this.logger.warn(
+          `browseParts no-match analysis failed: ${(error as Error)?.message}`,
+        );
+        return null;
+      }
+    };
+
+    /**
+     * Called only when a part-number search matched nothing. Looks for stored
+     * numbers that start with what was typed and counts each one with the same
+     * clause a search for it would run. Two count-only requests; never throws.
+     */
+    const suggestNumbers = async (): Promise<
+      Array<{ number: string; total: number }>
+    > => {
+      try {
+        const forms = partialNumberForms(identifiers.partNumbers);
+        const patterns = forms
+          .map((form) => startsWithPattern(form))
+          .filter((pattern): pattern is string => !!pattern);
+        if (patterns.length === 0) return [];
+        const typed = new Set(forms);
+        const include = patterns.map((pattern) => `(${pattern})`).join('|');
+        const fields = ['oeNumbers', 'manufacturerPartNumber.keyword'];
+
+        const found = await this.client.search({
+          index: this.INDEX_NAME,
+          body: {
+            size: 0,
+            track_total_hits: false,
+            query: {
+              bool: {
+                filter: baseFilters,
+                should: fields.flatMap((field) =>
+                  patterns.map((pattern) => ({
+                    regexp: { [field]: { value: pattern } },
+                  })),
+                ),
+                minimum_should_match: 1,
+              },
+            },
+            aggs: {
+              oe: { terms: { field: 'oeNumbers', include, size: 12 } },
+              mpn: {
+                terms: {
+                  field: 'manufacturerPartNumber.keyword',
+                  include,
+                  size: 12,
+                },
+              },
+            },
+          } as any,
+        });
+        const aggs = (found.body as any).aggregations ?? {};
+        // The same number is often stored with and without dashes; keep one
+        // spelling of each, the most used.
+        const byNumber = new Map<string, { number: string; seen: number }>();
+        for (const bucket of [
+          ...(aggs.oe?.buckets ?? []),
+          ...(aggs.mpn?.buckets ?? []),
+        ]) {
+          const stored = String(bucket.key ?? '').trim();
+          // Some rows hold several numbers in one value ("212-820-00-08,
+          // 2128200008"). That is not one number to suggest.
+          if (/[,;]/.test(stored)) continue;
+          const key = normalizePartNumber(stored);
+          if (!key || typed.has(key)) continue;
+          const seen = Number(bucket.doc_count ?? 0);
+          const current = byNumber.get(key);
+          if (!current || seen > current.seen)
+            byNumber.set(key, { number: stored, seen });
+        }
+        const candidates = [...byNumber.values()]
+          .sort((a, b) => b.seen - a.seen || a.number.localeCompare(b.number))
+          .slice(0, MAX_NUMBER_SUGGESTIONS * 2);
+        if (candidates.length === 0) return [];
+
+        const filters: Record<string, any> = {};
+        candidates.forEach((candidate, i) => {
+          filters[`n${i}`] = clauseFor(candidate.number) ?? { match_none: {} };
+        });
+        const counted = await this.client.search({
+          index: this.INDEX_NAME,
+          body: {
+            size: 0,
+            track_total_hits: false,
+            query: { bool: { filter: baseFilters } },
+            aggs: { numbers: { filters: { filters } } },
+          } as any,
+        });
+        const buckets =
+          (counted.body as any).aggregations?.numbers?.buckets ?? {};
+        return candidates
+          .map((candidate, i) => ({
+            number: candidate.number,
+            total: Number(buckets[`n${i}`]?.doc_count ?? 0),
+          }))
+          .filter((suggestion) => suggestion.total > 0)
+          .sort(
+            (a, b) => b.total - a.total || a.number.localeCompare(b.number),
+          )
+          .slice(0, MAX_NUMBER_SUGGESTIONS);
+      } catch (error) {
+        this.logger.warn(
+          `browseParts number suggestions failed: ${(error as Error)?.message}`,
+        );
+        return [];
+      }
+    };
 
     // Deep-page guard: from + size must stay inside max_result_window or
     // OpenSearch throws. Pages beyond the window return no items — but they
@@ -944,14 +1667,17 @@ export class OpenSearchService implements OnModuleInit {
         let countRes = await countQuery(qClause);
         let total = totalOf(countRes);
         let relaxed = false;
-        // Same relaxation rule as in-window pages: a query whose strict set is
-        // empty reports its relaxed total, so a deep relaxed URL agrees with
-        // page 1 instead of contradicting it.
-        if (hasQuery && total === 0) {
-          const relaxedClause = buildQClause('relaxed');
-          countRes = await countQuery(relaxedClause);
-          total = totalOf(countRes);
-          relaxed = true;
+        let relaxation: BrowseRelaxation | null = null;
+        // Same rule as in-window pages: when an adjusted query is applied, a
+        // deep URL reports that query's total, so it agrees with page 1
+        // instead of contradicting it.
+        if (hasQuery && total === 0 && !identifiers.identifierOnly) {
+          relaxation = await resolveNoMatch();
+          if (relaxation?.applied) {
+            countRes = await countQuery(clauseFor(relaxation.applied.query));
+            total = totalOf(countRes);
+            relaxed = total > 0;
+          }
         }
         return {
           items: [],
@@ -962,6 +1688,7 @@ export class OpenSearchService implements OnModuleInit {
           maxPage,
           facets: emptyFacets(),
           ...(relaxed ? { relaxed } : {}),
+          ...(relaxation ? { relaxation } : {}),
           pageOutOfRange: true,
         };
       } catch (error) {
@@ -975,6 +1702,7 @@ export class OpenSearchService implements OnModuleInit {
           maxPage,
           facets: emptyFacets(),
           pageOutOfRange: true,
+          searchFailed: true,
         };
       }
     }
@@ -994,49 +1722,81 @@ export class OpenSearchService implements OnModuleInit {
                 // Score-only preference for listings with a photo. This sits
                 // in the OUTER bool, where `should` alongside a `must`
                 // contributes to score without widening the match set — the
-                // same clause inside `buildQClause`'s bool would satisfy its
+                // same clause inside `clauseFor`'s bool would satisfy its
                 // `minimum_should_match: 1` and make every imaged listing
                 // match every query.
                 //
                 // The boost is small on purpose: it separates otherwise
                 // comparable results without ever outranking an exact
                 // part-number hit, which scores ~60.
-                should: [{ term: { hasImage: { value: true, boost: 2 } } }],
+                //
+                // A vehicle scope may add its own preferences here (a typed
+                // model year). They order results and never widen them.
+                should: [
+                  { term: { hasImage: { value: true, boost: 2 } } },
+                  ...(vehicleScope?.boosts ?? []),
+                  ...(brandScope?.boosts ?? []),
+                ],
               },
             },
             sort: sortClause,
-            ...(includeFacets ? { aggs: buildAggs() } : {}),
+            // `global` matters. Each facet below re-applies every filter
+            // EXCEPT its own dimension, but an aggregation normally runs inside
+            // the query's result set, where the facet's own filter has already
+            // been applied. Without `global`, choosing "BMW" left only makes
+            // that co-occur with BMW in the list, and choosing "New" removed
+            // "Used" altogether, so a buyer could not widen or switch within a
+            // facet without clearing it first.
+            ...(includeFacets
+              ? { aggs: { all: { global: {}, aggs: buildAggs() } } }
+              : {}),
           } as any,
         });
 
       let response = await runSearch();
       let relaxed = false;
+      let relaxation: BrowseRelaxation | null = null;
+      let numberSuggestions: Array<{ number: string; total: number }> = [];
 
-      // Strict matching is right when the catalogue has the part and wrong when
-      // it does not — "front bumper for 2018 Audi Q7" would return an empty
-      // page rather than close alternatives. An empty strict result set is
-      // retried relaxed on EVERY page: relaxing only page 1 made page 1 report
-      // the relaxed total while page 2+ re-ran the strict query, returned
-      // total 0, and rendered "No matching parts" one click after showing
-      // thousands of related parts.
+      // A query that matches nothing as typed is handed to `resolveNoMatch`,
+      // which may apply a stated adjustment (a spelling fix, or leaving out
+      // words no listing mentions) and otherwise returns the closest shorter
+      // searches. It runs on EVERY page: adjusting only page 1 made page 1
+      // report one total while page 2+ re-ran the typed query, returned
+      // total 0, and rendered "No matching parts" one click later.
       //
-      // Only a genuinely empty result set triggers the retry. Padding a thin
-      // one is worse than leaving it thin: a pasted part number legitimately
-      // returns a single hit, and treating that as "no exact matches, showing
-      // related parts" mislabels a perfect match as a failure. `hits.total` is
-      // page-independent, so the strict check is just as accurate on deep
-      // pages as on page 1.
+      // Only a genuinely empty result set triggers it. Padding a thin one is
+      // worse than leaving it thin: a pasted part number legitimately returns
+      // a single hit, and treating that as a failed search mislabels a perfect
+      // match. `hits.total` is page-independent, so the check is just as
+      // accurate on deep pages as on page 1.
       if (hasQuery) {
         const strictTotalRaw = response.body.hits.total;
         const strictTotal =
           typeof strictTotalRaw === 'number'
             ? strictTotalRaw
             : Number(strictTotalRaw?.value || 0);
-        if (strictTotal === 0) {
-          qClause = buildQClause('relaxed');
-          must = qClause ? [qClause] : [{ match_all: {} }];
-          response = await runSearch();
-          relaxed = true;
+        // A query that is only part numbers is never adjusted. The old retry
+        // turned "ZZ99-000-XX1" into 170 parts that merely shared a "000"
+        // group; for an identifier the honest answer is "no part with this
+        // number".
+        if (
+          strictTotal === 0 &&
+          !identifiers.identifierOnly &&
+          relaxOnNoMatch
+        ) {
+          relaxation = await resolveNoMatch();
+          if (relaxation?.applied) {
+            qClause = clauseFor(relaxation.applied.query);
+            must = qClause ? [qClause] : [{ match_all: {} }];
+            response = await runSearch();
+            relaxed = true;
+          }
+        }
+        // An unknown number stays a zero, but a partial one gets the full
+        // numbers that start with it, for the buyer to choose from.
+        if (strictTotal === 0 && identifiers.identifierOnly) {
+          numberSuggestions = await suggestNumbers();
         }
       }
 
@@ -1047,8 +1807,25 @@ export class OpenSearchService implements OnModuleInit {
         typeof totalRaw !== 'number' && totalRaw?.relation === 'gte'
           ? 'gte'
           : 'eq';
+      // The adjusted query was counted a moment ago; if it now finds nothing
+      // (the index moved), do not claim results are being shown for it.
+      if (relaxed && total === 0) relaxed = false;
+      // What was also searched, for the query the results are actually for.
+      const shownQuery =
+        relaxed && relaxation?.applied ? relaxation.applied.query : (q ?? '');
+      const synonymsUsed =
+        hasQuery && includeSynonyms && total > 0 && !identifiers.identifierOnly
+          ? (expandableSynonyms(shownQuery)?.segments ?? [])
+              .map((segment) => ({
+                term: segment.term,
+                also: displayVariants(segment),
+              }))
+              .filter((entry) => entry.also.length > 0)
+          : [];
 
-      const aggsBody = (response.body.aggregations ?? {}) as Record<
+      const aggsBody = (response.body.aggregations?.all ??
+        response.body.aggregations ??
+        {}) as Record<
         string,
         FacetAgg | GroupFacetAgg
       >;
@@ -1061,7 +1838,7 @@ export class OpenSearchService implements OnModuleInit {
             brands: bucketsOf(aggsBody.brands as FacetAgg, 'brand'),
             makes: bucketsOf(aggsBody.makes as FacetAgg, 'make'),
             partTypes: bucketsOf(aggsBody.partTypes as FacetAgg, 'partType'),
-            conditions: bucketsOf(aggsBody.conditions as FacetAgg, 'condition'),
+            conditions: conditionBucketsOf(aggsBody.conditions),
             sourceTags: bucketsOf(aggsBody.sourceTags as FacetAgg, 'sourceTag'),
           }
         : emptyFacets();
@@ -1089,6 +1866,15 @@ export class OpenSearchService implements OnModuleInit {
         maxPage,
         facets,
         relaxed,
+        ...(relaxation ? { relaxation } : {}),
+        ...(numberSuggestions.length ? { numberSuggestions } : {}),
+        ...(synonymsUsed.length ? { synonyms: synonymsUsed } : {}),
+        ...(identifiers.partNumbers.length
+          ? {
+              partNumbers: identifiers.partNumbers,
+              identifierQuery: identifiers.identifierOnly,
+            }
+          : {}),
       };
     } catch (error) {
       this.logger.error('browseParts failed', error.stack);
@@ -1100,8 +1886,67 @@ export class OpenSearchService implements OnModuleInit {
         limit: size,
         maxPage,
         facets: emptyFacets(),
+        searchFailed: true,
       };
     }
+  }
+
+  /**
+   * How many buyer-visible parts list each vehicle configuration.
+   *
+   * The vehicle picker is built from this, so a make, model, year or engine
+   * is only offered when vehicle search (the `fitments` term filter in
+   * `browseParts`) returns something for it. The visibility filter is the one
+   * `browseParts` starts from, so the counts match what a buyer then sees.
+   */
+  async vehicleConfigPartCounts(): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    let after: Record<string, any> | undefined;
+    // 40,096 configurations on 2026-12-10; the page cap is a runaway guard.
+    for (let page = 0; page < 200; page++) {
+      const response = await this.client.search({
+        index: this.INDEX_NAME,
+        body: {
+          size: 0,
+          track_total_hits: false,
+          query: {
+            bool: {
+              filter: [
+                {
+                  nested: {
+                    path: 'offers',
+                    query: {
+                      bool: {
+                        filter: [{ exists: { field: 'offers.sellerId' } }],
+                      },
+                    },
+                  },
+                },
+                paymentTestPartFilter(),
+              ],
+            },
+          },
+          aggs: {
+            configs: {
+              composite: {
+                size: 5000,
+                sources: [{ id: { terms: { field: 'fitments' } } }],
+                ...(after ? { after } : {}),
+              },
+            },
+          },
+        },
+      });
+      const agg = (response.body as any).aggregations?.configs;
+      const buckets: any[] = agg?.buckets ?? [];
+      for (const bucket of buckets) {
+        const id = bucket?.key?.id;
+        if (typeof id === 'string' && id) counts.set(id, bucket.doc_count ?? 0);
+      }
+      if (!agg?.after_key || buckets.length === 0) break;
+      after = agg.after_key;
+    }
+    return counts;
   }
 
   /**
@@ -1190,7 +2035,7 @@ export class OpenSearchService implements OnModuleInit {
                       ...textClauses,
                       {
                         term: {
-                          'normalizedPartNumbers.keyword': {
+                          'normalizedPartNumbers': {
                             value: normalized,
                             boost: 80,
                           },
@@ -1198,7 +2043,7 @@ export class OpenSearchService implements OnModuleInit {
                       },
                       {
                         term: {
-                          'interchangePartNumbers.keyword': {
+                          'interchangePartNumbers': {
                             value: normalized,
                             boost: 45,
                           },
@@ -1492,6 +2337,20 @@ function bucketsOfGroups(agg: GroupFacetAgg | undefined): Array<{
     .sort((a, b) =>
       a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
     );
+}
+
+/**
+ * Buckets of the nested condition facet: `parts.doc_count` is the number of
+ * parts with at least one matching offer in that condition.
+ */
+function conditionBucketsOf(agg: any): Array<{ name: string; count: number }> {
+  const buckets: any[] = agg?.offers?.matching?.names?.buckets ?? [];
+  return buckets
+    .map((bucket) => ({
+      name: String(bucket.key ?? '').trim(),
+      count: Number(bucket.parts?.doc_count ?? bucket.doc_count ?? 0),
+    }))
+    .filter((bucket) => bucket.name && bucket.count > 0);
 }
 
 function facetKey(value: unknown): string {

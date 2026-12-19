@@ -1,6 +1,6 @@
 # admin-portal
 
-**Last reviewed:** 2026-11-13
+**Last reviewed:** 2026-12-06
 
 Internal admin console. Lives at `apps/admin-portal`, Next.js, dev port 3000 (same caveat as [[seller-portal]] re: port conflicts when running multiple apps locally).
 
@@ -35,6 +35,44 @@ tracking number/carrier, and save through the authenticated operations API.
 The lifecycle is `PROCESSING` → `SHIPPED` → `DELIVERED`; cancellation is
 available before shipment. The API remains authoritative for transition
 validation and audit logging, so the UI cannot bypass the workflow.
+
+A cash on delivery order shows its payment as "Awaiting cash" with two
+actions while it is open: **Cash collected** (order paid, shipments delivered)
+and **Refused at door** (stock returned, order cancelled). Refund is hidden for
+COD; cash is refunded by hand. See [[CHECKOUT_GUEST_FIRST]].
+
+**Payment settings** (`/settings`, platform ADMIN only) turns cash on delivery
+on or off for the storefront and sets the largest order it is offered for.
+It is off until an admin turns it on, and every change is audited.
+
+## Listings
+
+`/listings` is an admin-only workspace for any seller's offers. Search by
+title, part number, SKU or listing ID and filter by seller and status. The
+status filter includes **Ended** (`INACTIVE`: ended in RealTrack or dropped by a
+sync). Staff can't set Ended from a row, but an ended row shows it as its
+current status, and picking Active and saving puts the listing back on sale. Each
+row edits the buyer price (in the listing's currency), a fixed shipping charge
+per item in AED (blank = calculated at checkout from weight and destination,
+0 = free) and the status, then saves through `PATCH /admin/listings/:offerId`.
+
+Typing a new price ticks **Lock price**, so RealTrack syncs and bulk reprices
+keep it; locked rows show a "Price locked" badge. Untick and save to let the
+feed price the listing again.
+
+**Photos (N)** on a row opens the part's gallery: upload JPEG/PNG/WebP files,
+add https links, reorder ("Make main", arrows) and remove, then **Save photos**.
+Editing ticks **Lock photos**, which stops RealTrack syncs replacing the
+gallery (rows show "Photos locked"). The gallery belongs to the part, so the
+panel warns when several listings share it. The **New listing** form uses the
+same photo editor.
+
+**New listing** creates a custom listing for a chosen seller: title, brand,
+part number, OE numbers, category, part type, condition, price and currency,
+optional shipping, stock quantity, weight, description and up to 12 photos.
+Photos upload immediately to the API, and the first photo is the main image.
+A listing saved as Active with stock appears on the storefront straight away.
+See [[api]] "Admin listing management".
 
 ## Coupon management
 

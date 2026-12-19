@@ -17,6 +17,25 @@ export class VehicleController {
     return this.vehicleService.getModelsByMake(makeId);
   }
 
+  // The picker's third and fourth steps: a year, then the configurations
+  // whose generation covers it.
+  @Get('models/:modelId/years')
+  @Header('Cache-Control', 'public, max-age=300, stale-while-revalidate=600')
+  async getYears(@Param('modelId') modelId: string) {
+    return this.vehicleService.getYearsByModel(modelId);
+  }
+
+  @Get('models/:modelId/years/:year/configurations')
+  @Header('Cache-Control', 'public, max-age=300, stale-while-revalidate=600')
+  async getConfigurationsForYear(
+    @Param('modelId') modelId: string,
+    @Param('year') year: string,
+  ) {
+    return this.vehicleService.getConfigurationsByModelYear(modelId, year);
+  }
+
+  // Generation-based steps, kept so a browser still running the previous
+  // storefront bundle keeps working through a deploy.
   @Get('models/:modelId/generations')
   @Header('Cache-Control', 'public, max-age=300, stale-while-revalidate=600')
   async getGenerations(@Param('modelId') modelId: string) {

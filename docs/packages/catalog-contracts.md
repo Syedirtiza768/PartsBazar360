@@ -1,6 +1,6 @@
 # @repo/catalog-contracts
 
-**Last reviewed:** 2026-10-09
+**Last reviewed:** 2026-12-10
 
 Shared types/schemas for the parts catalog, consumed by [[../apps/api]], [[../apps/buyer-marketplace]], [[../apps/seller-portal]], and [[../apps/admin-portal]] (notably **not** [[../apps/workshop-portal]] — see that note).
 
@@ -35,6 +35,22 @@ Entry points most callers need:
 package's **source**, not `dist/`. Before that mapping existed, a spec was
 silently passing against a stale build.
 
+## Condition words in a search (`src/query-condition.ts`)
+
+`readConditionFromQuery(q)` returns `{ condition, words, query }` when a search names exactly one
+condition ("used alternator", "second hand engine bmw", "brand new shock absorber"), and `null`
+otherwise. The buyer storefront uses it to set the Condition filter. Tests live in
+`apps/api/src/modules/search/query-condition.spec.ts`.
+
+## Part identity labels (`src/part-identity.ts`)
+
+`partIdentityLabels(partType, brand)` returns the words that may sit beside a part's brand and
+number: "Genuine make" / "Original make" / "Brand", and "OEM no." / "Brand part no." / "Part no.".
+The genuine and OEM wording needs a part type of `GENUINE_OEM` or `SALVAGE_OEM` and a brand
+that is a vehicle manufacturer (`isVehicleMakeName`) or absent. To recognise another
+manufacturer, add it to `VEHICLE_MAKES` in that file. Tests live in
+`apps/api/src/modules/search/part-identity.spec.ts`, because the API has the test runner.
+
 ## Buyer fitment evidence gate
 
 `isBuyerVerifiedFitmentEvidence(level, confidence, source)` is the stricter
@@ -43,3 +59,11 @@ then requires an approved exact-application source. MVL vehicle identity,
 title parsing, seller declarations and other broad compatibility sources do
 not satisfy it. API projections derive the public `verified` boolean from this
 helper and do not expose the raw internal source string.
+
+## 2026-12-10 condition preference rules
+
+`src/condition-preference.ts`: the rules behind the storefront header's All / New / Used choice.
+`decideConditionSync` (what a listing page does about the remembered choice),
+`conditionControlValue` (what the header shows), `listingScopeKey`, `readUrlCondition`,
+`mayBePartNumberQuery` and `withConditionPreference`. Tested in
+`apps/api/src/modules/search/condition-preference.spec.ts`.

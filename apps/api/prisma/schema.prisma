@@ -212,6 +212,10 @@ model CanonicalPart {
   // Shape is SeoOverrides in @repo/catalog-contracts. JSON so adding another
   // overridable field never needs a migration.
   seo                      Json?
+  // Listing fields a feed sync (RealTrack pull/push ingestion and RealTrack
+  // Trading enrichment) must not overwrite because staff repaired them, e.g.
+  // ["title","brand","category","description"]. See feed-locks.util.ts.
+  feedLockedFields         String[]  @default([])
   title                    String
   brand                    String?
   manufacturer             String?
@@ -374,6 +378,10 @@ model SellerOffer {
   moq                  Int       @default(1)
   leadTimeDays         Int?
   deliveryMethod       String?
+  /// Fixed per-unit shipping charge in AED set by staff; null = weight/destination quote, 0 = free shipping.
+  shippingCost         Float?
+  /// Set when staff fix the price by hand. Feed syncs and bulk reprices leave price/fee fields alone while set; null = feed-managed.
+  priceLockedAt        DateTime?
   warranty             String?
   returnPolicy         String?
   sellerNotes          String?
@@ -1292,4 +1300,49 @@ model BlogPost {
 
   @@index([status, publishedAt])
   @@index([updatedAt])
+}
+
+model AdvertisingConsent {
+  id        String    @id
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  @@index([expiresAt])
+}
+
+model AdvertisingCheckout {
+  checkoutId  String   @id
+  consentId   String
+  attribution Json
+  expiresAt   DateTime
+
+  @@index([expiresAt])
+}
+
+model AdvertisingDelivery {
+  id            String    @id @default(uuid())
+  vendor        String
+  eventId       String
+  event         Json
+  attribution   Json
+  consentId     String
+  attempts      Int       @default(0)
+  createdAt     DateTime  @default(now())
+  nextAttemptAt DateTime  @default(now())
+  finishedAt    DateTime?
+  result        String?
+
+  @@unique([vendor, eventId])
+  @@index([finishedAt, nextAttemptAt])
+}
+
+/// Runtime switches staff change from the admin portal without a deploy, keyed
+/// by a dotted name such as "checkout.cod". Code supplies the default when a
+/// key has no row, so a missing row never turns a feature on.
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
 }

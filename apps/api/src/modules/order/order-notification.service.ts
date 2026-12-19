@@ -6,6 +6,7 @@ import { SmsGlobalService } from '../sms/smsglobal.service';
 export type OrderUpdateEvent = {
   type:
     | 'ORDER_CREATED'
+    | 'COD_ORDER_CONFIRMED'
     | 'PAYMENT_STATUS_CHANGED'
     | 'ORDER_STATUS_CHANGED'
     | 'SELLER_ORDER_UPDATED';
@@ -146,11 +147,18 @@ export class OrderNotificationService {
       true,
     );
     const tasks: Promise<void>[] = [];
+    // A cash on delivery order is confirmed without a payment; it gets the
+    // same confirmation as a paid order, worded for paying the courier.
+    const cashOnDelivery = event.type === 'COD_ORDER_CONFIRMED';
+    const isConfirmation =
+      cashOnDelivery ||
+      (event.type === 'PAYMENT_STATUS_CHANGED' && event.status === 'PAID');
 
     for (const email of emails) {
-      if (event.type === 'PAYMENT_STATUS_CHANGED' && event.status === 'PAID') {
+      if (isConfirmation) {
         tasks.push(
           this.emailService.sendOrderConfirmation(email, {
+            cashOnDelivery,
             orderId: orderNumber,
             totalAmount: order.totalAmount,
             currency: order.currency,
@@ -195,9 +203,10 @@ export class OrderNotificationService {
     }
 
     if (phone) {
-      if (event.type === 'PAYMENT_STATUS_CHANGED' && event.status === 'PAID') {
+      if (isConfirmation) {
         tasks.push(
           this.smsGlobalService.sendOrderConfirmationSms(phone, {
+            cashOnDelivery,
             orderId: orderNumber,
             totalAmount: order.totalAmount,
             currency: order.currency,
@@ -251,6 +260,12 @@ export class OrderNotificationService {
       : '';
     const current = label(event.status);
 
+    if (event.type === 'COD_ORDER_CONFIRMED') {
+      return {
+        heading: 'New cash on delivery order',
+        message: `Order ${orderNumber} is confirmed for cash on delivery. Collect the payment on delivery.`,
+      };
+    }
     if (event.type === 'PAYMENT_STATUS_CHANGED') {
       return {
         heading:

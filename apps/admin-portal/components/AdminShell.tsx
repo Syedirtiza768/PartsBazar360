@@ -16,6 +16,7 @@ import {
   FileTextIcon,
   TagIcon,
   CreditCardIcon,
+  PackageIcon,
 } from "@repo/ui/icons";
 import { getStaffHomePath, useAdminAuth } from "@/lib/auth-context";
 
@@ -41,6 +42,7 @@ const NAV_ITEMS: NavItem[] = [
     icon: GridIcon,
     matchPrefix: true,
   },
+  { label: "Listings", href: "/listings", icon: PackageIcon, matchPrefix: true },
   { label: "Sellers", href: "/sellers", icon: StoreIcon, matchPrefix: true },
   { label: "Coupons", href: "/coupons", icon: TagIcon, matchPrefix: true },
   {
@@ -50,6 +52,12 @@ const NAV_ITEMS: NavItem[] = [
     matchPrefix: true,
   },
   { label: "Blog CMS", href: "/blog", icon: FileTextIcon, matchPrefix: true },
+  {
+    label: "Payment settings",
+    href: "/settings",
+    icon: CreditCardIcon,
+    matchPrefix: true,
+  },
 ];
 
 /** Centred, responsive status screen for the pre-authenticated states. */
@@ -78,6 +86,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const isBlogRoute = pathname === "/blog" || pathname.startsWith("/blog/");
   const isCouponRoute =
     pathname === "/coupons" || pathname.startsWith("/coupons/");
+  const isSettingsRoute =
+    pathname === "/settings" || pathname.startsWith("/settings/");
   const isPaymentLinksRoute =
     pathname === "/payment-links" || pathname.startsWith("/payment-links/");
   const isPlatformAdmin = user?.role === "ADMIN";
@@ -88,7 +98,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
       : isPlatformAdmin
         ? NAV_ITEMS
         : NAV_ITEMS.filter(
-            (item) => item.href !== "/coupons" && item.href !== "/payment-links",
+            (item) =>
+              item.href !== "/coupons" &&
+              item.href !== "/settings" &&
+              item.href !== "/payment-links" &&
+              item.href !== "/listings",
           );
 
   useEffect(() => {
@@ -98,7 +112,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       router.replace(getStaffHomePath(user?.role));
     else if (isPaymentLinksAdmin && !isPaymentLinksRoute)
       router.replace(getStaffHomePath(user?.role));
-    else if (!isPlatformAdmin && isCouponRoute)
+    else if (!isPlatformAdmin && (isCouponRoute || isSettingsRoute))
       router.replace(getStaffHomePath(user?.role));
     else if (!isPlatformAdmin && !isPaymentLinksAdmin && isPaymentLinksRoute)
       router.replace(getStaffHomePath(user?.role));
@@ -111,6 +125,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     isPaymentLinksAdmin,
     isPaymentLinksRoute,
     isCouponRoute,
+    isSettingsRoute,
     isPlatformAdmin,
     user?.role,
     router,
@@ -128,7 +143,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   if (isPaymentLinksAdmin && !isPaymentLinksRoute) {
     return <AuthGate message="Opening Payment Links workspace…" />;
   }
-  if (!isPlatformAdmin && isCouponRoute) {
+  if (!isPlatformAdmin && (isCouponRoute || isSettingsRoute)) {
     return <AuthGate message="Opening your staff workspace…" />;
   }
   if (!isPlatformAdmin && !isPaymentLinksAdmin && isPaymentLinksRoute) {

@@ -14,6 +14,7 @@ import { getStoredOrders, type StoredOrder } from "@/lib/order-history";
 import { formatPrice } from "@/lib/format";
 import { useAuth } from "@/lib/auth-context";
 import { API_BASE_URL } from "@/lib/api";
+import { buyerPaymentStatus } from "@/lib/payment-options";
 
 type ServerOrder = {
   id: string;
@@ -23,7 +24,7 @@ type ServerOrder = {
   totalAmount: number;
   currency: string;
   shippingAddress: StoredOrder["shippingAddress"];
-  paymentIntent?: { status?: string } | null;
+  paymentIntent?: { status?: string; provider?: string } | null;
   sellerOrders: Array<
     StoredOrder["sellerOrders"][number] & { items: StoredOrder["items"] }
   >;
@@ -51,7 +52,7 @@ export default function PurchasesPage() {
             orderNumber: order.orderNumber,
             createdAt: order.createdAt,
             status: order.status,
-            paymentStatus: order.paymentIntent?.status || "PENDING",
+            paymentStatus: buyerPaymentStatus(order.paymentIntent),
             totalAmount: order.totalAmount,
             currency: order.currency,
             sellerOrders: order.sellerOrders,

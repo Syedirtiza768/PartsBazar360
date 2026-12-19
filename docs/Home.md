@@ -40,6 +40,7 @@ Open this vault in Obsidian at the repo root (`F:\apps\PartsBazar360`) — the g
 
 ## Brand assets
 - [[brand/partsbazar360-logo]] — PartsBazar360 identity draft v1.0: Hex P symbol, logo family, build scripts, brand book and open items
+- [[brand/luxury-landing-design-system]] — "Atelier" storefront design system: luxury benchmark, golden-ratio proportion maths, tokens, WCAG checks, site-wide rollout
 - [[brand/gbc-atlas]] — GBC's gender-neutral golden eagle character, saved image references, animation prompt, and Blender modeling/rigging brief
 
 ## Operational context

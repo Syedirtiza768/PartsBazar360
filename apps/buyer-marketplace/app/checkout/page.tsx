@@ -1,7 +1,9 @@
 "use client";
 
+import { setAdvertisingCustomer, trackAdvertising } from "@/lib/advertising";
+
 import Link from "next/link";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   getCountries,
   getCountryCallingCode,
@@ -53,6 +55,14 @@ import {
 } from "@/lib/shipping-destination";
 import { useShippingQuote, type ShippingQuote } from "@/lib/use-shipping-quote";
 import { tamaraMarket } from "@/lib/tamara";
+import {
+  codUnavailableReason,
+  isPaymentProvider,
+  isUaeCountry as isUaeCountryForCod,
+  providerLabel,
+  useCashOnDeliveryOptions,
+  type PaymentProvider,
+} from "@/lib/payment-options";
 import {
   ecommerceMoney,
   pushBeginCheckoutOnce,
@@ -156,7 +166,7 @@ type CouponQuote = {
 };
 function toCheckoutDraft(
   form: FormState,
-  paymentProvider: "stripe" | "tamara",
+  paymentProvider: PaymentProvider,
   couponCode?: string,
   checkoutValidationFingerprint?: string,
   acknowledgedCartItemIds?: string[],
@@ -253,7 +263,7 @@ function SummaryCard({
   shippingQuote: ShippingQuote | null;
   shippingLoading: boolean;
   shippingError?: string | null;
-  paymentProvider: "stripe" | "tamara";
+  paymentProvider: PaymentProvider;
   chargeCurrency: string;
   couponQuote: CouponQuote | null;
 }) {
@@ -264,9 +274,14 @@ function SummaryCard({
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-card sm:p-5">
       <h2 className="text-base font-bold text-slate-900">Order summary</h2>
       <p className="mt-1 text-xs text-graphite-600">
-        Charged in {chargeCurrency} via{" "}
-        {paymentProvider === "tamara" ? "Tamara" : "Stripe"}. Merchant
-        settlement is {settlementCurrency}.
+        {paymentProvider === "cod" ? (
+          <>Pay in cash ({chargeCurrency}) when your parts are delivered.</>
+        ) : (
+          <>
+            Charged in {chargeCurrency} via {providerLabel(paymentProvider)}.
+            Merchant settlement is {settlementCurrency}.
+          </>
+        )}
       </p>
       <ul className="mt-3 space-y-2.5">
         {items.map((item) => (
@@ -376,9 +391,9 @@ function CheckoutContent() {
     new Set(),
   );
   const [validationLoading, setValidationLoading] = useState(false);
-  const [paymentProvider, setPaymentProvider] = useState<"stripe" | "tamara">(
-    "stripe",
-  );
+  const [paymentProvider, setPaymentProvider] =
+    useState<PaymentProvider>("stripe");
+  const codOptions = useCashOnDeliveryOptions();
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [couponCode, setCouponCode] = useState("");
@@ -419,9 +434,15 @@ function CheckoutContent() {
     items.find((i) => i.sellerOffer.currency)?.sellerOffer.currency ?? null;
   const selectedTamaraMarket = tamaraMarket(form.country);
   const checkoutCurrency =
-    paymentProvider === "tamara" && selectedTamaraMarket
-      ? selectedTamaraMarket.currency
-      : displayCurrency;
+    paymentProvider === "cod"
+      ? "AED"
+      : paymentProvider === "tamara" && selectedTamaraMarket
+        ? selectedTamaraMarket.currency
+        : displayCurrency;
+  const checkoutCurrencyRef = useRef(checkoutCurrency);
+  useEffect(() => {
+    checkoutCurrencyRef.current = checkoutCurrency;
+  }, [checkoutCurrency]);
 
   const {
     quote: shippingQuote,
@@ -444,6 +465,20 @@ function CheckoutContent() {
       : (couponQuote?.discountedSubtotal ?? subtotal);
   const payableCurrency =
     shippingQuote?.currency || couponQuote?.currency || currency;
+  // The cap is in AED; while another currency is shown the API checks it.
+  const codReason = codUnavailableReason(
+    codOptions,
+    form.country,
+    payableCurrency === "AED" ? payableTotal : null,
+  );
+  const codOffered = codOptions.enabled && isUaeCountryForCod(form.country);
+  // Moving the delivery outside the UAE takes COD off the table.
+  useEffect(() => {
+    if (paymentProvider === "cod" && !codOffered) {
+      setPaymentProvider("stripe");
+      setCheckoutValidation(null);
+    }
+  }, [codOffered, paymentProvider]);
   // Shipments over the courier ceiling are rejected by processCheckout, so the
   // Pay button must be disabled rather than failing after the buyer commits.
   const freightSellers = (shippingQuote?.sellerQuotes ?? []).filter(
@@ -526,7 +561,11 @@ function CheckoutContent() {
         ? { ...saved.draft, country: savedCountry }
         : saved.draft;
       setForm(draft);
-      setPaymentProvider(draft.paymentProvider);
+      setPaymentProvider(
+        isPaymentProvider(draft.paymentProvider)
+          ? draft.paymentProvider
+          : "stripe",
+      );
       setCouponCode(draft.couponCode ?? "");
       setCheckoutSessionId(saved.checkoutSessionId);
       setIdempotencyKey(saved.idempotencyKey);
@@ -552,8 +591,13 @@ function CheckoutContent() {
       country: getShippingCountry(),
     };
     setForm(initial);
-    void createCheckoutSession(cart.id, toCheckoutDraft(initial, "stripe", ""))
-      .then(({ checkoutSessionId: sessionId, otpRequired: requiresOtp }) => {
+    void createCheckoutSession(
+      cart.id,
+      toCheckoutDraft(initial, "stripe", ""),
+      checkoutCurrencyRef.current,
+    )
+      .then(({ checkoutSessionId: sessionId, otpRequired: requiresOtp, advertising }) => {
+        if (advertising) trackAdvertising(advertising, { once: true });
         if (cancelled) return;
         const key = crypto.randomUUID();
         const nextOtpRequired = requiresOtp ?? !CHECKOUT_OTP_BYPASS;
@@ -721,6 +765,9 @@ function CheckoutContent() {
       nextErrors.country =
         "Tamara is available for UAE and Saudi Arabia deliveries.";
     }
+    if (paymentProvider === "cod" && codReason) {
+      nextErrors.country = codReason;
+    }
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
       window.requestAnimationFrame(() => {
@@ -832,6 +879,14 @@ function CheckoutContent() {
     setServerError(null);
     try {
       const submittedPhone = phoneCandidate(form.phone, phoneCountryCode);
+      setAdvertisingCustomer({
+        name: form.name,
+        email: form.email,
+        phone: submittedPhone,
+        city: form.city,
+        postalCode: form.postalCode,
+        country: form.country,
+      });
       if (!otpRequired) {
         const bypassResult = await requestCheckoutOtp(
           checkoutSessionId,
@@ -888,6 +943,7 @@ function CheckoutContent() {
       storeOrder({
         id: data.order.id,
         orderNumber: data.order.orderNumber,
+        checkoutSessionId,
         createdAt: data.order.createdAt || new Date().toISOString(),
         status: data.order.status || "PENDING_PAYMENT",
         paymentStatus: data.paymentIntent?.status || "PENDING",
@@ -923,7 +979,9 @@ function CheckoutContent() {
         return;
       }
       throw new Error(
-        `${paymentProvider === "tamara" ? "Tamara" : "Stripe"} Checkout URL is missing.`,
+        paymentProvider === "cod"
+          ? "Your order could not be confirmed. Please try again."
+          : `${providerLabel(paymentProvider)} Checkout URL is missing.`,
       );
     } catch (err: unknown) {
       setCheckoutValidation(null);
@@ -1294,9 +1352,24 @@ function CheckoutContent() {
                   <h2 className="text-base font-semibold text-slate-900">
                     Payment
                   </h2>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div
+                    className={cn(
+                      "mt-3 grid gap-3",
+                      codOffered ? "sm:grid-cols-3" : "sm:grid-cols-2",
+                    )}
+                  >
                     {(
                       [
+                        ...(codOffered
+                          ? ([
+                              [
+                                "cod",
+                                "Cash on delivery",
+                                codReason ??
+                                  "Pay the courier in cash when your parts arrive. UAE only.",
+                              ],
+                            ] as const)
+                          : []),
                         ["stripe", "Card", "Pay securely with Stripe"],
                         ["tamara", "Tamara", "Split your payment with Tamara"],
                       ] as const
@@ -1308,12 +1381,14 @@ function CheckoutContent() {
                           paymentProvider === value
                             ? "border-brand-600 bg-brand-50"
                             : "border-slate-200 bg-white",
+                          value === "cod" && codReason && "opacity-60",
                         )}
                       >
                         <input
                           type="radio"
                           name="paymentProvider"
                           value={value}
+                          disabled={value === "cod" && Boolean(codReason)}
                           checked={paymentProvider === value}
                           onChange={() => {
                             setPaymentProvider(value);
@@ -1675,7 +1750,7 @@ function CheckoutContent() {
                       , so we price them manually instead of charging an
                       automatic rate.{" "}
                       <Link
-                        href={`/support?subject=${encodeURIComponent("Freight quote request")}`}
+                        href={`/support?category=FREIGHT_QUOTE&subject=${encodeURIComponent("Freight quote request")}`}
                         className="font-semibold underline underline-offset-2"
                       >
                         Request a freight quote
@@ -1700,7 +1775,7 @@ function CheckoutContent() {
                         : "We don't have a priced delivery service for this destination. Request a shipping quote before ordering."}
                     </p>
                     <Link
-                      href={`/support?subject=${encodeURIComponent("Shipping quote request")}`}
+                      href={`/support?category=FREIGHT_QUOTE&subject=${encodeURIComponent("Shipping quote request")}`}
                       className="mt-2 inline-flex font-semibold underline underline-offset-2"
                     >
                       Request a shipping quote
@@ -1738,7 +1813,9 @@ function CheckoutContent() {
                         ? "Resolve item checks"
                         : missingAcknowledgmentIds.length > 0
                           ? "Acknowledge fitment"
-                          : `Pay ${format(payableTotal, payableCurrency)}`}
+                          : paymentProvider === "cod"
+                            ? `Place order (cash on delivery)`
+                            : `Pay ${format(payableTotal, payableCurrency)}`}
                   </span>
                   <span className="hidden sm:inline">
                     {shippingBlocked
@@ -1748,17 +1825,28 @@ function CheckoutContent() {
                         ? "Resolve item checks before paying"
                         : missingAcknowledgmentIds.length > 0
                           ? "Acknowledge each fitment warning to continue"
-                          : `Pay with ${paymentProvider === "tamara" ? "Tamara" : "Stripe"} — ${format(payableTotal, payableCurrency)}`}
+                          : paymentProvider === "cod"
+                            ? `Place order — pay ${format(payableTotal, payableCurrency)} on delivery`
+                            : `Pay with ${providerLabel(paymentProvider)} — ${format(payableTotal, payableCurrency)}`}
                   </span>
                 </Button>
               </div>
 
               <p className="flex items-start gap-2 text-xs leading-relaxed text-graphite-600">
                 <ShieldCheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
-                You&apos;ll be redirected to{" "}
-                {paymentProvider === "tamara" ? "Tamara" : "Stripe"} and charged
-                in {checkoutCurrency}. Payment details stay with the provider;
-                PartsBazar360 settles in {settlementCurrency}.
+                {paymentProvider === "cod" ? (
+                  <>
+                    Your order is confirmed straight away. Pay the courier in
+                    cash ({checkoutCurrency}) when it is delivered; we will
+                    call or message you before delivery.
+                  </>
+                ) : (
+                  <>
+                    You&apos;ll be redirected to {providerLabel(paymentProvider)}{" "}
+                    and charged in {checkoutCurrency}. Payment details stay with
+                    the provider; PartsBazar360 settles in {settlementCurrency}.
+                  </>
+                )}
               </p>
             </>
           </div>

@@ -91,11 +91,24 @@ const TAXONOMY_FILTER_KEYS = [
   "brand",
   "make",
   "partType",
+  "condition",
   "sourceTag",
   "minPrice",
   "maxPrice",
+  "priceCurrency",
   "includeInterchange",
 ] as const;
+
+/** Sort orders a landing page accepts. There is no keyword, so no "best match". */
+const TAXONOMY_SORTS = ["newest", "price_asc", "price_desc"] as const;
+export type TaxonomySort = (typeof TAXONOMY_SORTS)[number];
+
+/** The sort a landing page should use for a `?sort=` value; newest by default. */
+export function taxonomySort(value: string | undefined): TaxonomySort {
+  return (TAXONOMY_SORTS as readonly string[]).includes(value ?? "")
+    ? (value as TaxonomySort)
+    : "newest";
+}
 
 export async function getTaxonomyListings(
   node: TaxonomyNode,
@@ -141,7 +154,9 @@ export async function getTaxonomyListings(
 
   params.set("page", String(Math.max(1, options.page ?? 1)));
   params.set("pageSize", String(options.pageSize ?? 48));
-  params.set("sort", "newest");
+  // Newest unless the buyer picked a price order. The unfiltered page-1
+  // request stays byte-identical to the one getTaxonomyListingTotal makes.
+  params.set("sort", taxonomySort(options.filters?.sort));
 
   try {
     const res = await fetch(`${INTERNAL_API_URL}/search/parts?${params}`, {
@@ -153,6 +168,32 @@ export async function getTaxonomyListings(
   } catch {
     return null;
   }
+}
+
+/** Listings per taxonomy page. Shared so the total lookup below reuses the page-1 fetch. */
+export const TAXONOMY_PAGE_SIZE = 48;
+
+/**
+ * The unfiltered number of listings on a node's landing page: the same total
+ * the "of N listings" line, the homepage system tiles and /search show (all
+ * read the search index).
+ *
+ * `node.productCount` is a different number on purpose: it counts only parts
+ * that qualify for the sitemap (image, positive price, active seller), and it
+ * drives indexability. Stating it in page copy made one page say "of 921
+ * listings" and "Browse 442 listings" at once.
+ *
+ * The request matches the unfiltered page-1 fetch exactly, so Next dedupes it
+ * with the grid fetch instead of making a second call.
+ */
+export async function getTaxonomyListingTotal(
+  node: TaxonomyNode,
+): Promise<number | null> {
+  const results = await getTaxonomyListings(node, {
+    page: 1,
+    pageSize: TAXONOMY_PAGE_SIZE,
+  });
+  return results ? results.total : null;
 }
 
 /**
