@@ -42,6 +42,12 @@ const NAV_ITEMS: NavItem[] = [
     icon: GridIcon,
     matchPrefix: true,
   },
+  {
+    label: "SalvageOS",
+    href: "/salvageos",
+    icon: TruckIcon,
+    matchPrefix: true,
+  },
   { label: "Listings", href: "/listings", icon: PackageIcon, matchPrefix: true },
   { label: "Sellers", href: "/sellers", icon: StoreIcon, matchPrefix: true },
   { label: "Coupons", href: "/coupons", icon: TagIcon, matchPrefix: true },

@@ -1,7 +1,7 @@
 # SalvageOS fulfilment and stock design
 
 **Last reviewed:** 2026-12-19
-**Status:** Partly confirmed. SalvageOS's API spec (`SalvageOS <-> PartsBazar360 API Specification`, received 2026-12-19) confirms the order endpoints, webhook events and rules in this note. Items marked *open* are still unconfirmed. Built so far, each off by default: the signed webhook receiver, the processor that applies order events to seller orders, and the order sender. The sender also cancels in SalvageOS when an order is cancelled or refunded here. Not built: inventory event processing, the stock mirror, and an admin view of held orders.
+**Status:** Partly confirmed. SalvageOS's API spec (`SalvageOS <-> PartsBazar360 API Specification`, received 2026-12-19) confirms the order endpoints, webhook events and rules in this note. Items marked *open* are still unconfirmed. Built so far, each off by default: the signed webhook receiver, the processor that applies order events to seller orders, and the order sender. The sender also cancels in SalvageOS when an order is cancelled or refunded here. Staff see held orders, refused or failed cancellations and failed status updates at `/salvageos` in the admin portal, with retry actions. Not built: inventory event processing and the stock mirror.
 
 ## Context
 
@@ -123,7 +123,7 @@ A nightly job compares SalvageOS counts with Omnicore counts for each mapped ite
   - Other 4xx except 401 and 429 → `FAILED`.
   - 429, 401, 5xx and network errors retry with the same backoff, and become `FAILED` after 12 attempts.
   - A refund after shipping is not sent to SalvageOS, because it is a return, not a cancellation.
-- **Not built:** an admin view of `EXCEPTION`, `REFUSED` and `FAILED` jobs. They are only in the table and the worker log.
+- **Admin view:** `/salvageos` in the admin portal lists `EXCEPTION` jobs and `REFUSED` or `FAILED` cancellations, with "Send again" and "Retry cancel". A refused cancellation cannot be retried. Failed status updates are listed with "Apply again". All retries are audited.
 
 ## Webhooks from SalvageOS (receiver built, off by default)
 

@@ -472,6 +472,9 @@ That logic lives in `SellerOrderFulfillmentService` (order module), which the
 SalvageOS event processor also uses, so SalvageOS status events follow the same
 transitions, audit trail and buyer notifications. See
 [[SALVAGEOS_FULFILMENT_DESIGN]] for the webhook receiver and event processing.
+Staff endpoints for it are under `/operations/salvageos` (`ADMIN`, `FULFILLMENT_OPERATOR`):
+`GET summary`, `GET order-jobs?view=attention|all`, `POST order-jobs/:id/retry`,
+`GET events?status=FAILED`, `POST events/:id/retry`. Retries are audited.
 
 After the payment provider confirms success, checkout sends the order
 confirmation to both the verified customer email (SendGrid) and phone

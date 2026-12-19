@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module';
+import { AuthModule } from '../auth/auth.module';
 import { OrderModule } from '../order/order.module';
+import { SalvageOsAdminController } from './salvageos-admin.controller';
 import { SalvageOsEventProcessor } from './salvageos-event.processor';
 import { SalvageOsEventRunner } from './salvageos-event.runner';
 import { SalvageOsClient } from './salvageos.client';
@@ -9,8 +12,8 @@ import { SalvageOsWebhookController } from './salvageos-webhook.controller';
 import { SalvageOsWebhookService } from './salvageos-webhook.service';
 
 @Module({
-  imports: [OrderModule],
-  controllers: [SalvageOsWebhookController],
+  imports: [OrderModule, AuthModule, AuditModule],
+  controllers: [SalvageOsWebhookController, SalvageOsAdminController],
   providers: [
     SalvageOsWebhookService,
     SalvageOsEventProcessor,

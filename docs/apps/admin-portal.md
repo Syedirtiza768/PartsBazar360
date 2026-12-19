@@ -1,6 +1,6 @@
 # admin-portal
 
-**Last reviewed:** 2026-12-06
+**Last reviewed:** 2026-12-19
 
 Internal admin console. Lives at `apps/admin-portal`, Next.js, dev port 3000 (same caveat as [[seller-portal]] re: port conflicts when running multiple apps locally).
 
@@ -109,6 +109,17 @@ replace another staff role.
   dashboard data.
 - `auth` for admin and fulfillment-operator sessions.
 - `catalog-import` for catalog governance queues.
+
+## SalvageOS
+
+`/salvageos` (nav "SalvageOS", for `ADMIN` and `FULFILLMENT_OPERATOR`) shows the SalvageOS integration:
+
+- Which switches are on: status updates, webhook secret, order sending, API key and URL, seller count, and the orders-since time. Secrets are never shown.
+- Counts of orders by send status, cancellations by status, and received status updates by status.
+- **Orders that need attention:** held orders (`EXCEPTION`, with the reason), and cancellations SalvageOS refused or that failed. "Send again" requeues a held order after its problem is fixed. "Retry cancel" requeues a failed cancellation. A refused cancellation means SalvageOS already shipped, so it cannot be retried and needs a return. "All" lists every order sent or queued.
+- **Status updates that could not be applied,** with "Apply again".
+
+Every retry is recorded in the audit log. See [[SALVAGEOS_FULFILMENT_DESIGN]].
 
 ## RealTrack bridge
 
