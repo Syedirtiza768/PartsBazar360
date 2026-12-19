@@ -1,6 +1,6 @@
 # PartsBazar360 — Map of Content
 
-**Last reviewed:** 2026-10-25
+**Last reviewed:** 2026-12-19
 
 Entry point for the vault. This is a monorepo (Turborepo + npm workspaces) for an auto-parts marketplace: buyers, sellers, workshops, and an admin console sit on top of one shared catalog and API.
 
@@ -36,6 +36,7 @@ Open this vault in Obsidian at the repo root (`F:\apps\PartsBazar360`) — the g
 - [[QA_AUDIT_2026-08-14]] — end-to-end QA audit: search/filter/pagination determinism, dual search stacks, vehicle-config dedupe, remediation plan
 - [[MARKETPLACE_TRANSFORMATION]] — eBay-Motors-style transformation history
 - [[REALTRACK_API_REQUIREMENTS]] — external data source requirements
+- [[SALVAGEOS_FULFILMENT_DESIGN]] — proposed automatic fulfilment to SalvageOS, SalvageOS as sellable-stock authority, Omnicore as mirror, status sync and open decisions
 
 ## Brand assets
 - [[brand/partsbazar360-logo]] — PartsBazar360 identity draft v1.0: Hex P symbol, logo family, build scripts, brand book and open items

@@ -1,0 +1,213 @@
+# SalvageOS fulfilment and stock design
+
+**Last reviewed:** 2026-12-19
+**Status:** Partly confirmed. SalvageOS's API spec (`SalvageOS <-> PartsBazar360 API Specification`, received 2026-12-19) confirms the order endpoints, webhook events and rules in this note. Items marked *open* are still unconfirmed. Nothing is built yet.
+
+## Context
+
+When a buyer pays on PartsBazar360, the order has to reach the warehouse that will pick and ship it. Three systems are involved:
+
+- **SalvageOS** is the central inventory and warehouse system. It is the source of truth for sellable stock. It holds counts per warehouse and the bin and shelf of each unit. Bin and shelf are for the internal team only. It is hosted on the Seller Pundit marketplace host (`marketplaces.sellerpundit.com`).
+- **Omnicore** (the RealTrack platform, `app.omnicoreholding.com`) publishes listings to eBay. It keeps a mirror of SalvageOS counts for eBay quantities.
+- **PartsBazar360** sells to buyers, sends paid orders to SalvageOS, and mirrors stock and fulfilment status from SalvageOS.
+
+Today PartsBazar360 has no link to either fulfilment path. Stock enters through the Omnicore published-listings feed, which is read-only for us. Fulfilment is manual: an operator updates a SellerOrder through the admin PATCH endpoint.
+
+## Decisions
+
+1. **SalvageOS is the sellable-stock authority.** When SalvageOS and Omnicore disagree about a count, SalvageOS wins. Omnicore's count never approves or blocks a PartsBazar360 sale. *(Confirmed by SalvageOS: "SalvageOS is the source of truth for stock.")*
+2. **Omnicore is a mirror.** SalvageOS pushes every count change to Omnicore so eBay listings stay accurate.
+3. **Stock is reserved at payment, not at checkout.** Paid orders go to SalvageOS, which reserves stock when it accepts them. *(Confirmed by SalvageOS: "Stock is reserved immediately.")*
+4. **Orders are all-or-nothing.** If any line cannot be filled, SalvageOS refuses the whole order with 422 and reserves nothing. *(Confirmed.)* A paid order that SalvageOS refuses goes to the exception queue, and the refund path applies.
+5. **The push is automatic.** Payment success creates the fulfilment work. No operator action is needed to send the order to the warehouse.
+6. **Bin and shelf are internal only.** SalvageOS does not send bin or shelf in its order responses or webhooks. The stock-read endpoint returns `location` and `location_code`, which we store internally and never expose to buyers or sellers.
+7. **One order per seller shipment, keyed by SellerOrder ID.** The SalvageOS `orderId` is our SellerOrder ID. *(Proposed; open with SalvageOS. Their spec only says "your order id, max 100 characters".)*
+
+## Current state (verified in code)
+
+| Area | Where | What it does today |
+|---|---|---|
+| Order and SellerOrder | `apps/api/prisma/schema.prisma` | `Order` tracks payment. `SellerOrder` tracks fulfilment per seller, with one carrier and tracking number. `OrderItem` links to `sellerOfferId`. |
+| Payment success | `apps/api/src/modules/checkout/checkout.service.ts` (`SUCCEEDED` branch, around line 2069) | Releases cart reservations and sends notifications as fire-and-forget `void` calls. Nothing is queued for a warehouse. |
+| Manual fulfilment | `apps/api/src/modules/operations/operations.controller.ts` (line 443) | `PATCH /operations/seller-orders/:id/fulfillment`, for `ADMIN` and `FULFILLMENT_OPERATOR`. |
+| Transitions | `apps/api/src/modules/order/order-status.service.ts` | AWAITING_PAYMENT → PROCESSING → SHIPPED → DELIVERED. CANCELLED is allowed before shipping. |
+| Stock | `Inventory` (unique per warehouse and offer), `Warehouse` (has `externalKey`) | Quantity is written by the ingestion processor from the Omnicore feed (`ingestion.processor.ts`, around lines 771, 798, 1005, 1012). |
+| Cart reservation | `reservationService.releaseStock` in checkout | A cart-level hold, separate from any SalvageOS reservation. It must be reconciled with this design. |
+| Inbound fulfilment webhooks | none | The only inbound webhook is the payment webhook. No receiver for SalvageOS events exists. |
+| Shipments | none | No model for multiple parcels per SellerOrder. |
+| Omnicore access | RealTrack published-listings reader | Read-only (`published_listings.view`). The bridge writes listings to Omnicore, but nothing writes stock. |
+
+## Target flow
+
+### 1. Checkout availability
+
+Product pages, search and cart read counts that come from SalvageOS. They are kept current by the `inventory.updated` webhook. Omnicore counts are not used for availability.
+
+The SalvageOS spec has no stock-check endpoint before an order is placed. *(Open:* if checkout needs a pre-check, we ask SalvageOS for one. Until then, a stock problem surfaces as a 422 at payment.)
+
+For SalvageOS-managed offers, the Omnicore feed must stop writing `Inventory.quantity`. Otherwise each sync overwrites the SalvageOS count. Add a `quantitySource` value to `Inventory` (`SALVAGEOS` or `FEED`), and have the ingestion processor skip the quantity write when the source is `SALVAGEOS`.
+
+### 2. Payment success
+
+Inside the payment-success transaction, for each SellerOrder:
+
+1. Insert a `FulfilmentJob` row (status `PENDING`, `orderId` = SellerOrder ID).
+2. Commit. Do not call SalvageOS inside the transaction.
+
+A worker then calls `POST /partsbazar/orders` (under the `/api/v1` prefix shown in the Postman collection) with the order, lines (`sku` = SalvageOS SKU, `quantity`, `unitPrice`, `lineItemId` = our OrderItem ID), the ship-to address and the totals.
+
+| SalvageOS response | Meaning | What we do |
+|---|---|---|
+| 201 `allocated` | Order accepted, stock reserved | Store the order reference. Set the SellerOrder to `PROCESSING`. Job is `DONE`. |
+| 200 `idempotent: true` | Retry of an order already accepted | Same as 201. Stock is not reserved twice. |
+| 422 | An item is unknown or out of stock. Nothing created | Job moves to `EXCEPTION`, and the operations queue is notified. No automatic retry with the same payload. |
+| 400 | Invalid payload | Job moves to `EXCEPTION`. This is a bug in our payload, so it needs a fix before retry. |
+| 500 | Server error | Retry with backoff. Safe, because of the idempotent `orderId`. |
+| 503 | Integration not switched on yet | Job stays `PENDING`. Not an error. |
+| 401 | Wrong or missing key | Alert. Do not retry until the key is fixed. |
+| 429 | Rate limit | Wait for `Retry-After`, then retry. |
+
+Rate limit for this call: 60 per minute.
+
+### 3. Status tracking
+
+SalvageOS sends status by webhook (see *Webhooks*). Our SellerOrder status is set from these events:
+
+| SalvageOS event | SellerOrder status | Extra data |
+|---|---|---|
+| `order.allocated`, `order.picking`, `order.packed` | PROCESSING | none |
+| `order.shipped` | SHIPPED | `carrier`, `trackingNumber`, `shippedAt` |
+| `order.delivered` | DELIVERED | none |
+| `order.cancelled` | CANCELLED | none |
+
+Status changes go through `OrderStatusService`, so the existing transition rules still apply. Events can arrive more than once and out of order, so each event is deduplicated on `X-Event-Id`, and the status is checked before it is applied.
+
+A polling job calls `GET /partsbazar/orders/{orderId}` (300 per minute) for any order without a webhook update within a set interval. This catches missed webhooks. The response includes `history`, which we store for audit.
+
+Buyer notifications reuse the existing `OrderNotificationService` shipment and delivery events.
+
+### 4. Cancellation and refund
+
+`POST /partsbazar/orders/{orderId}/cancel` (60 per minute) cancels the order and returns the stock.
+
+| Response | Meaning | What we do |
+|---|---|---|
+| 200 `cancelled` | Cancelled, stock returned | Mark the SellerOrder `CANCELLED`. |
+| 200 `idempotent: true` | Already cancelled | Same as above. |
+| 404 | Order unknown | Investigate. |
+| 409 | Already shipped. Cannot be cancelled | Refund path. An operator confirms the refund. |
+
+An order can be cancelled up to and including `packed`.
+
+### 5. eBay sales
+
+A sale on eBay reaches Omnicore first. Omnicore must send that sale to SalvageOS, which decrements its count. The SalvageOS spec does not cover this path. *(Open:* the sale is not rejected, because it has already happened on eBay. If the count goes below zero, SalvageOS flags it for review. The `stock.negative` event proposed earlier is not in the spec.)
+
+### 6. Reconciliation
+
+A nightly job compares SalvageOS counts with Omnicore counts for each mapped item. The count source is `GET /irtza/salvage-parts` (100 per page by default, up to 500). Any difference is logged, and differences above a threshold raise an alert. SalvageOS wins any mismatch.
+
+## Webhooks from SalvageOS (to be built)
+
+We need an HTTPS POST endpoint for SalvageOS events. Its URL is not yet known, because the receiver does not exist. Proposed: `https://<PartsBazar360 API host>/api/v1/webhooks/salvageos`.
+
+Verification (from the spec):
+
+- Headers: `X-Event-Id` (unique, for deduplication), `X-Event-Type` (for example `order.shipped`), `X-Timestamp` (Unix seconds), `X-Signature` (`sha256=<hex>`).
+- Signature: `hex(HMAC-SHA256(secret, X-Timestamp + "." + rawRequestBody))`. Verify against the raw body exactly as received.
+- Reject any event whose timestamp is more than 5 minutes old.
+- The secret comes from SalvageOS through a secure channel, not chat.
+
+Behaviour:
+
+- Reply with any 2xx within 10 seconds. Do the processing after the reply, from a queue.
+- Anything other than 2xx is retried by SalvageOS at 1 min, 5 min, 15 min, 1 h, 3 h, 6 h and 12 h, about 22 hours in total. After that the event is dropped, so the polling job in section 3 is the backstop.
+
+Events:
+
+| Type | Data |
+|---|---|
+| `order.allocated`, `order.picking`, `order.packed`, `order.delivered`, `order.cancelled` | `orderId`, `status` |
+| `order.shipped` | `orderId`, `status`, `carrier`, `trackingNumber`, `shippedAt` |
+| `inventory.updated` | `items`: list of `{ sku, stock }`, up to 500 per event. `stock` is the absolute count. The same SKU can repeat with no change, so treat `stock` as the value to store. |
+
+## Data model (proposed)
+
+| Model | Purpose |
+|---|---|
+| `ExternalItemLink` | Maps our SKU (SellerOffer) to the SalvageOS SKU and, for eBay, the Omnicore listing ID. |
+| `FulfilmentJob` | Outbox for outbound work: status (`PENDING`, `DONE`, `EXCEPTION`), attempts, last error, `orderId`, next attempt time. |
+| `WebhookEvent` | Inbound log, unique on `X-Event-Id`: type, payload, received and processed times. Used for deduplication. |
+| `FulfilmentAllocation` | Per OrderItem: SalvageOS order reference, status, and the internal `location` and `location_code` (never exposed). |
+| `Shipment` | One row per parcel. Needed only if SalvageOS ever ships one order in several parcels. *(Open.)* |
+| `Inventory.quantitySource` | `SALVAGEOS` or `FEED`. Controls whether the Omnicore feed may write the count. |
+
+## Integration contracts
+
+### SalvageOS (we call it)
+
+Base URL `https://marketplaces.sellerpundit.com/` (SalvageOS sends the host). Every request has `x-api-key` and `Content-Type: application/json`. The key is specific to PartsBazar360.
+
+| Purpose | Endpoint | Limit |
+|---|---|---|
+| Create order | `POST /partsbazar/orders` | 60/min |
+| Cancel order | `POST /partsbazar/orders/{orderId}/cancel` | 60/min |
+| Get order | `GET /partsbazar/orders/{orderId}` | 300/min |
+| Stock per SKU (reconciliation, initial load) | `GET /irtza/salvage-parts?sku=&page=&limit=` | — |
+
+Common errors: 401 (wrong or missing key), 500 (retry is safe), 503 (integration not switched on yet), 429 (wait for `Retry-After`).
+
+### SalvageOS (it calls us)
+
+See *Webhooks from SalvageOS* above.
+
+### Omnicore (we ask it for)
+
+- A quantity update endpoint per listing, called by SalvageOS (or by us on its behalf), so the eBay quantity follows SalvageOS.
+- A webhook or feed for sales that happen on eBay, so SalvageOS can decrement its count.
+- Confirmation of which Omnicore listing maps to which SKU.
+
+### Out of scope
+
+The Irtza product push (`POST /irtza/products`, which sends product listings to Seller Pundit after enrichment) is a separate integration with its own doc. It is not part of fulfilment.
+
+## Failure modes
+
+| Failure | Handling |
+|---|---|
+| SalvageOS unavailable at payment | Job stays `PENDING` and retries with backoff. An alert fires after a set number of attempts. The buyer is not affected. |
+| SalvageOS returns 422 (out of stock or unknown SKU) | Job moves to `EXCEPTION`. The paid order needs an operator decision, typically a refund. |
+| SalvageOS returns 400 | Job moves to `EXCEPTION`. Our payload is wrong, so it is fixed before any retry. |
+| Webhook missed or receiver down | SalvageOS retries for about 22 hours. The polling job catches any status change still missing after that. |
+| Webhook received out of order | Deduplicated on `X-Event-Id`. The status is checked before it is applied. |
+| Omnicore update fails | Retried in the background. The sale is not blocked. |
+| Counts disagree | SalvageOS wins. Reconciliation logs the difference. |
+
+## Security
+
+- The SalvageOS spec and the Irtza doc each show a live-looking API key in the text. Treat both keys as exposed. Rotate them if they are live, and do not paste keys into PDFs, chat or this doc.
+- The webhook secret is shared only through a secure channel.
+- Verify the sender's identity before sending technical details, as recorded in the WhatsApp correspondence.
+
+## Open decisions
+
+1. **Order granularity.** Confirm that `orderId` is our SellerOrder ID, one per seller shipment, and that SalvageOS does not need one order per checkout.
+2. **Multi-warehouse and multi-parcel.** The spec shows one carrier and one tracking number per order. Can one order span several SalvageOS warehouses, and can it ship in several parcels?
+3. **Negative counts.** SalvageOS has not confirmed a `stock.negative` event. Ask for one, or agree that we detect negative stock from `inventory.updated`.
+4. **Pre-checkout stock check.** The spec has no stock-check endpoint. Decide whether checkout needs one.
+5. **Cart reservation.** The existing cart reservation must be reconciled with SalvageOS's reserve-at-payment model.
+6. **Omnicore write path.** Confirm the quantity update endpoint and the eBay sale feed.
+
+## Rollout
+
+1. Reply to SalvageOS with the open questions above. Get the webhook secret through a secure channel.
+2. Build the `WebhookEvent` receiver and the signature check, behind a feature flag, with tests for signature failure, replay and duplicates.
+3. Add the outbox, the order worker and the exception queue, for one seller first. Keep SalvageOS's 503 handling as a "not switched on" state.
+4. Switch the flagged seller's offers to `quantitySource = SALVAGEOS`, then verify counts against `GET /irtza/salvage-parts` for one warehouse.
+5. Turn on automatic push for that seller, then extend to other sellers.
+
+## Not yet verified
+
+- SalvageOS's production base URL and the `/api/v1` prefix. The spec gives `marketplaces.sellerpundit.com`, and the Postman collection uses `/api/v1`.
+- Omnicore's write endpoints. The current credentials are read-only.
+- Whether any SalvageOS integration already exists outside this repository. None was found in `F:\apps`.

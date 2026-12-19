@@ -1,6 +1,22 @@
 # Decision log
 
-**Last reviewed:** 2026-12-05
+**Last reviewed:** 2026-12-19
+
+## 2026-12-19 — SalvageOS spec confirms reserve-at-payment and all-or-nothing orders
+
+**Decision:** SalvageOS reserves stock when it accepts a paid order (`POST /partsbazar/orders`). If any line cannot be filled, it refuses the whole order with 422 and reserves nothing. PartsBazar360 sends orders to SalvageOS and receives status and inventory changes by webhook. The event names and signature rules are SalvageOS's, as set out in [[SALVAGEOS_FULFILMENT_DESIGN]].
+
+**Why:** SalvageOS's API spec was received on 2026-12-19 and is the other side of the contract. It answers two open questions in the design: when stock is reserved, and whether partial orders are allowed.
+
+**Revisit when:** SalvageOS confirms the order granularity, multi-warehouse and multi-parcel handling, and negative-stock events.
+
+## 2026-12-18 — SalvageOS decides sellable stock; Omnicore mirrors it
+
+**Decision:** SalvageOS is the authority for sellable counts. Its counts gate checkout and paid orders, and it wins any mismatch with Omnicore. Omnicore receives SalvageOS counts as a mirror for eBay listings. Payment success creates an outbox job that submits the SellerOrder to SalvageOS automatically, with the SellerOrder ID as the idempotency key. Bin and shelf locations stay internal.
+
+**Why:** SalvageOS holds the warehouse and bin detail for the physical units. Two systems holding counts need one rule for conflicts, and the warehouse system is the one that can prove what is on the shelf.
+
+**Revisit when:** SalvageOS's API has been checked against the contracts in [[SALVAGEOS_FULFILMENT_DESIGN]], or when the reserve-at-checkout versus reserve-at-payment question is decided.
 
 ## 2026-12-05 — Publish the return policy in structured data; keep shipping unstated
 
