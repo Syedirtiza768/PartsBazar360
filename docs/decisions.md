@@ -549,6 +549,16 @@ data change. Identifier matching stays exact apart from separators and case; not
 stage B). The part-level `conditions` roll-up and `normalizedPartNumbers` should be filled by
 the next legacy reindex either way.
 
+## 2026-12-10 — RealTrack listing sync fixed; Salvage offers reconciled against a fresh full sync
+
+**RealTrack side (repo `realtrackapp`, main `ac72b31b`, recorded in its own decisions.md).** The full sync had not run since late October, because its schedule collided with the delta, and the delta request was invalid for eBay. So RealTrack never marked ended listings. The fix was deployed 2026-12-10 00:00 UTC with the delta `off` and the full sync weekly (Sunday 03:00). A manual full sync of Salvage Auto Parts completed: eBay had 90,155 live listings, and 68,988 stale mirror rows were marked ended. **Blackline's full sync runs the RealTrack backend out of memory** (1,280 MB Node heap; it crashed and restarted twice). The job was removed, and Blackline is still stale until the sync handles one page at a time.
+
+**PartsBazar side.** All 27,606 active SAL offers were matched to the freshly synced Salvage account: 10,122 by `sourceKey` listing id and the other 17,484 by `CanonicalPart.ebayItemId`, because their listing ids no longer exist after the Nov 18 account merge. 18,664 are live on eBay US. 3,073 whose eBay US listing is ended or out of stock (spot-checked: "ended by the seller… no longer available") and that are not 2026-12-07 re-listings were set `INACTIVE`, removing about $661k of listings. 5,869 Dec-7 re-listings whose eBay US listing is not live stay on sale under that day's policy. Backup: `/home/ubuntu/backups/realtrack-sync-salvage-20261210/` (`sal_offers_before.csv`, `sal_hide.csv`). SearchOutbox `reason = realtrack-full-sync-salvage-2026-12-10`. The 3,071 parts were bulk-deleted from the legacy `canonical_parts` and their PDPs purged. Both indexes now hold 106,671 parts, equal to the active set. BLK offers were not reconciled, because the Blackline mirror is still stale. Backup: `/home/ubuntu/backups/ebay-price-sync-20261210/mirror_offers_before.csv`. SearchOutbox `reason = ebay-price-sync-2026-12-10`.
+
+**Findings left as they are:** the $93.99 "placeholder" is the real eBay price on 13,221 of 13,276 matched listings, so PartsBazar mirrors eBay correctly and any repricing has to happen on eBay. 2,186 of the 2,544 duplicate copies more than 2× apart in price carry the same prices on eBay. Of the 3,234 offers that are ended or out of stock on eBay US, 3,068 are the 2026-12-07 re-listings for stock on other eBay sites, and 166 are not.
+
+**Revisit when:** the pull ingestion (`ingestion.processor.ts`) still stores `listing.price` as USD (`MARKETPLACE_CURRENCY`) whatever the listing's currency, so the 1,870 converted offers revert when their eBay listings next sync. It should convert by the listing currency, or skip non-USD listings the way the push path does (`realtrack-publish.validation.ts`).
+
 ## 2026-12-08 — Storefront retheme via buyer-only token overrides, not the shared preset
 
 **Decision:** the luxury "Atelier" redesign of the buyer storefront overrides tokens in
@@ -602,6 +612,16 @@ For this reason the back-office portals don't load it.
 **Revisit when:** ChatGPT conversions should be sent server-side (Conversions
 API, reuse `event_id`). The `debug: true` flag from Ads Manager was removed
 the same day, once live events were confirmed.
+
+## 2026-12-07 — Re-list used stock that is in stock on any eBay site, one offer per item
+
+**Decision:** 12,864 Blackline and Salvage `SellerOffer` rows that had been set `INACTIVE` (mostly by the August–November RealTrack reconciliations) were set back to `ACTIVE` on prod. Each one is the single English-titled offer chosen for a physical item that the 2026-11-30 eBay exports show with stock of 1 or more on at least one eBay site (US, UK, AU, DE, …). Offers whose part already has an active offer from the same seller or from Superior were left off. SearchOutbox rows carry `reason = ebay-resync-2026-12-07`, and the legacy `canonical_parts` index was refreshed with the upsert-only reindex.
+
+**Why:** The reconciliations treat the eBay **US** active-listings report as the only source of truth. A used part that is now listed only on eBay UK or AU, or whose US listing was relisted under a new item id that RealTrack never imported, is still physical stock in the warehouse, but it was hidden from PartsBazar360 buyers. Picking one offer per item and keeping English titles only preserves the August cleanups (duplicate offers, translated eBay Mag copies).
+
+**Undo:** `/home/ubuntu/backups/ebay-resync-20261207/offers_before.csv` (id, status, updatedAt before the change) on the prod host. Set those ids back to `INACTIVE` and reindex.
+
+**Revisit when:** Someone re-runs `reconcile-active-listings` or `reconcile-realtrack-reports` with `CONFIRM`/apply. Both will switch these offers off again, because they are not in the US report. Those scripts need a "stock on any eBay site" source before they run again.
 
 ## 2026-12-06 — Offer cash on delivery in the UAE; confirm the order without payment
 

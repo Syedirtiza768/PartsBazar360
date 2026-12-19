@@ -1,6 +1,6 @@
 # Buyer search and navigation: audit and plan
 
-**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is on `main` (commit `3456594`) and was deployed the same day. Slice 11 (suggestions for a partial part number) is on `main` (commit `9c0430c`) and was deployed the same day. Stage B slice B1 (the header's All / New / Used control) is on `main` (commit `05ceb88`) and was deployed on 2026-12-11. Slice B2 (a vehicle read out of the search) is on `main` (commit `eca0990`) and was deployed on 2026-12-12; the follow-up fix for origin words (commit `479ee5d`) was deployed the same day. The brand part of B2 (a product brand read out of the search) is on `main` (commit `5b6c9b1`) and was deployed on 2026-12-12. Step B0 (read-only database counts and nginx log read) was run on 2026-12-12; it changes the plan for B3 to B5 (section 8.10). The code for B3 (the v4 index builder, rebuild job and shadow write) was written on 2026-12-12 and is not committed or deployed; no index has been created. A read-only dry run built all 106,671 documents with no failures (section 7).
+**Date:** 2026-12-10 · **Status:** plan approved by the owner on 2026-12-10. Step 0 is done. Slice 1 is on `main` (commit `13c1cf2`) and was deployed to production on 2026-12-10 (section 7). Slice 2 (vehicle picker and vehicle bar) is on `main` (commit `02ae76a`) and was deployed the same day. Slice 3 (honest no-match states) is on `main` (commit `e296870`) and was deployed the same day. Slice 4 (synonyms at query time) is on `main` (commit `b205f10`) and was deployed the same day. Slice 5 (brand and number labels) is on `main` (commit `feb14c5`) and was deployed the same day. Slice 6 (category page sort and empty state, search breadcrumbs) is on `main` (commit `5e5d18b`) and was deployed the same day. Slice 7 (home entry points and phone header) is on `main` (commit `6c8703f`) and was deployed the same day. Slice 8 (price sort across currencies) is on `main` (commit `ab54dbc`) and was deployed the same day. Slice 9 (price filter across currencies) is on `main` (commit `a875ed8`) and was deployed the same day. Slice 10 (condition words become the Condition filter) is on `main` (commit `3456594`) and was deployed the same day. Slice 11 (suggestions for a partial part number) is on `main` (commit `9c0430c`) and was deployed the same day. Stage B slice B1 (the header's All / New / Used control) is on `main` (commit `05ceb88`) and was deployed on 2026-12-11. Slice B2 (a vehicle read out of the search) is on `main` (commit `eca0990`) and was deployed on 2026-12-12; the follow-up fix for origin words (commit `479ee5d`) was deployed the same day. The brand part of B2 (a product brand read out of the search) is on `main` (commit `5b6c9b1`) and was deployed on 2026-12-12. Step B0 (read-only database counts and nginx log read) was run on 2026-12-12; it changes the plan for B3 to B5 (section 8.10). The code for B3 (the v4 index builder, rebuild job and shadow write) is on `main` (commit `e44d6df`) and was deployed to the API and the worker on 2026-12-12 with the shadow write off; no index has been created. A read-only dry run built all 106,671 documents with no failures (section 7).
 
 **What was audited:** the live storefront at `partsbazar360.com/buyer` and its API, on desktop (1024 px) and phone (375 px) widths. Code references are to `origin/main` at `46edc8c`, which is what production runs. The local checkout (`agent/realtrack-bridge-deploy-2026-08-17`) is 27 commits behind and was not used as the reference.
 
@@ -1253,7 +1253,7 @@ Not established: a 30-day total for the internal RealTrack route; why the index 
 manufacturer numbers reading "USED" when the database has 4,880 placeholders on visible parts;
 whether enrichment updates change indexed fields.
 
-### Slice B3, code: the v4 index builder and rebuild job (2026-12-12, not deployed)
+### Slice B3, code: the v4 index builder and rebuild job (code deployed 2026-12-12; no index yet)
 
 Code only. No index was created, nothing was deployed, and no production data was changed. The
 production database was read once, read-only, for the dry run below.
@@ -1383,7 +1383,26 @@ Evidence in `tmp/search-nav-audit-2026-12-10/`: `b3-bundle-dryrun.js`, `b3-bundl
 `b3-parity-selftest.json`, `b3-parity-selftest-out.txt`, `b3-parity-audit.json`,
 `b3-dryrun-3000-out.txt`, `b3-dryrun-all-out.txt`.
 
-Order from here, each step its own approval: ~~dry run (read-only)~~ done → deploy the API and worker →
+**Deployed 2026-12-12** with `./update.sh api worker` (commit `e44d6df`; log
+`/home/ubuntu/deploy-search-nav-b3.log`). The shadow write flag is not set in either container,
+no index was created and no data was changed. The worker was restarted for the first time since
+2026-12-09, so it now also runs the search read-path commits made since then; none of them
+changes what the worker writes. Its enrichment queue resumed within half a minute.
+
+Checked afterwards:
+
+- Server on `e44d6df`; API healthy; worker up, its outbox runner started, no errors in either
+  log in the first minutes.
+- Indexes and alias exactly as before: `canonical_parts` 213,461 and `canonical_parts_v3`
+  213,462 stored documents, `parts_search` → `canonical_parts_v3`. There is no
+  `canonical_parts_v4`.
+- The rebuild CLI is in the API image and stops on a bad argument before connecting to anything.
+- The 102 audit searches against the live site (`o1-afterB3.json`): all 200, none over 1.5 s,
+  every total and first page identical to the run before this deploy.
+- The storefront responds; a search response carries no seller id, name, SKU or feed tag; the
+  staff route `/api/v1/search` answers.
+
+Order from here, each step its own approval: ~~dry run (read-only)~~ done → ~~deploy the API and worker~~ done →
 create the index and run the job in a standalone container → turn the shadow write on →
 catch-up → comparison report → B4.
 
