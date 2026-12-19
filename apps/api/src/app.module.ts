@@ -27,6 +27,7 @@ import { PaymentLinkModule } from './modules/payment-links/payment-link.module';
 import { RealtrackPublishModule } from './modules/realtrack-publish/realtrack-publish.module';
 import { AdvertisingModule } from './modules/advertising/advertising.module';
 import { AdminListingsModule } from './modules/admin-listings/admin-listings.module';
+import { SalvageOsWebhookModule } from './modules/salvageos-webhooks/salvageos-webhook.module';
 
 @Module({
   imports: [
@@ -60,6 +61,7 @@ import { AdminListingsModule } from './modules/admin-listings/admin-listings.mod
     PaymentLinkModule,
     RealtrackPublishModule,
     AdminListingsModule,
+    SalvageOsWebhookModule,
     AdvertisingModule,
   ],
   controllers: [AppController],

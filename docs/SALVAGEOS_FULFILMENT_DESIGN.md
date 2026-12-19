@@ -1,7 +1,7 @@
 # SalvageOS fulfilment and stock design
 
 **Last reviewed:** 2026-12-19
-**Status:** Partly confirmed. SalvageOS's API spec (`SalvageOS <-> PartsBazar360 API Specification`, received 2026-12-19) confirms the order endpoints, webhook events and rules in this note. Items marked *open* are still unconfirmed. Nothing is built yet.
+**Status:** Partly confirmed. SalvageOS's API spec (`SalvageOS <-> PartsBazar360 API Specification`, received 2026-12-19) confirms the order endpoints, webhook events and rules in this note. Items marked *open* are still unconfirmed. Built so far: the signed webhook receiver, off by default. Not built: the order sender, event processing, the stock mirror and the status sync.
 
 ## Context
 
@@ -107,9 +107,15 @@ A sale on eBay reaches Omnicore first. Omnicore must send that sale to SalvageOS
 
 A nightly job compares SalvageOS counts with Omnicore counts for each mapped item. The count source is `GET /irtza/salvage-parts` (100 per page by default, up to 500). Any difference is logged, and differences above a threshold raise an alert. SalvageOS wins any mismatch.
 
-## Webhooks from SalvageOS (to be built)
+## Webhooks from SalvageOS (receiver built, off by default)
 
-We need an HTTPS POST endpoint for SalvageOS events. Its URL is not yet known, because the receiver does not exist. Proposed: `https://<PartsBazar360 API host>/api/v1/webhooks/salvageos`.
+The receiver is in `apps/api/src/modules/salvageos-webhooks/`. It is off unless `SALVAGEOS_WEBHOOKS_ENABLED=true` and `SALVAGEOS_WEBHOOK_SECRET` is set. Otherwise it answers 503.
+
+- **URL:** `POST https://partsbazar360.com/api/webhooks/salvageos`. Nginx strips the `/api` prefix, so the Nest route is `/webhooks/salvageos`.
+- **What it does now:** verifies the signature, rejects stale timestamps, checks the body type against `X-Event-Type`, and stores the event in `SalvageOsWebhookEvent`. A redelivered `X-Event-Id` is stored once and returns `duplicate: true`.
+- **Not built yet:** processing stored events into orders and stock. Those rows stay `RECEIVED`.
+
+Verification (from the spec):
 
 Verification (from the spec):
 

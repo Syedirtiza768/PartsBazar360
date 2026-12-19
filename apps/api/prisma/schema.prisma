@@ -1200,6 +1200,22 @@ model AuditEvent {
   @@index([canonicalPartId])
 }
 
+/// Inbound SalvageOS webhook log. `eventId` is SalvageOS's X-Event-Id, so a
+/// redelivered event hits the unique constraint and is ignored. Processing
+/// runs after the row is stored, so the HTTP reply stays fast.
+model SalvageOsWebhookEvent {
+  id          String    @id @default(uuid())
+  eventId     String    @unique
+  eventType   String
+  payload     Json
+  status      String    @default("RECEIVED") // RECEIVED, PROCESSED, FAILED
+  lastError   String?
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([status, receivedAt])
+}
+
 model SearchOutbox {
   id          String    @id @default(uuid())
   entityType  String    @default("CanonicalPart")
