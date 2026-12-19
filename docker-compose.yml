@@ -142,6 +142,15 @@ services:
       ENRICHMENT_MEDIA_DIR: /app/data/enrichment
       SCHEMA_MODE: ${SCHEMA_MODE:-migrate}
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      # SalvageOS (off by default). api: webhook receiver and the admin page's
+      # status summary. See docs/SALVAGEOS_FULFILMENT_DESIGN.md.
+      SALVAGEOS_WEBHOOKS_ENABLED: ${SALVAGEOS_WEBHOOKS_ENABLED:-false}
+      SALVAGEOS_WEBHOOK_SECRET: ${SALVAGEOS_WEBHOOK_SECRET:-}
+      SALVAGEOS_ORDERS_ENABLED: ${SALVAGEOS_ORDERS_ENABLED:-false}
+      SALVAGEOS_API_URL: ${SALVAGEOS_API_URL:-}
+      SALVAGEOS_API_KEY: ${SALVAGEOS_API_KEY:-}
+      SALVAGEOS_SELLER_IDS: ${SALVAGEOS_SELLER_IDS:-}
+      SALVAGEOS_ORDERS_SINCE: ${SALVAGEOS_ORDERS_SINCE:-}
     volumes:
       - enrichment_media:/app/data/enrichment
     healthcheck:
@@ -237,6 +246,14 @@ services:
       SENDGRID_FROM_NAME: ${SENDGRID_FROM_NAME:-PartsBazar360}
       ADMIN_APP_URL: ${ADMIN_APP_URL:-https://partsbazar360.com/admin}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-info@partsbazar360.com}
+      # SalvageOS (off by default). worker: applies stored events, sends orders
+      # and cancellations, applies stock. The webhook secret is api-only.
+      SALVAGEOS_WEBHOOKS_ENABLED: ${SALVAGEOS_WEBHOOKS_ENABLED:-false}
+      SALVAGEOS_ORDERS_ENABLED: ${SALVAGEOS_ORDERS_ENABLED:-false}
+      SALVAGEOS_API_URL: ${SALVAGEOS_API_URL:-}
+      SALVAGEOS_API_KEY: ${SALVAGEOS_API_KEY:-}
+      SALVAGEOS_SELLER_IDS: ${SALVAGEOS_SELLER_IDS:-}
+      SALVAGEOS_ORDERS_SINCE: ${SALVAGEOS_ORDERS_SINCE:-}
     volumes:
       - enrichment_media:/app/data/enrichment
     depends_on:

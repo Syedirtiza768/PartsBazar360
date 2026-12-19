@@ -107,6 +107,33 @@ A sale on eBay reaches Omnicore first. Omnicore must send that sale to SalvageOS
 
 A nightly job compares SalvageOS counts with Omnicore counts for each mapped item. The count source is `GET /irtza/salvage-parts` (100 per page by default, up to 500). Any difference is logged, and differences above a threshold raise an alert. SalvageOS wins any mismatch.
 
+## Deploying and switching on
+
+**Migrations do not run on their own in production.** The server's `.env` sets `SCHEMA_MODE=skip`, so the API container starts without `prisma migrate deploy`. The new code reads the new `Inventory` columns in ordinary stock queries, so it must not start before the migrations are applied. They only add tables and columns, so the running code is unaffected when they run first.
+
+On the server (`/home/ubuntu/PartsBazar360`, as `ubuntu`, without sudo):
+
+```sh
+C="docker compose -f docker-compose.yml -f docker-compose.private-images.yml"
+git pull --ff-only
+$C build api worker admin-portal
+# Review what will be applied: every pending migration on main, not only SalvageOS.
+$C run --rm --no-deps api npx prisma migrate status
+$C run --rm --no-deps api npx prisma migrate deploy
+./update.sh api worker admin-portal
+curl -sL -o /dev/null -w "%{http_code}\n" https://partsbazar360.com/buyer/
+```
+
+The API image's start command is `CMD ["./docker-entrypoint.sh"]`, with no `ENTRYPOINT`, so `run … npx prisma …` runs Prisma instead of the server.
+
+After the deploy, everything stays off. Open `/salvageos` in the admin portal to check the page loads and every switch shows "off".
+
+**Switching on**, in this order, each in the server's root `.env` (`docker-compose.yml` already passes these to the `api` and `worker` containers), followed by `./update.sh api worker`:
+
+1. Status updates: `SALVAGEOS_WEBHOOK_SECRET` (from SalvageOS, through a secure channel) and `SALVAGEOS_WEBHOOKS_ENABLED=true`. Give SalvageOS `https://partsbazar360.com/api/webhooks/salvageos`.
+2. Stock: `SALVAGEOS_SELLER_IDS` (our Seller ids whose stock SalvageOS holds). Only after SalvageOS confirms that `SellerOffer.sellerSku` is their SKU.
+3. Orders: `SALVAGEOS_API_URL`, `SALVAGEOS_API_KEY`, `SALVAGEOS_ORDERS_SINCE` (the switch-on time, so nothing older is sent) and `SALVAGEOS_ORDERS_ENABLED=true`. Only after the postal code and COD questions are answered.
+
 ## Order sender (built, off by default)
 
 `SalvageOsOrderRunner` runs every 15 seconds in the worker process. It is off unless `SALVAGEOS_ORDERS_ENABLED=true` and `SALVAGEOS_API_URL`, `SALVAGEOS_API_KEY`, `SALVAGEOS_SELLER_IDS` and `SALVAGEOS_ORDERS_SINCE` are all set.
