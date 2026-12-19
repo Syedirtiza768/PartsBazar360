@@ -1220,19 +1220,26 @@ model SalvageOsWebhookEvent {
 /// One row per seller order sent to SalvageOS. `sellerOrderId` is also the
 /// SalvageOS `orderId`, so a retry can never create a second warehouse order.
 model SalvageOsOrderJob {
-  id               String    @id @default(uuid())
-  sellerOrderId    String    @unique
-  status           String    @default("PENDING") // PENDING, SENT, EXCEPTION
-  attempts         Int       @default(0)
-  lastError        String?
-  lastHttpStatus   Int?
-  salvageOsOrderId String?
-  nextAttemptAt    DateTime  @default(now())
-  sentAt           DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  id                  String    @id @default(uuid())
+  sellerOrderId       String    @unique
+  status              String    @default("PENDING") // PENDING, SENT, EXCEPTION, SKIPPED
+  attempts            Int       @default(0)
+  lastError           String?
+  lastHttpStatus      Int?
+  salvageOsOrderId    String?
+  nextAttemptAt       DateTime  @default(now())
+  sentAt              DateTime?
+  /// Cancellation in SalvageOS after the order was cancelled or refunded here.
+  cancelStatus        String? // PENDING, DONE, REFUSED (already shipped), FAILED
+  cancelAttempts      Int       @default(0)
+  cancelError         String?
+  cancelNextAttemptAt DateTime?
+  cancelledAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   @@index([status, nextAttemptAt])
+  @@index([cancelStatus, cancelNextAttemptAt])
 }
 
 model SearchOutbox {

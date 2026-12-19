@@ -29,7 +29,7 @@ export function readSalvageOsOrderConfig(
 }
 
 type JobUpdate = {
-  status: 'PENDING' | 'SENT' | 'EXCEPTION';
+  status: 'PENDING' | 'SENT' | 'EXCEPTION' | 'SKIPPED';
   lastHttpStatus: number | null;
   lastError: string | null;
   nextAttemptAt?: Date;
@@ -80,15 +80,61 @@ export function decideJobUpdate(
     };
   }
 
-  const delayMs =
-    status === 429 && response.retryAfterSeconds
-      ? response.retryAfterSeconds * 1000
-      : Math.min(60 * 60_000, 60_000 * 2 ** Math.max(0, attempts - 1));
+  const delayMs = retryDelayMs(response, attempts);
   return {
     status: 'PENDING',
     lastHttpStatus: status || null,
     lastError: detail,
     nextAttemptAt: new Date(now.getTime() + delayMs),
+  };
+}
+
+/** 429 waits Retry-After; anything else waits 1, 2, 4… minutes, capped at an hour. */
+function retryDelayMs(response: SalvageOsResponse, attempts: number): number {
+  return response.status === 429 && response.retryAfterSeconds
+    ? response.retryAfterSeconds * 1000
+    : Math.min(60 * 60_000, 60_000 * 2 ** Math.max(0, attempts - 1));
+}
+
+type CancelUpdate = {
+  cancelStatus: 'PENDING' | 'DONE' | 'REFUSED' | 'FAILED';
+  cancelError: string | null;
+  cancelNextAttemptAt?: Date;
+  cancelledAt?: Date;
+};
+
+/** What to do after asking SalvageOS to cancel an order. */
+export function decideCancelUpdate(
+  response: SalvageOsResponse,
+  attempts: number,
+  now: Date,
+): CancelUpdate {
+  const status = response.status;
+  if (status === 200) {
+    return { cancelStatus: 'DONE', cancelError: null, cancelledAt: now };
+  }
+  const detail = describe(response);
+  if (status === 409) {
+    return {
+      cancelStatus: 'REFUSED',
+      cancelError: `SalvageOS has already shipped it; arrange a return. ${detail}`,
+    };
+  }
+  if (status >= 400 && status < 500 && status !== 401 && status !== 429) {
+    return { cancelStatus: 'FAILED', cancelError: detail };
+  }
+  if (attempts >= MAX_ATTEMPTS) {
+    return {
+      cancelStatus: 'FAILED',
+      cancelError: `Gave up after ${attempts} attempts. Last error: ${detail}`,
+    };
+  }
+  return {
+    cancelStatus: 'PENDING',
+    cancelError: detail,
+    cancelNextAttemptAt: new Date(
+      now.getTime() + retryDelayMs(response, attempts),
+    ),
   };
 }
 
@@ -152,9 +198,12 @@ export class SalvageOsOrderSender {
   }
 
   /** Sends jobs whose next attempt is due. */
-  async sendDue(
-    limit = 20,
-  ): Promise<{ sent: number; retrying: number; exceptions: number }> {
+  async sendDue(limit = 20): Promise<{
+    sent: number;
+    retrying: number;
+    exceptions: number;
+    skipped: number;
+  }> {
     const now = new Date();
     const jobs = await this.prisma.salvageOsOrderJob.findMany({
       where: { status: 'PENDING', nextAttemptAt: { lte: now } },
@@ -162,7 +211,7 @@ export class SalvageOsOrderSender {
       take: limit,
     });
 
-    const totals = { sent: 0, retrying: 0, exceptions: 0 };
+    const totals = { sent: 0, retrying: 0, exceptions: 0, skipped: 0 };
     for (const job of jobs) {
       const attempt = job.attempts + 1;
       // Claim: bump attempts and hide the job briefly from other runners.
@@ -182,12 +231,103 @@ export class SalvageOsOrderSender {
       });
 
       if (update.status === 'SENT') totals.sent++;
+      else if (update.status === 'SKIPPED') totals.skipped++;
       else if (update.status === 'EXCEPTION') {
         totals.exceptions++;
         this.logger.warn(
           `SalvageOS order ${job.sellerOrderId} needs attention: ${update.lastError}`,
         );
       } else totals.retrying++;
+    }
+    return totals;
+  }
+
+  /**
+   * Flags sent orders for cancellation in SalvageOS when they were cancelled
+   * here, or when their order was cancelled or refunded before shipping.
+   * Looks only at seller orders changed in the last 30 days.
+   */
+  async markCancellations(config: SalvageOsOrderConfig): Promise<number> {
+    const now = new Date();
+    const cancelled = await this.prisma.sellerOrder.findMany({
+      where: {
+        sellerId: { in: config.sellerIds },
+        createdAt: { gte: config.since },
+        updatedAt: { gte: new Date(now.getTime() - 30 * 24 * 60 * 60_000) },
+        OR: [
+          { status: SellerOrderStatus.CANCELLED },
+          {
+            status: {
+              in: [
+                SellerOrderStatus.AWAITING_PAYMENT,
+                SellerOrderStatus.PROCESSING,
+              ],
+            },
+            parentOrder: {
+              status: { in: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] },
+            },
+          },
+        ],
+      },
+      select: { id: true },
+      take: 500,
+    });
+    if (cancelled.length === 0) return 0;
+    const result = await this.prisma.salvageOsOrderJob.updateMany({
+      where: {
+        sellerOrderId: { in: cancelled.map((c) => c.id) },
+        status: 'SENT',
+        cancelStatus: null,
+      },
+      data: { cancelStatus: 'PENDING', cancelNextAttemptAt: now },
+    });
+    return result.count;
+  }
+
+  /** Sends due cancellations to SalvageOS. */
+  async sendCancellations(limit = 20): Promise<{
+    cancelled: number;
+    refused: number;
+    failed: number;
+    retrying: number;
+  }> {
+    const now = new Date();
+    const jobs = await this.prisma.salvageOsOrderJob.findMany({
+      where: { cancelStatus: 'PENDING', cancelNextAttemptAt: { lte: now } },
+      orderBy: { cancelNextAttemptAt: 'asc' },
+      take: limit,
+    });
+    const totals = { cancelled: 0, refused: 0, failed: 0, retrying: 0 };
+    for (const job of jobs) {
+      const attempt = job.cancelAttempts + 1;
+      const claim = await this.prisma.salvageOsOrderJob.updateMany({
+        where: {
+          id: job.id,
+          cancelStatus: 'PENDING',
+          cancelAttempts: job.cancelAttempts,
+        },
+        data: {
+          cancelAttempts: attempt,
+          cancelNextAttemptAt: new Date(now.getTime() + LEASE_MS),
+        },
+      });
+      if (claim.count !== 1) continue;
+
+      const response = await this.client.cancelOrder(job.sellerOrderId);
+      const update = decideCancelUpdate(response, attempt, new Date());
+      await this.prisma.salvageOsOrderJob.update({
+        where: { id: job.id },
+        data: update,
+      });
+      if (update.cancelStatus === 'DONE') totals.cancelled++;
+      else if (update.cancelStatus === 'PENDING') totals.retrying++;
+      else {
+        if (update.cancelStatus === 'REFUSED') totals.refused++;
+        else totals.failed++;
+        this.logger.warn(
+          `SalvageOS cancel for ${job.sellerOrderId} needs attention: ${update.cancelError}`,
+        );
+      }
     }
     return totals;
   }
@@ -220,11 +360,14 @@ export class SalvageOsOrderSender {
         lastError: 'Seller order no longer exists',
       };
     }
-    if (sellerOrder.status !== SellerOrderStatus.PROCESSING) {
+    if (
+      sellerOrder.status !== SellerOrderStatus.PROCESSING ||
+      sellerOrder.parentOrder.status !== OrderStatus.PAID
+    ) {
       return {
-        status: 'EXCEPTION',
+        status: 'SKIPPED',
         lastHttpStatus: null,
-        lastError: `Not sent: the seller order is ${sellerOrder.status}`,
+        lastError: `Not sent: the seller order is ${sellerOrder.status} and the order is ${sellerOrder.parentOrder.status}`,
       };
     }
 

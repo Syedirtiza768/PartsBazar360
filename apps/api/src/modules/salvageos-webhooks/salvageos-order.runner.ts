@@ -62,11 +62,27 @@ export class SalvageOsOrderRunner implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     try {
       const queued = await this.sender.enqueueEligible(this.config);
-      const result = await this.sender.sendDue();
-      if (queued || result.sent || result.retrying || result.exceptions) {
+      const sent = await this.sender.sendDue();
+      const flagged = await this.sender.markCancellations(this.config);
+      const cancels = await this.sender.sendCancellations();
+      const activity = [
+        queued,
+        sent.sent,
+        sent.retrying,
+        sent.exceptions,
+        sent.skipped,
+        flagged,
+        cancels.cancelled,
+        cancels.refused,
+        cancels.failed,
+        cancels.retrying,
+      ].some((n) => n > 0);
+      if (activity) {
         this.logger.log(
-          `SalvageOS orders: queued=${queued} sent=${result.sent} ` +
-            `retrying=${result.retrying} exceptions=${result.exceptions}`,
+          `SalvageOS orders: queued=${queued} sent=${sent.sent} retrying=${sent.retrying} ` +
+            `exceptions=${sent.exceptions} skipped=${sent.skipped} | cancels: flagged=${flagged} ` +
+            `done=${cancels.cancelled} refused=${cancels.refused} failed=${cancels.failed} ` +
+            `retrying=${cancels.retrying}`,
         );
       }
     } catch (error) {

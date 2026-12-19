@@ -1,6 +1,7 @@
 import {
   MAX_ATTEMPTS,
   SalvageOsOrderSender,
+  decideCancelUpdate,
   decideJobUpdate,
   readSalvageOsOrderConfig,
 } from './salvageos-order.sender';
@@ -178,6 +179,7 @@ describe('SalvageOsOrderSender', () => {
       discountTotal: 0,
       shippingTotal: 0,
       parentOrder: {
+        status: 'PAID',
         orderNumber: '1',
         currency: 'AED',
         updatedAt: new Date(),
@@ -198,7 +200,7 @@ describe('SalvageOsOrderSender', () => {
     const result = await sender.sendDue();
 
     expect(client.createOrder).not.toHaveBeenCalled();
-    expect(result).toEqual({ sent: 0, retrying: 0, exceptions: 1 });
+    expect(result).toEqual({ sent: 0, retrying: 0, exceptions: 1, skipped: 0 });
     expect(prisma.salvageOsOrderJob.update).toHaveBeenCalledWith({
       where: { id: 'job-1' },
       data: expect.objectContaining({
@@ -216,6 +218,7 @@ describe('SalvageOsOrderSender', () => {
     prisma.sellerOrder.findUnique.mockResolvedValue({
       id: 'so-1',
       status: 'CANCELLED',
+      parentOrder: { status: 'CANCELLED' },
     });
 
     await sender.sendDue();
@@ -223,8 +226,23 @@ describe('SalvageOsOrderSender', () => {
     expect(client.createOrder).not.toHaveBeenCalled();
     expect(prisma.salvageOsOrderJob.update).toHaveBeenCalledWith({
       where: { id: 'job-1' },
-      data: expect.objectContaining({ status: 'EXCEPTION' }),
+      data: expect.objectContaining({ status: 'SKIPPED' }),
     });
+  });
+
+  it('skips a seller order whose order was refunded before sending', async () => {
+    const { sender, prisma, client } = setup();
+    prisma.salvageOsOrderJob.findMany.mockResolvedValue([
+      { id: 'job-1', sellerOrderId: 'so-1', attempts: 0 },
+    ]);
+    prisma.sellerOrder.findUnique.mockResolvedValue({
+      id: 'so-1',
+      status: 'PROCESSING',
+      parentOrder: { status: 'REFUNDED' },
+    });
+
+    expect((await sender.sendDue()).skipped).toBe(1);
+    expect(client.createOrder).not.toHaveBeenCalled();
   });
 
   it('skips a job another runner already claimed', async () => {
@@ -238,8 +256,105 @@ describe('SalvageOsOrderSender', () => {
       sent: 0,
       retrying: 0,
       exceptions: 0,
+      skipped: 0,
     });
     expect(prisma.sellerOrder.findUnique).not.toHaveBeenCalled();
     expect(client.createOrder).not.toHaveBeenCalled();
+  });
+});
+
+describe('decideCancelUpdate', () => {
+  it('marks 200 as cancelled', () => {
+    expect(decideCancelUpdate({ status: 200, body: {} }, 1, NOW)).toEqual({
+      cancelStatus: 'DONE',
+      cancelError: null,
+      cancelledAt: NOW,
+    });
+  });
+
+  it('marks 409 as refused because SalvageOS already shipped it', () => {
+    const update = decideCancelUpdate({ status: 409, body: {} }, 1, NOW);
+    expect(update.cancelStatus).toBe('REFUSED');
+    expect(update.cancelError).toContain('arrange a return');
+  });
+
+  it('fails on 404 and retries on 5xx, then gives up', () => {
+    expect(
+      decideCancelUpdate({ status: 404, body: {} }, 1, NOW).cancelStatus,
+    ).toBe('FAILED');
+    const retry = decideCancelUpdate({ status: 502, body: null }, 2, NOW);
+    expect(retry.cancelStatus).toBe('PENDING');
+    expect(retry.cancelNextAttemptAt!.getTime() - NOW.getTime()).toBe(120_000);
+    expect(
+      decideCancelUpdate({ status: 502, body: null }, MAX_ATTEMPTS, NOW)
+        .cancelStatus,
+    ).toBe('FAILED');
+  });
+});
+
+describe('SalvageOsOrderSender cancellations', () => {
+  const config = { sellerIds: ['seller-1'], since: new Date('2026-12-20') };
+
+  function setup() {
+    const prisma = {
+      sellerOrder: { findMany: jest.fn() },
+      salvageOsOrderJob: {
+        findMany: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const client = { cancelOrder: jest.fn() };
+    const sender = new SalvageOsOrderSender(prisma as never, client as never);
+    return { sender, prisma, client };
+  }
+
+  it('flags sent jobs whose seller order or order was cancelled or refunded', async () => {
+    const { sender, prisma } = setup();
+    prisma.sellerOrder.findMany.mockResolvedValue([
+      { id: 'so-1' },
+      { id: 'so-2' },
+    ]);
+    prisma.salvageOsOrderJob.updateMany.mockResolvedValue({ count: 2 });
+
+    expect(await sender.markCancellations(config)).toBe(2);
+
+    const query = prisma.sellerOrder.findMany.mock.calls[0][0] as {
+      where: { OR: unknown[] };
+    };
+    expect(query.where.OR).toEqual([
+      { status: 'CANCELLED' },
+      {
+        status: { in: ['AWAITING_PAYMENT', 'PROCESSING'] },
+        parentOrder: { status: { in: ['CANCELLED', 'REFUNDED'] } },
+      },
+    ]);
+    expect(prisma.salvageOsOrderJob.updateMany).toHaveBeenCalledWith({
+      where: {
+        sellerOrderId: { in: ['so-1', 'so-2'] },
+        status: 'SENT',
+        cancelStatus: null,
+      },
+      data: { cancelStatus: 'PENDING', cancelNextAttemptAt: expect.any(Date) },
+    });
+  });
+
+  it('cancels in SalvageOS and records the result', async () => {
+    const { sender, prisma, client } = setup();
+    prisma.salvageOsOrderJob.findMany.mockResolvedValue([
+      { id: 'job-1', sellerOrderId: 'so-1', cancelAttempts: 0 },
+      { id: 'job-2', sellerOrderId: 'so-2', cancelAttempts: 0 },
+    ]);
+    client.cancelOrder
+      .mockResolvedValueOnce({ status: 200, body: {} })
+      .mockResolvedValueOnce({ status: 409, body: {} });
+
+    expect(await sender.sendCancellations()).toEqual({
+      cancelled: 1,
+      refused: 1,
+      failed: 0,
+      retrying: 0,
+    });
+    expect(client.cancelOrder.mock.calls).toEqual([['so-1'], ['so-2']]);
   });
 });
