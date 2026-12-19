@@ -2,6 +2,14 @@
 
 **Last reviewed:** 2026-12-19
 
+## 2026-12-19 — SalvageOS order sender: seller SKU, paid orders only, no backfill
+
+**Decision:** The order sender treats `SellerOffer.sellerSku` as the SalvageOS SKU. It sends only paid seller orders of the sellers listed in `SALVAGEOS_SELLER_IDS`, created at or after `SALVAGEOS_ORDERS_SINCE`. Cash on delivery orders are not sent. An order with a missing field, such as a postal code, is held as an exception instead of being sent with made-up data.
+
+**Why:** SalvageOS's spec needs a SKU on every line, a payment time and a postal code. There is no confirmed SKU mapping yet, and `sellerSku` is the only SKU we hold per offer. A start time stops the sender from pushing every historical order the first time it is switched on.
+
+**Revisit when:** SalvageOS confirms its SKU format, whether it wants COD orders, and whether `postalCode` can be optional for GCC addresses.
+
 ## 2026-12-19 — SalvageOS spec confirms reserve-at-payment and all-or-nothing orders
 
 **Decision:** SalvageOS reserves stock when it accepts a paid order (`POST /partsbazar/orders`). If any line cannot be filled, it refuses the whole order with 422 and reserves nothing. PartsBazar360 sends orders to SalvageOS and receives status and inventory changes by webhook. The event names and signature rules are SalvageOS's, as set out in [[SALVAGEOS_FULFILMENT_DESIGN]].

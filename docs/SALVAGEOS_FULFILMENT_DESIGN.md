@@ -1,7 +1,7 @@
 # SalvageOS fulfilment and stock design
 
 **Last reviewed:** 2026-12-19
-**Status:** Partly confirmed. SalvageOS's API spec (`SalvageOS <-> PartsBazar360 API Specification`, received 2026-12-19) confirms the order endpoints, webhook events and rules in this note. Items marked *open* are still unconfirmed. Built so far, off by default: the signed webhook receiver, and the processor that applies order events to seller orders. Not built: the order sender, inventory event processing (needs the SKU mapping) and the stock mirror.
+**Status:** Partly confirmed. SalvageOS's API spec (`SalvageOS <-> PartsBazar360 API Specification`, received 2026-12-19) confirms the order endpoints, webhook events and rules in this note. Items marked *open* are still unconfirmed. Built so far, each off by default: the signed webhook receiver, the processor that applies order events to seller orders, and the order sender. Not built: inventory event processing, the stock mirror, and cancelling in SalvageOS when an order is cancelled here.
 
 ## Context
 
@@ -107,6 +107,17 @@ A sale on eBay reaches Omnicore first. Omnicore must send that sale to SalvageOS
 
 A nightly job compares SalvageOS counts with Omnicore counts for each mapped item. The count source is `GET /irtza/salvage-parts` (100 per page by default, up to 500). Any difference is logged, and differences above a threshold raise an alert. SalvageOS wins any mismatch.
 
+## Order sender (built, off by default)
+
+`SalvageOsOrderRunner` runs every 15 seconds in the worker process. It is off unless `SALVAGEOS_ORDERS_ENABLED=true` and `SALVAGEOS_API_URL`, `SALVAGEOS_API_KEY`, `SALVAGEOS_SELLER_IDS` and `SALVAGEOS_ORDERS_SINCE` are all set.
+
+- **What is sent:** seller orders of the sellers listed in `SALVAGEOS_SELLER_IDS` that are `PROCESSING`, whose parent order is `PAID`, and that were created at or after `SALVAGEOS_ORDERS_SINCE`. Older orders are never backfilled. Cash on delivery orders are not sent, because they are not paid. *(Open: whether SalvageOS should receive COD orders.)*
+- **Queue:** each eligible seller order gets one `SalvageOsOrderJob` row (unique `sellerOrderId`). A job is claimed by bumping `attempts`, then sent with `orderId` = SellerOrder ID.
+- **Payload:** `shipTo` comes from the order's shipping address. The country name stored at checkout is converted to its 2-letter code. The buyer's email is not sent. Each line uses `SellerOffer.sellerSku` as the SalvageOS SKU. *(Assumption, open with SalvageOS.)* Totals are the seller order's subtotal, shipping and subtotal minus discount plus shipping, with tax 0.
+- **Checked before sending:** shipping name, address line 1, city, postal code, country code and a SKU on every line. A missing field makes the job `EXCEPTION` with the reason, and nothing is sent. SalvageOS requires `postalCode`, which most UAE addresses do not have. *(Open: ask SalvageOS to make it optional.)*
+- **Responses:** 200 or 201 → `SENT`, with SalvageOS's `internalId`. Other 4xx except 401 and 429 → `EXCEPTION`, with the message. 429 waits for `Retry-After`. 401, 5xx, 503 and network errors retry after 1, 2, 4… minutes, capped at an hour, and become `EXCEPTION` after 12 attempts.
+- **Not built:** an admin view of `EXCEPTION` jobs (they are only in the table and the worker log), and cancelling in SalvageOS when the order is cancelled or refunded here.
+
 ## Webhooks from SalvageOS (receiver built, off by default)
 
 The receiver is in `apps/api/src/modules/salvageos-webhooks/`. It is off unless `SALVAGEOS_WEBHOOKS_ENABLED=true` and `SALVAGEOS_WEBHOOK_SECRET` is set. Otherwise it answers 503.
@@ -148,7 +159,7 @@ Events:
 |---|---|
 | `ExternalItemLink` | Maps our SKU (SellerOffer) to the SalvageOS SKU and, for eBay, the Omnicore listing ID. |
 | `SalvageOsWebhookEvent` | Built. Inbound log: `eventId` (unique), type, payload, status (`RECEIVED`, `PROCESSING`, `PROCESSED`, `FAILED`), `lastError`, `receivedAt`, `claimedAt`, `processedAt`. |
-| `FulfilmentJob` | Outbox for outbound work: status (`PENDING`, `DONE`, `EXCEPTION`), attempts, last error, `orderId`, next attempt time. |
+| `SalvageOsOrderJob` | Built. One row per seller order sent to SalvageOS: status (`PENDING`, `SENT`, `EXCEPTION`), attempts, `lastError`, `lastHttpStatus`, `salvageOsOrderId`, `nextAttemptAt`, `sentAt`. |
 | `FulfilmentAllocation` | Per OrderItem: SalvageOS order reference, status, and the internal `location` and `location_code` (never exposed). |
 | `Shipment` | One row per parcel. Needed only if SalvageOS ever ships one order in several parcels. *(Open.)* |
 | `Inventory.quantitySource` | `SALVAGEOS` or `FEED`. Controls whether the Omnicore feed may write the count. |
