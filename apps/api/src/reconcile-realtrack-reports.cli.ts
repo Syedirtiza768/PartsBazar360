@@ -30,7 +30,7 @@ import { createInterface } from 'node:readline';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { PrismaService } from './prisma.service';
-import { OpenSearchService } from './modules/search/opensearch.service';
+import { LegacyBrowseRefreshService } from './modules/search/legacy-browse-refresh.service';
 import { RealTrackService } from './modules/integration/realtrack.service';
 import { IngestionProcessor } from './modules/ingestion/ingestion.processor';
 import {
@@ -333,34 +333,24 @@ async function scanRealTrack(
 }
 
 async function reindexParts(
-  prisma: PrismaService,
-  search: OpenSearchService,
+  refresh: LegacyBrowseRefreshService,
   partIds: string[],
 ) {
   const batchSize = Math.max(10, Number(process.env.REINDEX_BATCH || 100));
   let reindexed = 0;
+  const failed: string[] = [];
   for (let offset = 0; offset < partIds.length; offset += batchSize) {
     const ids = partIds.slice(offset, offset + batchSize);
-    const parts = await prisma.canonicalPart.findMany({
-      where: { id: { in: ids } },
-      include: {
-        offers: { include: { seller: true } },
-        partNumbers: true,
-      },
-    });
-    for (const part of parts) {
-      try {
-        await search.indexPart(part);
-        reindexed++;
-      } catch (error) {
-        console.warn(
-          `reindex failed for ${part.id}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    }
+    // Rebuilt from Postgres, after the offers were deactivated.
+    const result = await refresh.refreshEach(ids);
+    reindexed += result.indexed;
+    failed.push(...result.failed);
     console.log(
       `  ... reindexed ${Math.min(offset + batchSize, partIds.length)}/${partIds.length}`,
     );
+  }
+  if (failed.length > 0) {
+    console.warn(`reindex failed for: ${failed.join(', ')}`);
   }
   return reindexed;
 }
@@ -380,7 +370,7 @@ async function main() {
     logger: ['error', 'warn', 'log'],
   });
   const prisma = app.get(PrismaService);
-  const search = app.get(OpenSearchService);
+  const refresh = app.get(LegacyBrowseRefreshService);
   const realTrack = app.get(RealTrackService);
   const ingestion = app.get(IngestionProcessor);
   const summary: Record<string, any> = {};
@@ -577,8 +567,7 @@ async function main() {
         });
         deactivated = toDeactivate.length;
         reindexed = await reindexParts(
-          prisma,
-          search,
+          refresh,
           [...new Set(toDeactivate.map((offer) => offer.canonicalPartId))],
         );
       }

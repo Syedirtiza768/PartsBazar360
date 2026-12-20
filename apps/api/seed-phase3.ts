@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { OpenSearchService } from './src/modules/search/opensearch.service';
+import { LEGACY_BROWSE_OFFER_INCLUDE } from './src/modules/search/legacy-browse-refresh.service';
 
 const adapter = new PrismaPg(process.env.DATABASE_URL!);
 const prisma = new PrismaClient({ adapter } as any);
@@ -34,7 +35,7 @@ async function main() {
 
   // 2. Fetch an existing part from Phase 2
   const part = await prisma.canonicalPart.findFirst({
-    include: { offers: true }
+    include: { offers: { include: LEGACY_BROWSE_OFFER_INCLUDE } }
   });
 
   if (!part) {

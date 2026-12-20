@@ -12,6 +12,9 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { EmailService } from '../email/email.service';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
+import { queueBrowseRefreshSeller } from '../search/browse-refresh-queue.util';
 
 const ONBOARDING_STATES = [
   'DRAFT',
@@ -34,6 +37,7 @@ export class SellerOperationsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly emailService: EmailService,
+    @InjectQueue('ingestion') private readonly ingestionQueue: Queue,
   ) {}
 
   @Get('onboarding')
@@ -122,6 +126,12 @@ export class SellerOperationsController {
         },
       });
     });
+
+    // Suspending or reactivating a seller changes which of their offers buyers can
+    // see, so the browse documents for their parts are rebuilt in the worker. Every
+    // status write queues it, not only a change: if this call fails the request fails
+    // too, and the retry must queue it again.
+    await queueBrowseRefreshSeller(this.ingestionQueue, sellerId);
 
     const result = await this.prisma.seller.findUnique({
       where: { id: sellerId },

@@ -15,7 +15,7 @@ import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { PrismaService } from './prisma.service';
-import { OpenSearchService } from './modules/search/opensearch.service';
+import { LegacyBrowseRefreshService } from './modules/search/legacy-browse-refresh.service';
 import { looksLikeEnglishTitle } from './modules/ingestion/listing-title.util';
 import { isEbayMagImageUrl } from './modules/ingestion/listing-enrichment.util';
 
@@ -31,7 +31,7 @@ async function main() {
     logger: ['error', 'warn', 'log'],
   });
   const prisma = app.get(PrismaService);
-  const search = app.get(OpenSearchService);
+  const refresh = app.get(LegacyBrowseRefreshService);
 
   try {
     const offers = await prisma.sellerOffer.findMany({
@@ -99,30 +99,23 @@ async function main() {
     console.log(`Deactivated ${toDeactivate.length} offers.`);
 
     let reindexed = 0;
+    const reindexFailed: string[] = [];
     for (let i = 0; i < partIds.length; i += REINDEX_BATCH) {
       const slice = partIds.slice(i, i + REINDEX_BATCH);
-      const parts = await prisma.canonicalPart.findMany({
-        where: { id: { in: slice } },
-        include: {
-          offers: { include: { seller: true } },
-          partNumbers: true,
-        },
-      });
-      for (const part of parts) {
-        try {
-          await search.indexPart(part);
-          reindexed++;
-        } catch (err) {
-          console.warn(
-            `reindex failed for ${part.id}: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-      }
+      // Rebuilt from Postgres, after the offers above were deactivated.
+      const result = await refresh.refreshEach(slice);
+      reindexed += result.indexed;
+      reindexFailed.push(...result.failed);
       console.log(
         `... reindexed ${Math.min(i + REINDEX_BATCH, partIds.length)}/${partIds.length}`,
       );
     }
-    console.log(`Reindexed ${reindexed} parts. Done.`);
+    if (reindexFailed.length > 0) {
+      console.warn(`reindex failed for: ${reindexFailed.join(', ')}`);
+    }
+    console.log(
+      `Reindexed ${reindexed} parts, ${reindexFailed.length} failed. Done.`,
+    );
   } finally {
     await app.close();
   }

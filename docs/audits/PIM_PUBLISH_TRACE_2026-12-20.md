@@ -1,0 +1,206 @@
+# PIM → PartsBazar360 publish path: trace and first safeguards
+
+**Last reviewed:** 2026-12-21
+
+Scope: the OmniCore → PartsBazar360 channel as it exists in both checkouts today, and the first P0 safeguards. Nothing was committed, pushed, deployed or run against production data. No staging environment was available to this session, so no staging publication, correction or withdrawal has been proven.
+
+## 1. Baseline (before this work)
+
+| Check | Repo | Result |
+|---|---|---|
+| jest: `src/modules/realtrack-publish`, `src/modules/ingestion` | PartsBazar360 `apps/api` | 9 suites, 62 tests pass |
+| jest: `src/channels/partsbazar360`, `src/catalog-import/pim` (`*.int.spec` excluded) | OmniCore `backend` | 4 suites, 71 tests pass |
+| `tsc --noEmit -p tsconfig.json` | PartsBazar360 `apps/api` | exit 2: two errors, both pre-existing, both in spec files (`src/modules/checkout/checkout-advertising.spec.ts(117,68)`, `src/modules/sms/smsglobal.service.spec.ts(26,51)`) |
+| `tsc --noEmit -p tsconfig.build.json` | OmniCore `backend` | exit 0 |
+
+Working tree at the start: OmniCore on `fresh-from-main-20261124` with 78 dirty entries; PartsBazar360 on `agent/realtrack-bridge-deploy-2026-08-17` with 61 dirty entries. The target files in both repos had no uncommitted edits from anyone else.
+
+## 2. Paths and names
+
+- The PIM code is in `backend/src/catalog-import/pim/` (`pim.service.ts`, `pim.controller.ts`, `pim-publish.ts`, `pim-import.ts`, `pim-fields.ts`). The spec's `backend/src/pim/` does not exist in the checked-out tree.
+- `pim-catalog-sync.ts` and `pim-sources.ts` are not in the checked-out source tree. Side copies in `analysis_tmp/pim-main-workspace-fix/` and `backend/.pim-main-check/` contain a `pim-analysis.ts` and `PimProductSources` migrations. They are not treated as source here until someone confirms their status.
+- The receiver is `apps/api/src/modules/realtrack-publish/` plus `apps/api/src/modules/ingestion/`, as the spec says.
+
+## 3. Publish path as traced
+
+1. The catalog's "Publish to PartsBazar360" enqueues a job. `PartsBazar360Service.publish()` (`backend/src/channels/partsbazar360/partsbazar360.service.ts:188`) loads the listing from `listing_records` by id (`:194`), then a `catalog_products` row by id or by SKU (`:196-202`).
+2. `buildPartsBazarPushItem()` (`partsbazar360-listing.mapper.ts:381`) builds the `PartsBazarPushItem`.
+3. `client.push` sends `POST {PARTSBAZAR360_API_URL}/integrations/realtrack/listings`, gets `202 queued`, then `awaitOutcome` polls and `applyRemote` records the result (`service.ts:262-263`).
+4. Receiver: `RealtrackPushGuard` → `validatePushedListing` (`apps/api/src/modules/realtrack-publish/realtrack-publish.validation.ts:10`) → BullMQ `push-listing` on `ingestion` → `IngestionProcessor.processPushedListing` (`apps/api/src/modules/ingestion/ingestion.processor.ts:423`) → `processListing(..., {push: true})`. Any outcome other than `imported` calls `deactivateOfferForListing` (`:460`).
+5. The receiver writes its push status to Redis (`ingestion.processor.ts:430-440`; the API doc says 7 days). That is not a durable record.
+
+The payload is built from `listing_records` (eBay-derived listing rows) and `catalog_products`. The channel does not read the PIM master. Section 9 records what the PIM reader found.
+
+## 4. Field map, channel side (verified in code)
+
+| Push field | Source (first present wins) | Null or invalid, before | After this change |
+|---|---|---|---|
+| `title` | override → `listing.title` → `catalog.optimizedTitle` → `catalog.title` | no title: refused | unchanged |
+| `price` | override → listing → catalog; string, `toFixed(2)`, seller price | null or ≤ 0: refused | unchanged |
+| `quantityAvailable` | override → `listing.quantityNum` → `listing.quantity` → `catalog.quantity`; the first present value decides | missing: **1** (warning only). Negative: skipped, falls through to **1**. Fractional: skipped, falls through to **1** | must be an integer ≥ 0, otherwise refused. Explicit 0 is sent |
+| `currency` | store config `currency`, default `USD` (`service.ts:649-651`) | — | receiver requires USD |
+| `condition` | `conditionId` → catalog `conditionId` → `conditionLabel` → catalog label, through `mapToEbayConditionEnum` | missing: "published as Used". Unrecognised text: `USED_GOOD` | missing or unrecognised: refused |
+| `hints.qualityTier` | from the mapped condition; `partSource` and `partType` only for NEW | used parts: the receiver's salvage default applies | unchanged for recognised conditions |
+| `listingStatus` | `status`: `published` → active; `sold`, `delisted`, `archived` → ended | **any other status → active**, so draft and ready listings went live | published → active; sold, delisted, archived → ended; anything else refused |
+| `imageUrls` | stored photos via `publicImageUrls` | none usable: refused | unchanged. Every refusal now also withdraws a live offer |
+| `description` | listing → catalog; sliced to 40,000 chars (mapper `:96`), then `fitToBudget` trims to 8,000 chars (`:97`) | trimmed silently in the payload; a warning is stored on the instance | unchanged (lossy, see G3) |
+| `compatibility` | only MVL-validated rows (`compatibilityOf`, `:323`); otherwise null | fitment halved when the payload exceeds 90,000 bytes (`:95`, `fitToBudget` `:337`) | unchanged (lossy, see G3) |
+| `sku`, `brand`, `mpn`, `oeNumbers`, `itemSpecifics`, `categoryName`, `ebayItemId`, `listingUrl` | listing → catalog fallbacks | — | unchanged |
+
+Receiver side (PartsBazar360):
+
+| Check | Where | Before | After |
+|---|---|---|---|
+| `currency` | `realtrack-publish.validation.ts:30-35` | missing: accepted | required, USD |
+| `quantityAvailable` | `realtrack-publish.validation.ts:37-45` | missing: accepted, "worker decides" | required, whole number ≥ 0 |
+| stock on import | `listing-eligibility.util.ts:20-29` (`listingQuantity`), `:76-79` (`stockQuantityForImport` returns **1** when missing) | pull sync and push both could sell 1 | push: `skipped_unknown_stock`, never imported. Pull sync unchanged (G4) |
+| zero or negative stock | `isImportableListing` `:69-74` | excluded, offer deactivated | unchanged |
+
+## 5. Changes made (working-tree edits, committed locally 2026-12-21)
+
+OmniCore (`F:\apps\realtrackapp`):
+- `backend/src/channels/partsbazar360/partsbazar360-listing.mapper.ts`: `quantityOf` refuses rather than defaulting (`:146`). New `listingStatusOf` (`:240`) and `conditionRecognised` (`:259`). `conditionRecognised` detects the `mapToEbayConditionEnum` fallback by comparing two different fallbacks, so the shared util is unchanged. Condition and status refusals are added, and the payload's `listingStatus` comes from the helper (`:469`).
+- `backend/src/channels/partsbazar360/partsbazar360.service.ts`: `refuseWithoutPhotos` is renamed `refuseAndWithdraw` (`:530`). Every mapper refusal now goes through it (`:226`), so a live offer is taken off sale (`client.end`, `:539`) before the refusal is recorded. The branch returns the promise, so TypeScript keeps `mapped` narrowed.
+- Specs: `partsbazar360-listing.mapper.spec.ts` (refusal table extended; the "warns and assumes Used" test replaced; explicit-zero and published-active cases added). `partsbazar360.service.spec.ts` (a live offer is withdrawn on a missing stock count and on draft status).
+- Docs: `docs/integrations/partsbazar360-publish.md` (mapping rules, last reviewed), `CHANGELOG.md` (2026-12-20 entry).
+
+PartsBazar360 (`F:\apps\PartsBazar360`):
+- `apps/api/src/modules/realtrack-publish/realtrack-publish.validation.ts`: currency and quantity required (`:30-45`).
+- `apps/api/src/modules/realtrack-publish/realtrack-publish.validation.spec.ts`: the test that accepted a listing with no quantity or currency is replaced by two rejection tests.
+- `apps/api/src/modules/ingestion/ingestion.processor.ts`: `processPushedListing` records `skipped_unknown_stock` for a push with no stock count (`:451`). The existing non-imported branch (`:460`) then takes the offer off sale.
+- `apps/api/src/modules/ingestion/ingestion.push.spec.ts`: the shared fixture carries `quantityAvailable: 2`; a new test covers a push with no count.
+- Docs: `docs/apps/api.md` (receiver validation, `skipped_unknown_stock`, last reviewed), `docs/decisions.md` (2026-12-20 entry), this file.
+
+Verification after the changes:
+- OmniCore channel jest: 3 suites, 75 tests pass.
+- PartsBazar360 realtrack-publish and ingestion jest: 9 suites, 64 tests pass.
+- OmniCore `tsc -p tsconfig.build.json`: exit 0.
+- PartsBazar360 `apps/api` `tsc`: exit 2 with the same two pre-existing spec errors and no new ones.
+
+Not verified: any real publish, any staging run, the storefront effect of a withdrawal, or the buyer page.
+
+## 6. PIM master baseline (read-only aggregates, Omni Core connector, generated 2026-12-20 02:16 UTC)
+
+- 123,617 products. eBay readiness: ready 30,550, optimize 86,718, blocked 6,349. This is eBay readiness, not PartsBazar360 eligibility; the spec says a readiness flag cannot authorize this channel.
+- Quality bands: A 87,082, B 31,336, C 4,452, D 747. Average 91.3.
+- Stock: 1,026,378 units, value 63,716,946.13 (currency not stated in the digest), 3,207 products out of stock.
+- Field coverage: brand 100%, MPN 100%, eBay category id 100%, condition known 94.2% (7,143 unknown), at least one photo 98.3% (2,159 with none), at least four photos 80.2%, fitment 79.2% (97,945), donor VIN 4.8%, live on eBay 79.4% (98,106).
+- Products by source: csku 81,409; vendor 22,060; catalog-db-20261214 12,214; febest-folder-20261214 7,591; catalog-sync 343.
+- Largest findings (products): bulk_price 41,097 (a price shared by more than 1% of the catalogue, a placeholder-price signal); no_oem_reference 35,654; duplicate_part 34,430; thin_description 28,229; no_fitment 25,656; few_images 21,281; generic_category 17,000; shared_images 16,568; condition_unknown 7,143; invalid_price 2,315; no_images 2,159.
+- Last PIM import: `pim_products.json.gz`, completed 2026-12-13, 103,469 rows read and upserted. The master now holds 123,617 products. The difference is not explained by this trace and needs reconciling.
+
+Implication: once the PIM feeds the channel, the 7,143 products with no known condition, and any product with no price or no stock, would be refused by the new rules. Counts for the live listing set are still needed (section 7).
+
+## 7. Dry run required before deploy
+
+The change withdraws live offers for listings with no stock count, a missing or unrecognised condition, or a status other than published, sold, delisted or archived. Before deploy, run a read-only count over live `listing_records`, by seller and by refusal reason, and compare it with the live PartsBazar360 offers. This session did not run that count. The spec requires previewing the impact before changing visibility.
+
+## 8. Gap register
+
+| ID | Gap | Evidence | Status |
+|---|---|---|---|
+| G1 | The channel's source is `listing_records`, not the PIM master. There is no PIM-only publication contract yet. | `service.ts:194-202`; channel doc | Open. Blocks spec §0.2 |
+| G2 | Push status is Redis-only with a TTL | `ingestion.processor.ts:430-440`; `docs/apps/api.md` | Open |
+| G3 | Large payloads are trimmed (description to 8,000 characters, fitment halved), not chunked; a warning is the only signal | `partsbazar360-listing.mapper.ts:95-97,337`; 100 kB receiver body limit | Open (spec §0.3.3) |
+| G4 | The pull sync still treats a missing quantity as in stock | `listing-eligibility.util.ts:67,76-79` | Open for the pull path. Push path fixed |
+| G5 | No revision check beyond `instance.lastPushedVersion` is applied on the receiver | `service.ts:236` | Open |
+| G6 | The shared condition util falls back to `USED_GOOD` for eBay | `ebay-listing-condition.util.ts:55-58` | Left as is; eBay path |
+| G7 | No staging environment was identified; no staging publish, correction or withdrawal has been proven | — | Blocker |
+| G8 | 103,469 PIM rows imported against 123,617 products in the master | PIM digest | Open |
+| G9 | 7,143 PIM products have no known condition | PIM digest | Data issue |
+
+## 9. Verified trace findings
+
+Method: five read-only readers, one per subsystem, each wrote claims with file:line evidence. Three adversarial verifiers then re-opened every cited line. Result: 167 claims checked, 150 confirmed, 17 partly confirmed with a correction, none refuted. Some files changed during the run because of this session's edits, so those verdicts were checked against the post-change files, and the corrections below say so where it matters. Ids refer to the workflow output (`wf_f6a3e2b4-64e`).
+
+### 9.1 Routes that write PartsBazar360 without the channel's rules
+
+| Id | Risk | Finding | Where |
+|---|---|---|---|
+| RT-PB-01 | high | SKU-page End for a PartsBazar360 store only sets the local instance to `ended`. The PartsBazar360 offer stays live, so buyers can still order stock that has been ended. Confirmed. | `backend/src/channels/stores.service.ts:578-602`; `src/components/sku/ChannelStorePanel.tsx:116-124` |
+| RT-PB-02 | medium | SKU-page Publish and Publish-all send PartsBazar360 store ids to `publish-multi-store`, which calls `publishInstance`, which calls the eBay publisher. The PartsBazar360 mapper, refusals and photo checks are skipped. Confirmed. | `stores.service.ts:500-520`, `606-659` |
+| RT-PIM-01 | high | The PartsBazar360 publish path applies no PIM gate. Offline-only stock, ENG WD engines, unapproved Catalog or engine rows and zero-quantity Catalog rows are not held for PartsBazar360. The gate runs only on the three eBay call sites. Confirmed. | `channel-publish.processor.ts:91-94`; `catalog-import/pim/pim-publish.ts` |
+| RT-PIM-02 / RT-PB-03 | medium | The stock sweep calls `PartsBazar360Service.publish()` directly, with no queue and no PIM gate. Zero stock calls `end()`. Confirmed. | `stock/channel-stock-sync.service.ts:245-248` |
+| RT-PB-04 | medium | A stock-out end is never reversed. A restock finds no target, so the row becomes `no_target`. Confirmed. | `partsbazar360.service.ts:328`; `channel-stock-sync.service.ts` |
+| RT-PIM-03 | high | The eBay `update` job hard-codes quantity 1 and calls `publishListing`. Whether that is a simulated publish depends on `CHANNEL_DEMO_MODE`, which the repo docs say defaults on. The production value is unknown. Confirmed. | `channel-publish.processor.ts:245`; `realtrackapp/docs/decisions.md:409` |
+
+### 9.2 What a listing change reaches in buyer browse
+
+| Id | Risk | Finding | Where |
+|---|---|---|---|
+| PB-SRCH-01 | high | Buyer browse reads `canonical_parts`. The outbox worker writes `parts_search` or `canonical_parts_v3`, so outbox-only changes never reach browse. Partly confirmed: line references corrected, conclusion holds. | `opensearch.service.ts:276`; `search.controller.ts:226` |
+| PB-SRCH-02 | high | The compose worker sets `SKIP_OS_INDEX_ON_INGEST=1`, so a pulled listing gets no per-listing browse write. Only pushes bypass the flag. Confirmed. | `docker-compose.yml:198`; `ingestion.processor.ts:1198` |
+| RT-RCV-26 / PB-SRCH-05 | high | Every push, and every merchant spreadsheet upload, replaces the browse document with one holding only the pushed seller's offer. A multi-seller part therefore shows one seller in browse. Partly confirmed: Superior priority also applies at index and read time. | `ingestion.processor.ts:1198-1224`; `uploads.service.ts:1437` |
+| PB-SRCH-03 | medium | A push end sets offers INACTIVE and enqueues only an outbox row. The ended listing stays in `canonical_parts`. Confirmed. | `realtrack-publish.service.ts:129-132` |
+| PB-SRCH-06 | high | Changing a seller's onboarding status writes nothing that reaches an index, so a suspended seller's offers can stay in browse. Confirmed. | `operations/sellers.controller.ts:116-123` |
+| PB-SRCH-07 / 08 | medium | Price changes reach no index (three paths). Stock is in no index, and `inStock` is always true. Confirmed. | `pricing.service.ts:174-187`; `search-document.builder.ts:28` |
+| PB-SRCH-09 | medium | The full rebuild deletes the live browse index unless `SKIP_DELETE=1`, and the worker does not set it. Confirmed. | `ingestion.processor.ts:657`; `reindex-active-from-db.mjs:367` |
+| PB-SRCH-10 / 11 | medium | The legacy writer swallows errors with no retry. The only reconciler checks the wrong index. Confirmed. | `opensearch.service.ts:618-620`; `reconcile-search-index.cli.ts:30-38` |
+| PB-PDP-01 | medium | The part page keeps offers that have no Inventory rows and reports `inStock: true` for every offer. Confirmed. | `search.controller.ts:584`, `:1043` |
+| PB-SHIP-02 | medium | The shipping quote takes fixed shipping from the cheapest ACTIVE offer, with no seller-status or stock check. Confirmed. | `search.controller.ts:1248` |
+| PB-EXPO-01 | medium | Surfaces where an ended, withdrawn, suspended-seller or sold-out offer can still be shown: search, part page, and cached pages within their revalidate windows. Confirmed. | `search.controller.ts:226-376` |
+| PB-EXPO-02 | none | Cart and checkout refuse non-ACTIVE offers and inactive sellers, so a withdrawn offer cannot be bought there. Confirmed. | `cart.service.ts:228-231`; `checkout.service.ts:327` |
+
+**Status after the browse fix (committed locally 2026-12-21, not pushed).** RT-RCV-26 and PB-SRCH-05 are fixed for the ingestion and
+merchant-upload writers, which now rebuild from every offer. PB-SRCH-03 (push end) and PB-SRCH-06 (seller
+suspension or reactivation) now rebuild the document, through jobs on the `ingestion` queue. A merchant review
+that pauses or ends an offer also rebuilds it. The four operator scripts that wrote the legacy index now rebuild through the same service. Price changes in the merchant, reprice-from-file and operator paths now queue a rebuild (PB-SRCH-07); a price pulled from eBay still waits for the bulk rebuild. These fixes rely on `indexPart` keeping only ACTIVE offers of
+ACTIVE sellers, which is now pinned by tests. Stock (PB-SRCH-08) is fixed for the legacy browse index: an offer with no stock leaves it, and each stock change queues a rebuild (see the decision of 2026-12-21). The v3 and v4 indexes still carry no stock, and `inStock` is still always true. Fixed for the card-paid cancel (2026-12-21): the units go back, except the units of a seller order SalvageOS accepted and orders created before 2026-08-07 (see the decision of 2026-12-21). A seller order cancelled on its own still returns no stock until the whole order is cancelled. Still open: PB-SRCH-01 and PB-SRCH-02 (browse reads the legacy
+index, which the outbox never writes, and pulled listings skip the per-listing write), PB-SRCH-04 (read-time
+checks see no status), PB-PDP-01 and PB-SHIP-02 (part page and
+shipping quote), and the feeds and caches named under PB-EXPO-01.
+
+### 9.3 Writers that can reactivate, end or destroy offers
+
+| Id | Risk | Finding | Where |
+|---|---|---|---|
+| RT-RCV-01 | medium | Withdrawal is not durable. An older, queued or retried upsert can set an offer back to ACTIVE, because the push path has no revision or timestamp check. Confirmed. | `realtrack-publish.service.ts:129` |
+| RT-RCV-03 | medium | A push refused by receiver validation is answered `rejected` and never queued, so a live offer is not withdrawn. Confirmed. | `realtrack-publish.service.ts:66-69` |
+| RT-RCV-12 | medium | One shared key authorises every mapped store, so any holder can publish, end and read offers for any store. Confirmed. | `realtrack-publish.guard.ts:23` |
+| RT-RCV-07 | medium | The payload's `ebayItemId` is used as a global `CanonicalPart` key, so a push can rewrite a part shared with other sellers. Confirmed. | `ingestion.processor.ts:868` |
+| PB-W-01 / PB-D-01 | medium | Pull, push and reconcile set status ACTIVE on any matched offer, including offers an admin or seller held as PAUSED, REVIEW or OUT_OF_STOCK. Confirmed. | `ingestion.processor.ts:974` |
+| PB-D-02 | medium | The pull path does not end ACTIVE offers whose listing is still in the feed but is ended, zero-quantity or otherwise not importable. Confirmed. Partly fixed (committed locally, 2026-12-21): the existing offer's stock is set to zero, so browse drops it. The offer is still not ended. | `ingestion.processor.ts:733` |
+| PB-D-03 | medium | Fail-open defaults in listing eligibility: a missing or unknown status is active, and a missing quantity becomes stock of 1. Partly confirmed: this is the pull path only. The push validator rejects a missing quantity. | `listing-eligibility.util.ts:61,72,78` |
+| PB-W-13 / 14 | medium | Merchant review and job routes take only a row or job id, with no ownership check. A seller who holds another seller's job id can commit it. Confirmed. | `merchant/uploads.controller.ts:92,130-136` |
+| PB-W-15 | medium | Merchant PATCH writes an unvalidated status string, so a seller can reactivate an offer that admin held. Confirmed. | `merchant/inventory.controller.ts:78-90` |
+| PB-W-25 | high | `wipeMarketplaceSellerInventory` deletes `OrderItem` (order history), `CartItem`, `SalvageUnit`, `Inventory`, `OfferPrice` and `SellerOffer` rows for the named sellers. A seed path, and it conflicts with the rule to keep order history intact. Confirmed. | `seed/wipe-marketplace-inventory.ts:49` |
+| PB-W-28 | high | `apply-granular-categories.mjs` with `CONFIRM=1` hard-deletes ACTIVE SellerOffer rows for every seller when a CSV keep-list omits them and no order or cart references them. Confirmed. | `scripts/apply-granular-categories.mjs:119-172` |
+| PB-W-40 | high | Documented production writes were applied by scripts that are not in this checkout: 2026-12-07 re-listed 12,864 Blackline and Salvage offers, and 2026-12-09 changed 45,743 SellerOffer rows. Production state cannot be rebuilt from this repo. Confirmed against `docs/decisions.md`. | `docs/decisions.md:624-626`, `:1814-1821` |
+| PB-D-12 | high | Seed defaults are unsafe. Wipe and legacy deactivation default on in `seed-marketplace`. `seed-cleanup-auth` deactivates unconditionally. Superior activation in the Dynatrade seed is unconditional. Partly confirmed: the Dynatrade sweep is bounded only when `SEED_EBAY_LISTING_LIMIT` is set. | `seed/seed.config.ts:58`; `seed-marketplace.cli.ts:159,164` |
+| PB-D-04 | medium | The tombstone does not protect spreadsheet and admin offers. They carry `externalOfferId` and are set INACTIVE on a full store sweep. Partly confirmed: the tombstone has three conditions, and these offers pass all three. | `ingestion.processor.ts:1347-1352` |
+| PB-D-14 | medium | `reconcile-active-listings` with `CONFIRM=1` has no row-count guard. A header-only export deactivates every BLK or SAL offer that has an eBay item id. Partly confirmed: the column check exists, the count check does not. | `reconcile-active-listings.cli.ts:102-106` |
+| PB-R-01 | medium | The repo describes several reconciliations that switch offers off or on: `reconcile-active-listings`, `reconcile-realtrack-reports`, `backfill-targeted-listings`. Confirmed. | `docs/decisions.md:632` |
+| RT-PIM-13 | medium | `clearAllCatalog` deletes every catalog row and cascades into listing records. It is admin-only and requires the phrase `DELETE_ALL_CATALOG`. Confirmed. | `catalog-import/catalog-import.service.ts:312-364` |
+
+### 9.4 PIM master (OmniCore)
+
+- IDs survive re-import. A row matches by UPC (global), then SKU (organisation and vertical scoped), then normalised MPN, and is updated in place. Confirmed.
+- No reviewed-over-raw precedence exists for title, description, MPN, OE numbers, condition, category or image order. The source depends on whether the caller passed a listing id or a catalog id. Only fitment has a validated-over-raw rule. Confirmed.
+- Approval is required only for Catalog-production rows and engines. Studio, bumper and other parts publish whatever their review state. Confirmed.
+- Rows with a non-automotive vertical skip every gate, and a null vertical is treated as automotive. Confirmed.
+- Publish writes into the PIM master. It creates catalog rows with synthetic SKUs `listing:<id>` when nothing matches. Partly confirmed: backfilling title or image URLs on a row that is not pending resets its review state to pending.
+- The database trigger that resets approval omits brand, placement, category, price, quantity and fitment rows. Confirmed.
+- `pim-sources.ts` exists in the side copies `analysis_tmp/pim-main-workspace-fix`, `backend/.pim-main-check` and several `.claude/worktrees` copies, but not in the checkout. Partly confirmed (the worktree copies were missing from the first claim).
+- There is no review queue table, no stored reason codes and no PIM audit history. Review state is one column and one overwritten JSON object. Confirmed.
+
+### 9.5 Corrections to sections 3 to 8
+
+- RT-PB-10 / RT-PIM-11: the draft and ready gap was real on the PartsBazar360 path and is now refused. The eBay publish path writes `published` and is not affected.
+- RT-PIM-29: the line references were stale. A missing quantity is refused now, and zero is still sent.
+- PB-W-19: the COD-refused route allows ADMIN and FULFILLMENT_OPERATOR, not ADMIN alone.
+- PB-W-35: only the febi replacement script sets offers INACTIVE. The lemforder script rewrites titles and `partSource`, and deletes ProductMedia rows.
+- RT-RCV-20: the receiver does read `itemSpecifics`. The doc drift is real, but the claim was overstated.
+- RT-PB-19: the channel doc was stale, and the update in this change corrects it.
+
+### 9.6 Unknowns that block the release decision
+
+- `CHANNEL_DEMO_MODE` in production. It decides whether `publishInstance` and the eBay update are simulated (RT-PIM-03).
+- The production values of `SKIP_OS_INDEX_ON_INGEST`, `SKIP_DELETE`, `PARTSBAZAR360_MIRROR_IMAGES` and `stock_channel_push`. Only variable names were read.
+- Live counts: listings linked to two or more PartsBazar360 sellers, listing records with no stock count or no recognised condition (section 7), and browse documents that belong to suspended sellers.
+- The PIM import of 103,469 rows against 123,617 products (G8).
+
+### 9.7 Not done in this session
+
+- No production or staging system was queried. The SSH details in the brief were not used.
+- No browser run of the buyer journey, and no checkout or quote check.
+- The SKU-page routes (RT-PB-01, RT-PB-02) are fixed in the OmniCore working tree, uncommitted. Outside demo mode, publish and End for a PartsBazar360 store go through `PartsBazar360Service` (OmniCore changelog, 2026-12-20). Demo mode still simulates both, and `CHANNEL_DEMO_MODE` defaults to on when unset, so the environment value must be checked.

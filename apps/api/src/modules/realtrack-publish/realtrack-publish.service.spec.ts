@@ -5,6 +5,7 @@ import {
   pushListingId,
   pushStatusKey,
 } from '../ingestion/realtrack-push.contract';
+import { BROWSE_REFRESH_PARTS_JOB } from '../search/legacy-browse-refresh.service';
 
 const STORE = 'store-1';
 const SELLER = { id: 'seller-1', name: 'Blackline Auto Parts' };
@@ -43,6 +44,22 @@ const listing = (title = 'Front Bumper') => ({
 });
 
 describe('RealtrackPublishService', () => {
+  it('queues a browse refresh for the parts whose offers it ends', async () => {
+    const { service, prisma, queue } = build();
+    prisma.sellerOffer.findMany.mockResolvedValue([
+      { id: 'o1', canonicalPartId: 'part-1', status: 'ACTIVE' },
+      { id: 'o2', canonicalPartId: 'part-1', status: 'ACTIVE' },
+    ]);
+
+    await service.end({ storeId: STORE, sourceListingIds: ['a'] });
+
+    expect(queue.add).toHaveBeenCalledWith(
+      BROWSE_REFRESH_PARTS_JOB,
+      { partIds: ['part-1'] },
+      expect.objectContaining({ attempts: 5 }),
+    );
+  });
+
   it('refuses a store that has no mapped seller', async () => {
     const { service, prisma, queue } = build();
     prisma.seller.findFirst.mockResolvedValue(null);

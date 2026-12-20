@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { OpenSearchService } from '../search/opensearch.service';
+import { LegacyBrowseRefreshService } from '../search/legacy-browse-refresh.service';
 import { SearchOutboxService } from '../search/index/search-outbox.service';
 import {
   extractCategory,
@@ -172,6 +173,7 @@ export class MerchantUploadsService {
     private readonly catalogMatch: CatalogMatchService,
     private readonly reviewTasks: ReviewTaskService,
     private readonly audit: CatalogAuditService,
+    private readonly legacyBrowse: LegacyBrowseRefreshService,
   ) {}
 
   async listJobs(sellerId: string) {
@@ -1473,18 +1475,9 @@ export class MerchantUploadsService {
       fitmentConfidence: canonicalPart.fitmentConfidence,
       createdAt: canonicalPart.createdAt,
       fitments,
-      offers: [
-        {
-          id: offer.id,
-          price: offer.price,
-          condition: offer.condition,
-          partSource: offer.partSource,
-          qualityTier: offer.qualityTier,
-          sellerId: offer.sellerId,
-          sellerName,
-          sourceTag: offer.sourceTag,
-        },
-      ],
+      // Every offer of the part, from the database. This upload's offer alone would
+      // replace the document and hide the other sellers' offers.
+      offers: await this.legacyBrowse.loadBrowseOffers(canonicalPart.id),
     });
 
     // Durable v2-index producer: the outbox runner actually processes this
@@ -1579,6 +1572,10 @@ export class MerchantUploadsService {
     let updated = 0;
     let skipped = 0;
     const errors: string[] = [];
+    // Every part with a file price is rebuilt, not only the parts this run changed. A run
+    // whose queue call failed has already written its prices, and its re-run finds nothing
+    // to change, so the re-run must still queue the parts the file names.
+    const pricedPartIds: string[] = [];
 
     for (const offer of offers) {
       // Primary source: OfferPrice (original file price).
@@ -1592,6 +1589,7 @@ export class MerchantUploadsService {
         skipped++;
         continue;
       }
+      pricedPartIds.push(offer.canonicalPartId);
 
       const listingPrice =
         Math.round((rawFilePrice / MARGIN_DIVISOR) * 100) / 100;
@@ -1624,6 +1622,8 @@ export class MerchantUploadsService {
       }
     }
 
+    // Rebuild every priced part's browse document so it carries the file prices.
+    await this.legacyBrowse.enqueueParts(pricedPartIds);
     return { updated, skipped, errors, total: offers.length };
   }
 
@@ -1846,10 +1846,19 @@ export class MerchantUploadsService {
           );
         }
       }
-      await this.prisma.sellerOffer.update({
+      const changed = await this.prisma.sellerOffer.update({
         where: { id: row.sellerOfferId },
         data: { status: body.offerStatus },
       });
+      // The browse document lists only ACTIVE offers, so a review that pauses or
+      // ends an offer has to reach the browse index as well.
+      await this.legacyBrowse
+        .refreshParts([changed.canonicalPartId])
+        .catch((error: Error) =>
+          this.logger.warn(
+            `Browse refresh after review failed: ${error.message}`,
+          ),
+        );
     }
 
     return this.prisma.sellerUploadRow.update({

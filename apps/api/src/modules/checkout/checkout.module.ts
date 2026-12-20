@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
 import { CheckoutService } from './checkout.service';
 import { CheckoutController } from './checkout.controller';
 import { ShippingService } from './shipping.service';
@@ -13,7 +14,14 @@ import { CheckoutIdentityService } from './checkout-identity.service';
 import { SmsModule } from '../sms/sms.module';
 
 @Module({
-  imports: [CartModule, InventoryModule, OrderModule, AuthModule, SmsModule],
+  imports: [
+    CartModule,
+    InventoryModule,
+    OrderModule,
+    AuthModule,
+    SmsModule,
+    BullModule.registerQueue({ name: 'ingestion' }),
+  ],
   providers: [
     CheckoutService,
     CheckoutIdentityService,

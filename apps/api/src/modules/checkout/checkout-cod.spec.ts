@@ -137,6 +137,7 @@ describe('CheckoutService cash on delivery', () => {
       prisma,
       { notifyOrderUpdated } as any,
       { authorize: jest.fn(), trackEvent } as any,
+      { add: jest.fn().mockResolvedValue({}) } as any,
       undefined,
       {
         getCodSettings: jest.fn().mockResolvedValue({
@@ -206,6 +207,38 @@ describe('CheckoutService cash on delivery', () => {
     });
     expect(result.checkoutUrl).toContain('/checkout/success?orderId=order-1');
     expect(result.checkoutUrl).toContain('provider=cod');
+  });
+
+  it('queues a browse rebuild for the part whose stock the order took', async () => {
+    const { service, prisma } = build();
+    prisma.inventory.findMany.mockResolvedValueOnce([
+      { id: 'inv-1', quantity: 5, offer: { canonicalPartId: 'part-1' } },
+    ]);
+
+    await checkout(service);
+
+    expect((service as any).ingestionQueue.add).toHaveBeenCalledWith(
+      'browse-refresh-parts',
+      { partIds: ['part-1'] },
+      expect.objectContaining({ attempts: 5 }),
+    );
+  });
+
+  it('confirms the order even when the browse rebuild cannot be queued', async () => {
+    const { service, prisma } = build();
+    prisma.inventory.findMany.mockResolvedValueOnce([
+      { id: 'inv-1', quantity: 5, offer: { canonicalPartId: 'part-1' } },
+    ]);
+    (service as any).ingestionQueue.add.mockRejectedValueOnce(
+      new Error('redis down'),
+    );
+
+    const result = await checkout(service);
+
+    expect(result).toMatchObject({
+      paymentProvider: 'cod',
+      cashOnDelivery: true,
+    });
   });
 
   it('refuses destinations outside the UAE before creating an order', async () => {

@@ -116,6 +116,7 @@ describe('CheckoutService idempotent payment handling', () => {
       prisma as any,
       { notifyOrderUpdated: jest.fn().mockResolvedValue(undefined) } as any,
       { authorize: authorizeCheckout, trackEvent: jest.fn() } as any,
+      { add: jest.fn().mockResolvedValue({}) } as any,
     );
 
     return {

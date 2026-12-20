@@ -108,6 +108,7 @@ describe.each(['stripe', 'tamara'] as const)(
         {
           trackEvent: jest.fn().mockResolvedValue(undefined),
         } as unknown as CheckoutIdentityService,
+        { add: jest.fn().mockResolvedValue({}) } as never,
         advertise,
       );
       const sendStripe = () =>

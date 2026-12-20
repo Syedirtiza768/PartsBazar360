@@ -16,7 +16,7 @@ import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { PrismaService } from './prisma.service';
-import { OpenSearchService } from './modules/search/opensearch.service';
+import { LegacyBrowseRefreshService } from './modules/search/legacy-browse-refresh.service';
 
 async function main() {
   const reason = process.env.REASON?.trim();
@@ -33,7 +33,7 @@ async function main() {
     logger: ['error', 'warn'],
   });
   const prisma = app.get(PrismaService);
-  const search = app.get(OpenSearchService);
+  const refresh = app.get(LegacyBrowseRefreshService);
 
   try {
     let ids = explicit;
@@ -50,25 +50,20 @@ async function main() {
     let failed = 0;
     for (let i = 0; i < ids.length; i += batchSize) {
       const slice = ids.slice(i, i + batchSize);
-      const parts = await prisma.canonicalPart.findMany({
-        where: { id: { in: slice } },
-        include: { offers: { include: { seller: true } }, partNumbers: true },
-      });
-      missing += slice.length - parts.length;
-      for (const part of parts) {
-        try {
-          await search.indexPart(part);
-          indexed++;
-        } catch (err) {
-          failed++;
-          console.warn(
-            `reindex failed for ${part.id}: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
+      // Each part is rebuilt from Postgres with every offer and fitment. A part
+      // that is no longer in Postgres has its legacy document removed.
+      const result = await refresh.refreshEach(slice);
+      indexed += result.indexed;
+      missing += result.removed;
+      failed += result.failed.length;
+      for (const partId of result.failed) {
+        console.warn(`reindex failed for ${partId}`);
       }
       console.log(`${Math.min(i + batchSize, ids.length)}/${ids.length}`);
     }
-    console.log(`Done: indexed ${indexed}, missing ${missing}, failed ${failed}`);
+    console.log(
+      `Done: indexed ${indexed}, missing ${missing} (document removed), failed ${failed}`,
+    );
   } finally {
     await app.close();
   }

@@ -9,6 +9,10 @@ import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { OpenSearchService } from '../search/opensearch.service';
+import {
+  LEGACY_BROWSE_OFFER_INCLUDE,
+  LEGACY_BROWSE_PART_INCLUDE,
+} from '../search/legacy-browse-refresh.service';
 import { SearchOutboxService } from '../search/index/search-outbox.service';
 import { BuyerCacheService } from '../search/buyer-cache.service';
 import { SeoSlugService } from '../seo/seo-slug.service';
@@ -486,8 +490,8 @@ export class AdminListingsService {
       const part = await this.prisma.canonicalPart.findUnique({
         where: { id: canonicalPartId },
         include: {
-          offers: { include: { seller: true } },
-          partNumbers: true,
+          offers: { include: LEGACY_BROWSE_OFFER_INCLUDE },
+          ...LEGACY_BROWSE_PART_INCLUDE,
         },
       });
       if (part) await this.search.indexPart(part);

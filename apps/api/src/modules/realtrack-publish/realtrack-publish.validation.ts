@@ -27,24 +27,22 @@ export function validatePushedListing(
     return 'price must be a non-negative number';
   }
 
+  // The marketplace catalog is USD-only (MARKETPLACE_CURRENCY). A missing
+  // currency is refused as well: the receiver never guesses a price's currency.
   const currency = listing.currency;
-  if (currency !== undefined && currency !== null) {
-    if (
-      typeof currency !== 'string' ||
-      currency.trim().toUpperCase() !== 'USD'
-    ) {
-      // The marketplace catalog is USD-only (MARKETPLACE_CURRENCY); accepting
-      // another currency would silently misprice the offer.
-      return 'currency must be USD';
-    }
+  if (typeof currency !== 'string' || currency.trim().toUpperCase() !== 'USD') {
+    return 'currency must be USD';
   }
 
+  // Stock is never guessed. A pushed listing must state how many units exist;
+  // zero is allowed and takes the offer off sale.
   const quantity = listing.quantityAvailable ?? listing.quantity;
-  if (quantity !== undefined && quantity !== null && quantity !== '') {
-    const n = typeof quantity === 'number' ? quantity : Number(quantity);
-    if (!Number.isInteger(n) || n < 0) {
-      return 'quantity must be a non-negative integer';
-    }
+  if (quantity === undefined || quantity === null || quantity === '') {
+    return 'quantityAvailable is required: a whole number, zero or more';
+  }
+  const n = typeof quantity === 'number' ? quantity : Number(quantity);
+  if (!Number.isInteger(n) || n < 0) {
+    return 'quantity must be a non-negative integer';
   }
 
   const images = listing.imageUrls;

@@ -6,6 +6,13 @@ import { randomUUID } from 'crypto';
 import { RealTrackService } from '../integration/realtrack.service';
 import { PrismaService } from '../../prisma.service';
 import { OpenSearchService } from '../search/opensearch.service';
+import {
+  BROWSE_REFRESH_PARTS_JOB,
+  BROWSE_REFRESH_SELLER_JOB,
+  LEGACY_BROWSE_OFFER_INCLUDE,
+  LEGACY_BROWSE_PART_INCLUDE,
+  LegacyBrowseRefreshService,
+} from '../search/legacy-browse-refresh.service';
 import { SearchOutboxService } from '../search/index/search-outbox.service';
 import {
   extractCategory,
@@ -30,6 +37,7 @@ import {
   isImportableListing,
   isUsMotorsMarketplace,
   listingPriceUsd,
+  listingQuantity,
   MARKETPLACE_CURRENCY,
   stockQuantityForImport,
 } from './listing-eligibility.util';
@@ -79,6 +87,7 @@ export class IngestionProcessor extends WorkerHost {
     private readonly searchOutbox: SearchOutboxService,
     private readonly pricing: PricingService,
     private readonly mvlFitment: MvlFitmentService,
+    private readonly legacyBrowse: LegacyBrowseRefreshService,
   ) {
     super();
     this.redis = new Redis({
@@ -110,6 +119,10 @@ export class IngestionProcessor extends WorkerHost {
         return this.syncMarketplaceRealTrackStores();
       case 'push-listing':
         return this.processPushedListing(job.data as PushListingJobData);
+      case BROWSE_REFRESH_PARTS_JOB:
+        return this.legacyBrowse.refreshParts(job.data.partIds ?? []);
+      case BROWSE_REFRESH_SELLER_JOB:
+        return this.legacyBrowse.refreshSeller(job.data.sellerId);
       default:
         this.logger.warn(`Unknown job name: ${job.name}`);
         return;
@@ -441,13 +454,20 @@ export class IngestionProcessor extends WorkerHost {
 
     let outcome: string;
     try {
-      outcome = await this.processListing(listing, storeId, {
-        push: true,
-        skipSiblingImageMerge: true,
-        partType: hints?.partType,
-        partSource: hints?.partSource,
-        qualityTier: hints?.qualityTier,
-      });
+      // A push must state its stock. The pull sync treats a missing quantity as
+      // in stock, which would make an uncounted unit sellable here, so a push
+      // without a count is never imported. Any offer it left on sale is taken
+      // down below, like every other non-imported outcome.
+      outcome =
+        listingQuantity(listing) === null
+          ? 'skipped_unknown_stock'
+          : await this.processListing(listing, storeId, {
+              push: true,
+              skipSiblingImageMerge: true,
+              partType: hints?.partType,
+              partSource: hints?.partSource,
+              qualityTier: hints?.qualityTier,
+            });
       if (outcome !== 'imported') {
         await this.deactivateOfferForListing(listing, storeId);
       }
@@ -730,6 +750,13 @@ export class IngestionProcessor extends WorkerHost {
     }
 
     if (!isImportableListing(listing)) {
+      // Not for sale any more (sold out, or ended). The offer keeps its row, but its
+      // stock must read zero, or browse keeps showing it.
+      await this.zeroStockForListing(
+        listing,
+        expectedStoreId,
+        options?.push === true,
+      );
       return 'skipped_inactive_or_zero_stock';
     }
 
@@ -1205,16 +1232,9 @@ export class IngestionProcessor extends WorkerHost {
         compatibility: canonicalPart.compatibility,
         createdAt: canonicalPart.createdAt,
         fitments,
-        offers: [
-          {
-            id: offer.id,
-            price: offer.price,
-            condition: offer.condition,
-            sellerId: offer.sellerId,
-            sellerName: seller.name,
-            sourceTag: offer.sourceTag,
-          },
-        ],
+        // Every offer of the part, from the database. This listing's offer alone
+        // would replace the document and hide the other sellers' offers.
+        offers: await this.legacyBrowse.loadBrowseOffers(canonicalPart.id),
       });
     }
 
@@ -1270,6 +1290,49 @@ export class IngestionProcessor extends WorkerHost {
     });
   }
 
+  /**
+   * Sets the stock of this listing's existing offer to zero, when the listing is no
+   * longer for sale. SalvageOS-owned stock is left alone, as the feed write does.
+   * Each part whose stock changed is queued for a browse rebuild, unless a bulk sync
+   * is running: the bulk rebuild that follows reads this stock.
+   */
+  private async zeroStockForListing(
+    listing: any,
+    expectedStoreId: string,
+    push: boolean,
+  ): Promise<void> {
+    if (!listing?.id) return;
+    const sourceKey = `rt:${expectedStoreId}:${listing.id}`;
+    const offers = await this.prisma.sellerOffer.findMany({
+      where: {
+        status: 'ACTIVE',
+        OR: [{ externalOfferId: listing.id }, { sourceKey }],
+      },
+      select: { id: true, canonicalPartId: true },
+    });
+    const changedParts = new Set<string>();
+    for (const offer of offers) {
+      const result = await this.prisma.inventory.updateMany({
+        where: {
+          offerId: offer.id,
+          quantity: { gt: 0 },
+          quantitySource: { not: 'SALVAGEOS' },
+        },
+        data: { quantity: 0, status: 'OUT_OF_STOCK' },
+      });
+      if (result.count > 0) changedParts.add(offer.canonicalPartId);
+    }
+    if (changedParts.size === 0) return;
+    if (!push && process.env.SKIP_OS_INDEX_ON_INGEST) return;
+    try {
+      await this.legacyBrowse.enqueueParts([...changedParts]);
+    } catch (error) {
+      this.logger.warn(
+        `Browse refresh not queued for listing ${listing.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   /** Hide any existing buyer offer for a non-US-Motors RealTrack listing. */
   private async deactivateOfferForListing(
     listing: any,
@@ -1294,8 +1357,8 @@ export class IngestionProcessor extends WorkerHost {
         const part = await this.prisma.canonicalPart.findUnique({
           where: { id: offer.canonicalPartId },
           include: {
-            offers: { include: { seller: true } },
-            partNumbers: true,
+            offers: { include: LEGACY_BROWSE_OFFER_INCLUDE },
+            ...LEGACY_BROWSE_PART_INCLUDE,
           },
         });
         if (part) await this.searchService.indexPart(part);
@@ -1355,8 +1418,8 @@ export class IngestionProcessor extends WorkerHost {
         const part = await this.prisma.canonicalPart.findUnique({
           where: { id: partId },
           include: {
-            offers: { include: { seller: true } },
-            partNumbers: true,
+            offers: { include: LEGACY_BROWSE_OFFER_INCLUDE },
+            ...LEGACY_BROWSE_PART_INCLUDE,
           },
         });
         if (part) await this.searchService.indexPart(part);

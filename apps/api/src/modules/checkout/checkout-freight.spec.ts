@@ -76,6 +76,7 @@ describe('CheckoutService freight gate', () => {
       } as any,
       { notifyOrderUpdated: jest.fn().mockResolvedValue(undefined) } as any,
       { trackEvent: jest.fn() } as any,
+      { add: jest.fn().mockResolvedValue({}) } as any,
     );
 
     return { service, reserveStock, releaseStock };

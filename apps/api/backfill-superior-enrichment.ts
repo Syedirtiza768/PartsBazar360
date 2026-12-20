@@ -5,6 +5,7 @@ import * as readline from 'node:readline';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { OpenSearchService } from './src/modules/search/opensearch.service';
+import { LEGACY_BROWSE_OFFER_INCLUDE } from './src/modules/search/legacy-browse-refresh.service';
 
 const IMAGE_CSV =
   process.env.SUPERIOR_IMAGE_CSV ||
@@ -307,7 +308,7 @@ async function main() {
     const chunk = batch.slice(i, i + chunkSize);
     const parts = await prisma.canonicalPart.findMany({
       where: { id: { in: chunk } },
-      include: { fitments: true, offers: { include: { seller: true } } },
+      include: { fitments: true, offers: { include: LEGACY_BROWSE_OFFER_INCLUDE } },
     });
     const foundIds = new Set(parts.map((p) => p.id));
 
@@ -369,7 +370,7 @@ async function main() {
         await prisma.canonicalPart.update({ where: { id: partId }, data: updateData as any });
         const updatedPart = await prisma.canonicalPart.findUnique({
           where: { id: partId },
-          include: { fitments: true, offers: { include: { seller: true } } },
+          include: { fitments: true, offers: { include: LEGACY_BROWSE_OFFER_INCLUDE } },
         });
         if (updatedPart) {
           await searchService.indexPart({

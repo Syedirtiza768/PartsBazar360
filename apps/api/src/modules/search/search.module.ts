@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
 import { OpenSearchService } from './opensearch.service';
+import { LegacyBrowseRefreshService } from './legacy-browse-refresh.service';
 import { SearchController } from './search.controller';
 import { FebestWebsiteService } from './febest-website.service';
 import { BuyerCacheService } from './buyer-cache.service';
@@ -21,9 +23,17 @@ import { SeoModule } from '../seo/seo.module';
 @Module({
   // SeoModule supplies SeoSlugService to SearchIndexerService, so every
   // indexed part gets a canonical slug regardless of how it was created.
-  imports: [EnrichmentModule, CheckoutModule, SeoModule],
+  // The `ingestion` queue carries browse rebuild jobs (price, seller and offer changes).
+  imports: [
+    EnrichmentModule,
+    CheckoutModule,
+    SeoModule,
+    BullModule.registerQueue({ name: 'ingestion' }),
+  ],
   providers: [
     OpenSearchService,
+    // Rebuilds the legacy browse document from Postgres (offer status, seller status).
+    LegacyBrowseRefreshService,
     FebestWebsiteService,
     BuyerCacheService,
     MvlOeCatalogService,
@@ -46,6 +56,7 @@ import { SeoModule } from '../seo/seo.module';
   controllers: [SearchController, SearchV1Controller, InternalSearchController],
   exports: [
     OpenSearchService,
+    LegacyBrowseRefreshService,
     FebestWebsiteService,
     BuyerCacheService,
     MvlOeCatalogService,

@@ -64,6 +64,8 @@ async function main() {
     prisma as any,
     orderNotifications,
     null as any,
+    // The seed runs without Redis, so the browse rebuild it would queue is skipped.
+    { add: async () => undefined } as any,
   );
 
   // 4. Create Cart and Add Items
