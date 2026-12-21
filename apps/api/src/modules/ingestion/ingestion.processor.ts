@@ -76,8 +76,8 @@ import { ingestionWorkerMode } from './ingestion-worker-mode';
 
 @Processor('ingestion', {
   concurrency: 2,
-  // Off in a reconcile CLI, which calls this class directly and must not
-  // consume the queue (see ingestion-worker-mode.ts).
+  // Off in a CLI, which calls this class directly and must not consume the
+  // queue (see ingestion-worker-mode.ts).
   autorun: ingestionWorkerMode().consumesQueue,
 })
 export class IngestionProcessor extends WorkerHost {

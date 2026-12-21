@@ -4,8 +4,10 @@
  * a full unbounded RealTrack resync (which reprocesses every listing RealTrack
  * returns for the store, most of which are irrelevant/already synced).
  *
- * Runs in any CLI container. The no-workers import keeps its processor callable
- * without starting the queue consumer, so the work runs in this process.
+ * Run it in the `worker` service, not `api`: the RealTrack paging and the writes
+ * are heavy, and the api container serves HTTP traffic. The no-workers import
+ * lets the processor load in any container, so this is a rule for operators,
+ * not one the code enforces.
  *
  *   BLACKLINE_FILE=/path/to/blackline.csv \
  *   SALVAGE_FILE=/path/to/salvage.xlsx \

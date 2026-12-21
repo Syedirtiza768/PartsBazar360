@@ -10,7 +10,7 @@ import { ingestionWorkerMode } from './ingestion-worker-mode';
 /**
  * The HTTP API container sets RUN_INGESTION_WORKER=0 so request latency is not
  * competed with sync jobs; a dedicated `worker` compose service runs the
- * processor instead. A reconcile CLI keeps the processor without a consumer
+ * processor instead. A CLI keeps the processor without a consumer
  * (see ingestion-worker-mode.ts).
  */
 const { registersProcessor } = ingestionWorkerMode();

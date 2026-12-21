@@ -31,6 +31,12 @@ The same seed entry point upserts the active buyer coupons `PBAUG26` and `PBSEP2
 
 An empty `SEED_EBAY_LISTING_LIMIT` means all listings. The report path is controlled by `SEED_REPORT_PATH`.
 
+## Search index and the worker
+
+Seed and import commands queue their search index writes as SearchOutbox rows. They do not drain those rows; the worker container does. So the v2 search index only catches up while a worker is running. Run the worker while seeding, and check that the outbox has drained (no PENDING rows) before judging search results.
+
+The backfill (`backfill-targeted-listings`) belongs in the worker service, not `api`: its RealTrack paging and writes are heavy, and the api container serves HTTP traffic. Nothing in the code enforces that placement.
+
 ## RealTrack limitations found in the supplied API contract
 
 The Published Listings Reader can access the paginated list and store-scoped detail routes. It does not have `stores.view`, so it cannot discover stores through `GET /api/stores`; the checked-in store manifest is therefore an explicit integration manifest and can be overridden by `REALTRACK_STORE_MANIFEST_JSON`.
