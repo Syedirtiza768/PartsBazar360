@@ -22,6 +22,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { SellerId } from '../auth/seller-id.decorator';
+import { assertSellerStatusChange } from './seller-offer-status';
 
 @Controller('merchant/inventory')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -90,6 +91,8 @@ export class InventoryController {
     if (!offer) throw new NotFoundException('Offer not found');
 
     if (body.status !== undefined) {
+      // A seller can pause an active offer and nothing more (PB-W-15).
+      assertSellerStatusChange(offer.status, body.status);
       await this.prisma.sellerOffer.update({
         where: { id: offerId },
         data: { status: body.status },
