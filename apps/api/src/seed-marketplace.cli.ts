@@ -1,3 +1,4 @@
+import './cli-no-workers';
 import 'dotenv/config';
 import fs from 'node:fs/promises';
 import path from 'node:path';

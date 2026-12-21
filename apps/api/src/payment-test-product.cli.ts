@@ -23,6 +23,7 @@
  *   node dist/src/payment-test-product.cli.js --deactivate
  */
 
+import './cli-no-workers';
 import { NestFactory } from '@nestjs/core';
 import { Logger } from '@nestjs/common';
 import {

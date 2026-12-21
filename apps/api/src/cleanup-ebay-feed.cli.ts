@@ -11,6 +11,7 @@
  *   CONFIRM=1 node dist/src/cleanup-ebay-feed.cli.js  # apply
  *   SCOPE=BLK,SAL CONFIRM=1 node dist/src/cleanup-ebay-feed.cli.js
  */
+import './cli-no-workers';
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';

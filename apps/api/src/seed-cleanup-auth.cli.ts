@@ -4,6 +4,7 @@
  *
  *   node dist/src/seed-cleanup-auth.cli.js
  */
+import './cli-no-workers';
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';

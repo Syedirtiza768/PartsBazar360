@@ -12,6 +12,7 @@
  * or by explicit ids:
  *   IDS=id1,id2 node dist/src/reindex-legacy.cli.js
  */
+import './cli-no-workers';
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';

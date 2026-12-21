@@ -4,6 +4,7 @@
  * Set SEO_EDITOR_RESET_PASSWORD=1 only when intentionally rotating an
  * existing SEO_EDITOR password.
  */
+import './cli-no-workers';
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';

@@ -1,3 +1,4 @@
+import './cli-no-workers';
 import { NestFactory } from '@nestjs/core';
 import { writeFile } from 'node:fs/promises';
 import { AppModule } from './app.module.js';
@@ -9,9 +10,9 @@ function argument(name: string, fallback?: string): string | undefined {
 }
 
 async function main() {
-  // This CLI only reads PartsBazar's database. Do not start the bridge worker
-  // while exporting a bundle, because export must not enqueue or transfer jobs.
-  process.env.RUN_INGESTION_WORKER = '0';
+  // This CLI only reads PartsBazar's database. The no-workers import at the top
+  // keeps the bridge worker off while a bundle is exported, because export must
+  // not enqueue or transfer jobs.
 
   const output = argument('output', '/tmp/parts-bazar-realtrack-migration.json');
   if (!output) throw new Error('--output is required');

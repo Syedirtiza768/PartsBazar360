@@ -12,6 +12,7 @@
  *   node dist/src/reconcile-search-index.cli.js                 # report only
  *   RECONCILE_APPLY=1 node dist/src/reconcile-search-index.cli.js
  */
+import './cli-no-workers';
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { Client } from '@opensearch-project/opensearch';
