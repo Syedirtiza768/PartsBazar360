@@ -4,8 +4,15 @@ import { MARKETPLACE_SELLERS } from './marketplace-sellers.config';
 /**
  * Promote Superior spreadsheet offers from REVIEW → ACTIVE when in stock.
  * Buyers only see ACTIVE offers.
+ *
+ * `sweepJobStatus` (default true) also moves Superior upload jobs left in NEEDS_REVIEW by
+ * earlier runs to COMPLETED. A seed that has just imported a file passes false, so the job
+ * keeps the status its own import gave it.
  */
-export async function activateSuperiorInStockOffers(prisma: PrismaService) {
+export async function activateSuperiorInStockOffers(
+  prisma: PrismaService,
+  opts: { sweepJobStatus?: boolean } = {},
+) {
   const superior = await prisma.seller.findFirst({
     where: {
       OR: [
@@ -57,13 +64,15 @@ export async function activateSuperiorInStockOffers(prisma: PrismaService) {
     },
   });
 
-  await prisma.sellerUploadJob.updateMany({
-    where: {
-      sellerId: superior.id,
-      status: 'NEEDS_REVIEW',
-    },
-    data: { status: 'COMPLETED' },
-  });
+  if (opts.sweepJobStatus !== false) {
+    await prisma.sellerUploadJob.updateMany({
+      where: {
+        sellerId: superior.id,
+        status: 'NEEDS_REVIEW',
+      },
+      data: { status: 'COMPLETED' },
+    });
+  }
 
   return {
     sellerId: superior.id,

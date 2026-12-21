@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -215,6 +216,12 @@ export class MerchantUploadsService {
       /** IMMEDIATE (default/seed) commits live; STAGED waits for preview/commit. */
       commitMode?: 'IMMEDIATE' | 'STAGED';
       catalogType?: string;
+      /**
+       * Seeds and CLIs set this. The rows finish before processUpload returns, so the caller reads
+       * the final status and counts, and a failure throws to the caller. Unset (the web upload),
+       * the rows run in the background and the response returns at once.
+       */
+      awaitCompletion?: boolean;
     },
   ) {
     if (!sellerId) throw new BadRequestException('sellerId is required');
@@ -245,12 +252,43 @@ export class MerchantUploadsService {
     const defaultPartSource = normalizePartSource(opts.defaultPartSource);
     const defaultQualityTier = normalizeQualityTier(opts.defaultQualityTier);
     const commitMode = opts.commitMode === 'STAGED' ? 'STAGED' : 'IMMEDIATE';
+    if (opts.awaitCompletion && commitMode !== 'IMMEDIATE') {
+      throw new BadRequestException(
+        'awaitCompletion applies to IMMEDIATE uploads only',
+      );
+    }
     const fileChecksum = createHash('sha256').update(buffer).digest('hex');
     const existingJob = await this.prisma.sellerUploadJob.findFirst({
       where: { sellerId, fileChecksum },
-      include: { rows: { orderBy: { rowNumber: 'asc' } } },
+      // The web dedupe returns the rows; seeds read only the status and the report.
+      include: opts.awaitCompletion
+        ? undefined
+        : { rows: { orderBy: { rowNumber: 'asc' } } },
     });
-    if (
+    if (existingJob && opts.awaitCompletion) {
+      // A seed gets back the status of the file's job, and does not import a finished file again.
+      // The unique index on (sellerId, fileChecksum) allows one job per file, so an earlier attempt
+      // is returned, replaced or refused here.
+      if (
+        existingJob.status === 'COMPLETED' ||
+        existingJob.status === 'NEEDS_REVIEW'
+      ) {
+        return existingJob;
+      }
+      if (
+        existingJob.status !== 'FAILED' &&
+        existingJob.status !== 'PROCESSING'
+      ) {
+        throw new ConflictException(
+          `This file already has upload job ${existingJob.id} in status ${existingJob.status}. Commit or remove that upload before running the import again.`,
+        );
+      }
+      // A failed or interrupted earlier run of this file.
+      this.logger.warn(
+        `Replacing ${existingJob.status} upload job ${existingJob.id} for the same file`,
+      );
+      await this.replaceStaleUploadJob(existingJob.id);
+    } else if (
       existingJob?.status === 'COMPLETED' ||
       existingJob?.status === 'NEEDS_REVIEW' ||
       existingJob?.status === 'PREVIEW_READY'
@@ -273,6 +311,17 @@ export class MerchantUploadsService {
       })),
       fileChecksum,
     };
+
+    // Before the job row exists, so a failure here leaves no job in progress.
+    const warehouse =
+      seller.warehouses[0] ??
+      (await this.prisma.warehouse.create({
+        data: {
+          sellerId,
+          name: `${seller.name} Default Warehouse`,
+          location: 'Marketplace intake',
+        },
+      }));
 
     const job = await this.prisma.sellerUploadJob.create({
       data: {
@@ -311,18 +360,14 @@ export class MerchantUploadsService {
       },
     });
 
-    const warehouse =
-      seller.warehouses[0] ??
-      (await this.prisma.warehouse.create({
-        data: {
-          sellerId,
-          name: `${seller.name} Default Warehouse`,
-          location: 'Marketplace intake',
-        },
-      }));
-
-    // Fire-and-forget: process rows in background so the HTTP response returns immediately.
-    this.processUploadRowsBackground(job.id, sellerId, parsedRows, parsedSheets, {
+    const progress = {
+      processedRows: 0,
+      insertedRows: 0,
+      reviewRows: 0,
+      invalidRows: 0,
+      skippedRows: 0,
+    };
+    const background = this.processUploadRowsBackground(job.id, sellerId, parsedRows, parsedSheets, {
       defaultPartSource,
       defaultQualityTier,
       defaultBrand: opts.defaultBrand,
@@ -332,14 +377,81 @@ export class MerchantUploadsService {
       fileName,
       fileChecksum,
       commitMode,
-    }).catch((err) => {
-      this.logger.error(`Background upload processing failed for ${job.id}: ${err?.message}`);
+      progress,
     });
+
+    // Attached before either branch, so a background failure is never an unhandled rejection,
+    // even if an await is removed later.
+    background.catch(() => undefined);
+
+    if (opts.awaitCompletion) {
+      try {
+        await background;
+      } catch (err) {
+        // The run threw midway, so the rows already written are live. Record how far it got.
+        await this.prisma.sellerUploadJob
+          .updateMany({
+            where: { id: job.id, status: 'PROCESSING' },
+            data: {
+              status: 'FAILED',
+              processedRows: progress.processedRows,
+              insertedRows: progress.insertedRows,
+              reviewRows: progress.reviewRows,
+              invalidRows: progress.invalidRows,
+              report: {
+                failed: true,
+                rowsProcessed: progress.processedRows,
+                rowsSkipped: progress.skippedRows,
+                error: err instanceof Error ? err.message : String(err),
+              },
+            },
+          })
+          .catch((writeErr) =>
+            this.logger.error(
+              `Could not mark upload ${job.id} FAILED: ${writeErr?.message}`,
+            ),
+          );
+        throw err;
+      }
+    } else {
+      // Fire-and-forget: process rows in background so the HTTP response returns immediately.
+      background.catch((err) => {
+        this.logger.error(`Background upload processing failed for ${job.id}: ${err?.message}`);
+      });
+    }
 
     return this.prisma.sellerUploadJob.findUnique({
       where: { id: job.id },
-      include: { rows: { orderBy: { rowNumber: 'asc' } } },
+      // Seeds read only the status and the report; the web response carries the rows.
+      include: opts.awaitCompletion
+        ? undefined
+        : { rows: { orderBy: { rowNumber: 'asc' } } },
     });
+  }
+
+  /**
+   * Removes an earlier FAILED or PROCESSING job of the same file, with its rows (cascade), and the
+   * OPEN review tasks its run created. The run that follows creates those tasks again, so keeping
+   * them would list each task twice. The tasks go first: once the job is deleted, its tasks lose
+   * the link to it. Throws, and changes nothing, if the job has moved on since it was read.
+   */
+  private async replaceStaleUploadJob(jobId: string): Promise<void> {
+    await this.prisma.$transaction(
+      async (tx) => {
+        await tx.reviewTask.deleteMany({
+          where: { uploadJobId: jobId, status: 'OPEN' },
+        });
+        const removed = await tx.sellerUploadJob.deleteMany({
+          where: { id: jobId, status: { in: ['FAILED', 'PROCESSING'] } },
+        });
+        if (removed.count === 0) {
+          throw new ConflictException(
+            `Upload job ${jobId} changed while it was being replaced. Run the import again.`,
+          );
+        }
+      },
+      { timeout: 120_000 },
+    );
   }
 
   private async processUploadRowsBackground(
@@ -357,6 +469,14 @@ export class MerchantUploadsService {
       fileName: string;
       fileChecksum: string;
       commitMode?: 'IMMEDIATE' | 'STAGED';
+      /** Counts kept as the rows run, so a failed awaited run can record how far it got. */
+      progress?: {
+        processedRows: number;
+        insertedRows: number;
+        reviewRows: number;
+        invalidRows: number;
+        skippedRows: number;
+      };
     },
   ) {
     const seller = await this.prisma.seller.findUnique({
@@ -377,6 +497,7 @@ export class MerchantUploadsService {
     let insertedRows = 0;
     let reviewRows = 0;
     let invalidRows = 0;
+    let skippedRows = 0;
     const warnings: string[] = [];
     const preview = {
       productsCreate: 0,
@@ -414,8 +535,19 @@ export class MerchantUploadsService {
         else if (opts.commitMode === 'STAGED' && result.needsReview) reviewRows++;
         else insertedRows++;
       } else insertedRows++;
+      // Zero-stock rows still count as inserted, as before (PB-D-22); skippedRows says how many they were.
+      if (result.status === 'SKIPPED') skippedRows++;
       if (result.message)
         warnings.push(`Row ${row.rowNumber}: ${result.message}`);
+      if (opts.progress) {
+        opts.progress.processedRows++;
+        Object.assign(opts.progress, {
+          insertedRows,
+          reviewRows,
+          invalidRows,
+          skippedRows,
+        });
+      }
     }
 
     const finalStatus =
@@ -445,6 +577,7 @@ export class MerchantUploadsService {
           rowsStaged: opts.commitMode === 'STAGED' ? parsedRows.length - invalidRows : 0,
           rowsReview: reviewRows,
           rowsRejected: invalidRows,
+          rowsSkipped: skippedRows,
           preview,
           commitMode: opts.commitMode,
         },

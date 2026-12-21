@@ -5,8 +5,9 @@ import {
 } from './marketplace-sellers.config';
 
 /**
- * Wipe all offers/inventory for Salvage, Blackline, and Superior so a fresh
- * seed can repopulate active in-stock USD listings only.
+ * Wipe all offers/inventory for Salvage and Blackline so a fresh seed can
+ * repopulate active in-stock USD listings only. Superior is spreadsheet-only
+ * and is never wiped here.
  */
 export async function wipeMarketplaceSellerInventory(prisma: PrismaService) {
   const sellers = await prisma.seller.findMany({
@@ -25,8 +26,17 @@ export async function wipeMarketplaceSellerInventory(prisma: PrismaService) {
     },
     select: { id: true, name: true, storeId: true },
   });
+  // Superior's offers and upload jobs are kept: it is spreadsheet-only, and its
+  // imported stock took hours to process. Its jobs are COMPLETED, so a re-run
+  // returns them rather than importing again, and wiping its offers would lose
+  // that stock for good.
+  const wipeSellers = sellers.filter(
+    (s) =>
+      s.id !== MARKETPLACE_SELLERS.superior.id &&
+      s.name !== MARKETPLACE_SELLERS.superior.name,
+  );
 
-  const sellerIds = sellers.map((s) => s.id);
+  const sellerIds = wipeSellers.map((s) => s.id);
   if (sellerIds.length === 0) {
     return {
       sellers: [],
@@ -79,19 +89,11 @@ export async function wipeMarketplaceSellerInventory(prisma: PrismaService) {
     where: { storeId: { in: storeIds } },
   });
 
-  // Superior spreadsheet jobs (rows cascade)
-  // SKIP: Superior is a spreadsheet-only seller. Wiping its upload jobs and
-  // offers during seed destroys imported inventory that took hours to process.
-  // Only wipe RealTrack-backed sellers (Salvage, Blackline).
-  const superior = sellers.find(
-    (s) => s.name === MARKETPLACE_SELLERS.superior.name,
-  );
-  let deletedUploadJobs = 0;
-  // Intentionally skipped — Superior data is manually imported via spreadsheets.
-  // if (superior) { ... }
+  // Superior's upload jobs are not touched (see wipeSellers above).
+  const deletedUploadJobs = 0;
 
   return {
-    sellers,
+    sellers: wipeSellers,
     deletedOffers: deletedOffers.count,
     deletedStaging: deletedStaging.count,
     deletedUploadJobs,
