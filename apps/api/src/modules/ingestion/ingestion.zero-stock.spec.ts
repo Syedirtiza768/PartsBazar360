@@ -118,3 +118,59 @@ describe('IngestionProcessor.zeroStockForListing', () => {
     await expect(zeroStock(processor)).resolves.toBeUndefined();
   });
 });
+
+type Routing = ZeroStock & {
+  processListing: (
+    listing: Record<string, unknown>,
+    expectedStoreId: string,
+    options?: { push: boolean },
+  ) => Promise<string>;
+};
+
+describe('IngestionProcessor.processListing, delisted listings', () => {
+  const delisted = {
+    id: 'ebay-1',
+    storeId: 'store-1',
+    marketplaceId: 'EBAY_MOTORS_US',
+    listingStatus: 'DELISTED',
+    quantityAvailable: 5,
+    price: '10',
+    currency: 'USD',
+  };
+
+  it('takes a delisted push off sale instead of importing it, even with stock left', async () => {
+    const { processor } = build();
+    const target = processor as unknown as Routing;
+    const zero = jest
+      .spyOn(target, 'zeroStockForListing')
+      .mockResolvedValue(undefined);
+
+    const outcome = await target.processListing(delisted, 'store-1', {
+      push: true,
+    });
+
+    expect(outcome).toBe('skipped_inactive_or_zero_stock');
+    expect(zero).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'ebay-1' }),
+      'store-1',
+      true,
+    );
+  });
+
+  it('takes a delisted listing off sale on the pull path too', async () => {
+    const { processor } = build();
+    const target = processor as unknown as Routing;
+    const zero = jest
+      .spyOn(target, 'zeroStockForListing')
+      .mockResolvedValue(undefined);
+
+    const outcome = await target.processListing(delisted, 'store-1');
+
+    expect(outcome).toBe('skipped_inactive_or_zero_stock');
+    expect(zero).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'ebay-1' }),
+      'store-1',
+      false,
+    );
+  });
+});

@@ -1,6 +1,7 @@
 import {
   BUYER_MARKETPLACE_ID,
   hasUnsupportedListingCurrency,
+  isActiveListingStatus,
   isImportableListing,
   isUsMotorsMarketplace,
   listingPriceUsd,
@@ -20,6 +21,13 @@ describe('listing eligibility', () => {
       isImportableListing({ listingStatus: 'ACTIVE', quantityAvailable: 2 }),
     ).toBe(true);
     expect(listingQuantity({ quantityAvailable: 0 })).toBe(0);
+  });
+
+  it('treats a delisted listing as inactive, even with stock', () => {
+    expect(isActiveListingStatus({ listingStatus: 'DELISTED' })).toBe(false);
+    expect(
+      isImportableListing({ listingStatus: 'DELISTED', quantityAvailable: 5 }),
+    ).toBe(false);
   });
 
   it('allows published listings with unknown quantity', () => {

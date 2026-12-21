@@ -2,7 +2,7 @@
 
 **Last reviewed:** 2026-12-21
 
-Scope: the OmniCore → PartsBazar360 channel as it exists in both checkouts today, and the first P0 safeguards. Nothing was committed, pushed, deployed or run against production data. No staging environment was available to this session, so no staging publication, correction or withdrawal has been proven.
+Scope: the OmniCore → PartsBazar360 channel as it exists in both checkouts today, and the first P0 safeguards. Committed locally on 2026-12-21, not pushed. Nothing was deployed or run against production data. No staging environment was available to this session, so no staging publication, correction or withdrawal has been proven.
 
 ## 1. Baseline (before this work)
 
@@ -53,8 +53,8 @@ Receiver side (PartsBazar360):
 |---|---|---|---|
 | `currency` | `realtrack-publish.validation.ts:30-35` | missing: accepted | required, USD |
 | `quantityAvailable` | `realtrack-publish.validation.ts:37-45` | missing: accepted, "worker decides" | required, whole number ≥ 0 |
-| stock on import | `listing-eligibility.util.ts:20-29` (`listingQuantity`), `:76-79` (`stockQuantityForImport` returns **1** when missing) | pull sync and push both could sell 1 | push: `skipped_unknown_stock`, never imported. Pull sync unchanged (G4) |
-| zero or negative stock | `isImportableListing` `:69-74` | excluded, offer deactivated | unchanged |
+| stock on import | `listing-eligibility.util.ts:20-29` (`listingQuantity`), `:77-80` (`stockQuantityForImport` returns **1** when missing) | pull sync and push both could sell 1 | push: `skipped_unknown_stock`, never imported. Pull sync unchanged (G4) |
+| zero or negative stock | `isImportableListing` `:70-75` | excluded, offer deactivated | unchanged |
 
 ## 5. Changes made (working-tree edits, committed locally 2026-12-21)
 
@@ -69,6 +69,7 @@ PartsBazar360 (`F:\apps\PartsBazar360`):
 - `apps/api/src/modules/realtrack-publish/realtrack-publish.validation.spec.ts`: the test that accepted a listing with no quantity or currency is replaced by two rejection tests.
 - `apps/api/src/modules/ingestion/ingestion.processor.ts`: `processPushedListing` records `skipped_unknown_stock` for a push with no stock count (`:451`). The existing non-imported branch (`:460`) then takes the offer off sale.
 - `apps/api/src/modules/ingestion/ingestion.push.spec.ts`: the shared fixture carries `quantityAvailable: 2`; a new test covers a push with no count.
+- `apps/api/src/modules/ingestion/listing-eligibility.util.ts`: `DELISTED` joins the inactive list (`:51`), with tests in `listing-eligibility.util.spec.ts` and `ingestion.zero-stock.spec.ts`. No RealTrack sender emits that literal status, so this is a guard, not a fix of a live path.
 - Docs: `docs/apps/api.md` (receiver validation, `skipped_unknown_stock`, last reviewed), `docs/decisions.md` (2026-12-20 entry), this file.
 
 Verification after the changes:
@@ -76,6 +77,7 @@ Verification after the changes:
 - PartsBazar360 realtrack-publish and ingestion jest: 9 suites, 64 tests pass.
 - OmniCore `tsc -p tsconfig.build.json`: exit 0.
 - PartsBazar360 `apps/api` `tsc`: exit 2 with the same two pre-existing spec errors and no new ones.
+- After the DELISTED change (2026-12-21): PartsBazar360 `apps/api` jest, 103 suites and 1,206 tests pass; `tsc` exit 2 with the same two pre-existing spec errors.
 
 Not verified: any real publish, any staging run, the storefront effect of a withdrawal, or the buyer page.
 
@@ -102,7 +104,7 @@ The change withdraws live offers for listings with no stock count, a missing or 
 | G1 | The channel's source is `listing_records`, not the PIM master. There is no PIM-only publication contract yet. | `service.ts:194-202`; channel doc | Open. Blocks spec §0.2 |
 | G2 | Push status is Redis-only with a TTL | `ingestion.processor.ts:430-440`; `docs/apps/api.md` | Open |
 | G3 | Large payloads are trimmed (description to 8,000 characters, fitment halved), not chunked; a warning is the only signal | `partsbazar360-listing.mapper.ts:95-97,337`; 100 kB receiver body limit | Open (spec §0.3.3) |
-| G4 | The pull sync still treats a missing quantity as in stock | `listing-eligibility.util.ts:67,76-79` | Open for the pull path. Push path fixed |
+| G4 | The pull sync still treats a missing quantity as in stock | `listing-eligibility.util.ts:68,77-80` | Open for the pull path. Push path fixed |
 | G5 | No revision check beyond `instance.lastPushedVersion` is applied on the receiver | `service.ts:236` | Open |
 | G6 | The shared condition util falls back to `USED_GOOD` for eBay | `ebay-listing-condition.util.ts:55-58` | Left as is; eBay path |
 | G7 | No staging environment was identified; no staging publish, correction or withdrawal has been proven | — | Blocker |
@@ -160,7 +162,7 @@ shipping quote), and the feeds and caches named under PB-EXPO-01.
 | RT-RCV-07 | medium | The payload's `ebayItemId` is used as a global `CanonicalPart` key, so a push can rewrite a part shared with other sellers. Confirmed. | `ingestion.processor.ts:868` |
 | PB-W-01 / PB-D-01 | medium | Pull, push and reconcile set status ACTIVE on any matched offer, including offers an admin or seller held as PAUSED, REVIEW or OUT_OF_STOCK. Confirmed. | `ingestion.processor.ts:974` |
 | PB-D-02 | medium | The pull path does not end ACTIVE offers whose listing is still in the feed but is ended, zero-quantity or otherwise not importable. Confirmed. Partly fixed (committed locally, 2026-12-21): the existing offer's stock is set to zero, so browse drops it. The offer is still not ended. | `ingestion.processor.ts:733` |
-| PB-D-03 | medium | Fail-open defaults in listing eligibility: a missing or unknown status is active, and a missing quantity becomes stock of 1. Partly confirmed: this is the pull path only. The push validator rejects a missing quantity. | `listing-eligibility.util.ts:61,72,78` |
+| PB-D-03 | medium | Fail-open defaults in listing eligibility: a missing or unknown status is active, and a missing quantity becomes stock of 1. Partly fixed (committed locally, 2026-12-21): `DELISTED` is inactive now. Partly confirmed: the quantity default is pull-only, because the push validator rejects a missing quantity. The status default still applies to pushes, because the receiver does not check `listingStatus`, so any other unknown status is active. | `listing-eligibility.util.ts:62,73,79` |
 | PB-W-13 / 14 | medium | Merchant review and job routes take only a row or job id, with no ownership check. A seller who holds another seller's job id can commit it. Confirmed. | `merchant/uploads.controller.ts:92,130-136` |
 | PB-W-15 | medium | Merchant PATCH writes an unvalidated status string, so a seller can reactivate an offer that admin held. Confirmed. | `merchant/inventory.controller.ts:78-90` |
 | PB-W-25 | high | `wipeMarketplaceSellerInventory` deletes `OrderItem` (order history), `CartItem`, `SalvageUnit`, `Inventory`, `OfferPrice` and `SellerOffer` rows for the named sellers. A seed path, and it conflicts with the rule to keep order history intact. Confirmed. | `seed/wipe-marketplace-inventory.ts:49` |
@@ -170,6 +172,8 @@ shipping quote), and the feeds and caches named under PB-EXPO-01.
 | PB-D-04 | medium | The tombstone does not protect spreadsheet and admin offers. They carry `externalOfferId` and are set INACTIVE on a full store sweep. Partly confirmed: the tombstone has three conditions, and these offers pass all three. | `ingestion.processor.ts:1347-1352` |
 | PB-D-14 | medium | `reconcile-active-listings` with `CONFIRM=1` has no row-count guard. A header-only export deactivates every BLK or SAL offer that has an eBay item id. Partly confirmed: the column check exists, the count check does not. | `reconcile-active-listings.cli.ts:102-106` |
 | PB-R-01 | medium | The repo describes several reconciliations that switch offers off or on: `reconcile-active-listings`, `reconcile-realtrack-reports`, `backfill-targeted-listings`. Confirmed. | `docs/decisions.md:632` |
+| PB-R-02 | high | Both reconcile CLIs' stale-offer sweeps set ACTIVE offers of the scope's source tag to INACTIVE with `CONFIRM=1`, unless the offer's key appears in the raw pull scan. Push-keyed offers (`externalOfferId push:<store>:<id>`) are not exempt, although the tombstone exempts them. Do not run either with `CONFIRM=1` until this is fixed. Found by a read-only review on 2026-12-21; not run. | `reconcile-realtrack-reports.cli.ts:523-572`; `reconcile-active-listings.cli.ts:92-106` |
+| PB-D-15 | medium | The pull path's non-importable branch (ENDED or OUT_OF_STOCK rows) zeroes and deactivates only offers keyed by the raw eBay id. An offer a push created for the same eBay item keeps its stock and stays ACTIVE. Found by a read-only review on 2026-12-21; not run, not yet quantified. Not caused by the DELISTED change. | `ingestion.processor.ts:752-760`, `:1308-1309`, `:1345-1346` |
 | RT-PIM-13 | medium | `clearAllCatalog` deletes every catalog row and cascades into listing records. It is admin-only and requires the phrase `DELETE_ALL_CATALOG`. Confirmed. | `catalog-import/catalog-import.service.ts:312-364` |
 
 ### 9.4 PIM master (OmniCore)

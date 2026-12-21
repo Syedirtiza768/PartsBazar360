@@ -16,7 +16,7 @@
 
 **Why:** The browse document carried no stock, and nothing rebuilt it when stock changed. A sold-out offer stayed in browse. The cart refuses such an offer, so a buyer could see an item that cannot be bought.
 
-**Revisit when:** `canonical_parts_v4` becomes the browse read path, or the v3 index gets the same rule. The read path still cannot see stock, so the write path must keep the document current. Decide whether a failed queue after a checkout commit needs a retry path, rather than the log line it leaves now.
+**Revisit when:** `canonical_parts_v4` becomes the browse read path, or the v3 index gets the same rule. The read path still cannot see stock, so the write path must keep the document current. Decide whether a failed queue after a checkout commit needs a retry path, rather than the log line it leaves now. Under `SKIP_OS_INDEX_ON_INGEST=1`, which the worker sets, a pulled listing that is no longer importable queues no rebuild. Only the bulk pass that the sync-all-us and sync-marketplace-realtrack jobs end with rebuilds it (PB-SRCH-02 in the audit).
 
 ## 2026-12-20 — The legacy browse document is rebuilt from Postgres, so ended and suspended offers leave browse
 
@@ -32,7 +32,7 @@
 
 **Why:** Each old default could make a unit that nobody counted or classified purchasable. The PIM-only replacement spec requires that missing, zero, negative or stale stock never produce a purchasable unit, and that an unknown condition is never defaulted to used. Withdrawing a live offer on refusal reuses the photo rule that already existed.
 
-**Revisit when:** The PIM publication contract replaces listing-record pushes. Before this ships, a dry run over live RealTrack listings must count how many offers would be withdrawn, because any listing without a count or a recognised condition goes off sale. Still open on this side: the USED default means the spec's rule that an unknown condition is never defaulted to used is not met yet; and `DELISTED` is not in this side's inactive-status list, so a push with that status and stock would be imported as active. Check whether RealTrack sends delisted listings as pushes or ends them through the end endpoint, then fix the list or the default.
+**Revisit when:** The PIM publication contract replaces listing-record pushes. Before this ships, a dry run over live RealTrack listings must count how many offers would be withdrawn, because any listing without a count or a recognised condition goes off sale. Still open on this side: the USED default means the spec's rule that an unknown condition is never defaulted to used is not met yet, and a status this side does not recognise is still treated as active. `DELISTED` is now in this side's inactive-status list, so a push that carries that literal status comes off sale instead of being imported. No route into this side carries that status: a push sends a delisted listing as `ended`, and the end call has no status field (checked 2026-12-21), so this entry only guards against another sender. The Decision above relies on OmniCore refusing other statuses. In the RealTrack repo that refusal is in the uncommitted working tree, and its committed HEAD sends `active` for every status except sold, delisted and archived, so draft and ready listings would be pushed as active. Confirm which build production runs.
 
 ## 2026-12-19 — SalvageOS order sender: seller SKU, paid orders only, no backfill
 
