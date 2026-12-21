@@ -1,5 +1,7 @@
 # Marketplace seeding and seller imports
 
+**Last reviewed:** 2026-12-21
+
 ## Import modes
 
 Seller uploads support two commit modes:
@@ -40,6 +42,8 @@ An empty `SEED_EBAY_LISTING_LIMIT` means all listings. The report path is contro
 ## Search index and the worker
 
 Seed and import commands queue their search index writes as SearchOutbox rows. They do not drain those rows; the worker container does. So the v2 search index only catches up while a worker is running. Run the worker while seeding, and check that the outbox has drained (no PENDING rows) before judging search results.
+
+An import also writes each row's part to the legacy browse document (`canonical_parts`, which `/search/parts` reads). That write is made directly, not through the outbox, with a 10 s deadline on each call (the client's own request timeout is set to the same value, but it does not cover a response body that stalls) and no retries. If the index stops answering, the run skips its remaining legacy writes after five failures in a row, and probes once a minute. A skipped or failed write never fails the import. The job's `report.indexWrites` gives the written, failed and skipped counts, and the run logs a warning. Once the index is back, `REASON=SELLER_UPLOAD node dist/src/reindex-legacy.cli.js` rebuilds every part a seller upload has written, the missed ones included, so it can be a large run. A part whose document cannot be built fails again in that rebuild, and its error is logged per part (audit PB-D-24).
 
 The backfill (`backfill-targeted-listings`) belongs in the worker service, not `api`: its RealTrack paging and writes are heavy, and the api container serves HTTP traffic. The api container refuses to run it, because the ingestion processor is not registered there.
 

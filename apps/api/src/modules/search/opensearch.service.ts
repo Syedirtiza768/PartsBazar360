@@ -465,7 +465,18 @@ export class OpenSearchService implements OnModuleInit {
     };
   }
 
-  async indexPart(part: any, opts: { throwOnError?: boolean } = {}) {
+  /**
+   * `requestOptions` bounds this write's OpenSearch calls. An import passes
+   * IMPORT_INDEX_REQUEST_OPTIONS (see import-index-breaker.ts); without it the client's
+   * defaults apply, as before.
+   */
+  async indexPart(
+    part: any,
+    opts: {
+      throwOnError?: boolean;
+      requestOptions?: { requestTimeout?: number; maxRetries?: number };
+    } = {},
+  ) {
     try {
       // Catalog-hidden parts (the payment-verification item) are removed
       // rather than indexed, so they never appear in any buyer-facing list
@@ -504,7 +515,7 @@ export class OpenSearchService implements OnModuleInit {
 
       const minPrice = Math.min(...offers.map((o: any) => o.price ?? Infinity));
 
-      await this.client.index({
+      const indexParams = {
         index: this.INDEX_NAME,
         id: part.id,
         body: {
@@ -608,7 +619,10 @@ export class OpenSearchService implements OnModuleInit {
           ],
         },
         refresh: process.env.OPENSEARCH_REFRESH_ON_INDEX === 'true',
-      });
+      };
+      if (opts.requestOptions)
+        await this.client.index(indexParams, opts.requestOptions);
+      else await this.client.index(indexParams);
       this.logger.debug(`Indexed part ${part.id} into OpenSearch`);
     } catch (error) {
       if (opts.throwOnError) throw error;
@@ -622,10 +636,16 @@ export class OpenSearchService implements OnModuleInit {
    */
   async removePart(
     id: string,
-    opts: { throwOnError?: boolean } = {},
+    opts: {
+      throwOnError?: boolean;
+      requestOptions?: { requestTimeout?: number; maxRetries?: number };
+    } = {},
   ): Promise<void> {
     try {
-      await this.client.delete({ index: this.INDEX_NAME, id });
+      const deleteParams = { index: this.INDEX_NAME, id };
+      if (opts.requestOptions)
+        await this.client.delete(deleteParams, opts.requestOptions);
+      else await this.client.delete(deleteParams);
     } catch (error: any) {
       if (error?.meta?.statusCode === 404) return;
       if (opts.throwOnError) throw error;

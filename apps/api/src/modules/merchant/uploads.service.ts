@@ -8,6 +8,12 @@ import {
 import { PrismaService } from '../../prisma.service';
 import { OpenSearchService } from '../search/opensearch.service';
 import { LegacyBrowseRefreshService } from '../search/legacy-browse-refresh.service';
+import {
+  IMPORT_INDEX_DEADLINE_MS,
+  IMPORT_INDEX_REQUEST_OPTIONS,
+  IndexBreaker,
+  withDeadline,
+} from '../search/import-index-breaker';
 import { SearchOutboxService } from '../search/index/search-outbox.service';
 import {
   extractCategory,
@@ -498,6 +504,8 @@ export class MerchantUploadsService {
     let reviewRows = 0;
     let invalidRows = 0;
     let skippedRows = 0;
+    // One breaker per run: a stalled legacy index stops costing a timeout per row (PB-D-19).
+    const indexBreaker = new IndexBreaker();
     const warnings: string[] = [];
     const preview = {
       productsCreate: 0,
@@ -527,6 +535,7 @@ export class MerchantUploadsService {
           fileChecksum: opts.fileChecksum,
           commitMode: opts.commitMode,
           preview,
+          indexBreaker,
         },
       );
       if (result.status === 'INVALID') invalidRows++;
@@ -549,6 +558,8 @@ export class MerchantUploadsService {
         });
       }
     }
+
+    this.logIndexWriteSummary(jobId, indexBreaker);
 
     const finalStatus =
       invalidRows === parsedRows.length
@@ -580,6 +591,7 @@ export class MerchantUploadsService {
           rowsSkipped: skippedRows,
           preview,
           commitMode: opts.commitMode,
+          indexWrites: { ...indexBreaker.counts },
         },
         completedAt: opts.commitMode === 'IMMEDIATE' ? new Date() : null,
       },
@@ -664,6 +676,7 @@ export class MerchantUploadsService {
     let insertedRows = 0;
     let reviewRows = 0;
     let invalidRows = 0;
+    const indexBreaker = new IndexBreaker();
 
     for (const row of job.rows) {
       if (row.status === 'INVALID' || row.status === 'REJECTED') {
@@ -706,12 +719,15 @@ export class MerchantUploadsService {
           fileChecksum: job.fileChecksum || job.id,
           commitMode: 'IMMEDIATE',
           existingRowId: row.id,
+          indexBreaker,
         },
       );
       if (result.status === 'INVALID') invalidRows++;
       else if (result.status === 'NEEDS_REVIEW') reviewRows++;
       else insertedRows++;
     }
+
+    this.logIndexWriteSummary(jobId, indexBreaker);
 
     await this.audit.record({
       action: 'IMPORT_COMMIT',
@@ -744,6 +760,7 @@ export class MerchantUploadsService {
           rowsReview: reviewRows,
           rowsRejected: invalidRows,
           committedAt: new Date().toISOString(),
+          indexWrites: { ...indexBreaker.counts },
         },
       },
       include: { rows: { orderBy: { rowNumber: 'asc' } } },
@@ -777,6 +794,40 @@ export class MerchantUploadsService {
     return out;
   }
 
+  /** Logs what the legacy index did not get during one run, with the command that rebuilds it. */
+  private logIndexWriteSummary(jobId: string, breaker: IndexBreaker) {
+    const { failed, skipped } = breaker.counts;
+    if (failed === 0 && skipped === 0) return;
+    this.logger.warn(
+      `Upload ${jobId}: ${failed} legacy index write(s) failed and ${skipped} skipped. Each failure is logged above. Once the index is back, reindex-legacy REASON=SELLER_UPLOAD rebuilds every part a seller upload has written, the missed ones included, so it can be a large run. A part whose document cannot be built fails again there.`,
+    );
+  }
+
+  /**
+   * One part's write to the legacy browse index during an import (PB-D-19). The call has a deadline
+   * (IMPORT_INDEX_DEADLINE_MS, which also covers a stalled response body) and the client's request
+   * options, and it shares the run's breaker. A failure is logged and counted, never thrown: the row
+   * is already saved. A missed write is rebuilt by reindex-legacy, unless the document itself cannot
+   * be built.
+   */
+  private async writeLegacyIndex(part: any, breaker: IndexBreaker): Promise<void> {
+    await breaker.run(
+      () =>
+        withDeadline(
+          this.search.indexPart(part, {
+            throwOnError: true,
+            requestOptions: IMPORT_INDEX_REQUEST_OPTIONS,
+          }),
+          IMPORT_INDEX_DEADLINE_MS,
+        ),
+      (error) =>
+        this.logger.error(
+          `Failed to index part ${part.id} into the legacy index`,
+          (error as Error)?.stack,
+        ),
+    );
+  }
+
   private async processRow(
     uploadJobId: string,
     sellerId: string,
@@ -803,6 +854,8 @@ export class MerchantUploadsService {
         ambiguousClassifications: number;
       };
       existingRowId?: string;
+      /** The run's legacy index breaker; every row of one run shares it (PB-D-19). */
+      indexBreaker: IndexBreaker;
     },
   ) {
     const raw = row.raw;
@@ -1570,7 +1623,7 @@ export class MerchantUploadsService {
         .catch(() => undefined);
     }
 
-    await this.search.indexPart({
+    const legacyPart = {
       id: canonicalPart.id,
       title: canonicalPart.title,
       partType: canonicalPart.partType,
@@ -1612,12 +1665,13 @@ export class MerchantUploadsService {
       // Every offer of the part, from the database. This upload's offer alone would
       // replace the document and hide the other sellers' offers.
       offers: await this.legacyBrowse.loadBrowseOffers(canonicalPart.id),
-    });
+    };
+    await this.writeLegacyIndex(legacyPart, defaults.indexBreaker);
 
     // Durable v2-index producer: the outbox runner actually processes this
-    // row (claim → index → DONE-only-on-success), unlike the immediate
-    // `this.search.indexPart` call above which is best-effort and swallows
-    // failures. Do not mark this DONE here — that was the bug (brief §19
+    // row (claim → index → DONE-only-on-success), unlike the immediate legacy
+    // index write above, which is best-effort and never fails the row. Do not
+    // mark this DONE here — that was the bug (brief §19
     // / docs/SEARCH_PHASE1_AUDIT.md §4 RC-7): it faked completion without
     // the v2 index ever being written.
     await this.searchOutbox.enqueue(canonicalPart.id, 'UPSERT', 'SELLER_UPLOAD');

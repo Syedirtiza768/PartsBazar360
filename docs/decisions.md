@@ -2,6 +2,14 @@
 
 **Last reviewed:** 2026-12-21
 
+## 2026-12-21 — An import's legacy index writes are bounded, and a run stops writing while the index is down
+
+**Decision:** Each import row's write to the legacy browse document (`writeLegacyIndex` in `merchant/uploads.service.ts`) has a 10 s deadline on the whole call and a 10 s request timeout, with no retries. A breaker belongs to one import run (`search/import-index-breaker.ts`). Five index outages in a row (a timeout, a lost connection, a 408, a 429 or a 5xx) open it: the rest of the run skips the legacy writes, except one probe a minute, which closes it on success. A failed or skipped write never fails the row. The job's `report.indexWrites` counts written, failed and skipped writes, and the run logs a warning. A document the index rejects, or a bug while building one, is logged per part; it never opens the breaker or delays a probe. Freshness trade-off: a part whose write was skipped or timed out keeps its previous legacy document until `reindex-legacy` runs with `REASON=SELLER_UPLOAD`.
+
+**Why:** The seed waited for each row's index call, and the client kept its 30 s timeout and three retries. One hung call could hold an import for about two minutes per row, and nothing bounded the run. The legacy write is best-effort, so the import does not need to wait for it.
+
+**Revisit when:** The legacy index is retired, which needs `canonical_parts_v4` to be the browse read path. Also revisit the 10 s timeout if `OPENSEARCH_REFRESH_ON_INDEX` is turned on: each write then waits for a refresh, and a slow but healthy index could trip the breaker. Revisit the 5-failure threshold and the 60 s probe if runs show the breaker opening on a healthy index.
+
 ## 2026-12-21 — A cancelled card-paid order puts its units back, except units SalvageOS has accepted
 
 **Decision:** When an admin cancels an order whose card payment settled, the cancellation puts back the units of every item, except the items of a seller order that SalvageOS accepted (its job is SENT). SalvageOS holds those units and releases them when it is sent the cancellation. A cancel is refused once any seller order has shipped, and the restock never returns the items of a shipped or delivered seller order. Only the transaction that moves the order to CANCELLED restocks it, so a second cancel that runs at the same time restocks nothing. A payment that an earlier attempt already refunded still counts as settled, so a retry after a failed transaction restocks without refunding again. The browse rebuild for the restocked parts is queued after the commit, the same way the cash-on-delivery restock queues it. An order created before 2026-08-07 13:47:44 +05:00 is not restocked, because card payments took no stock before commit f26ff8b (deploy guest-first verified checkout). The cutover is in `card-stock-cutover.util.ts`.
