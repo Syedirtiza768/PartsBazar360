@@ -133,19 +133,22 @@ describe('processUpload: web path (no awaitCompletion)', () => {
     expect(processRow).not.toHaveBeenCalled();
   });
 
-  it('does not replace an earlier failed job of the same file (PB-D-18)', async () => {
-    const { service, prisma } = build();
-    prisma.sellerUploadJob.findFirst.mockResolvedValue({
-      id: 'job0',
-      status: 'FAILED',
-      rows: [],
-    });
+  it.each(['FAILED', 'PROCESSING', 'STAGING', 'MAPPING'])(
+    'web path: an earlier %s job of the same file is returned as it is; it is not replaced, and no second job is created (PB-D-18)',
+    async (status) => {
+      const { service, prisma, processRow } = build();
+      const existing = { id: 'job0', status, rows: [] };
+      prisma.sellerUploadJob.findFirst.mockResolvedValue(existing);
 
-    await service.processUpload('s1', 'stock.csv', FILE, {});
-    expect(prisma.sellerUploadJob.deleteMany).not.toHaveBeenCalled();
-    expect(prisma.reviewTask.deleteMany).not.toHaveBeenCalled();
-    expect(prisma.sellerUploadJob.create).toHaveBeenCalledTimes(1);
-  });
+      await expect(
+        service.processUpload('s1', 'stock.csv', FILE, {}),
+      ).resolves.toBe(existing);
+      expect(prisma.sellerUploadJob.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.reviewTask.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.sellerUploadJob.create).not.toHaveBeenCalled();
+      expect(processRow).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('processUpload: awaitCompletion (seeds)', () => {

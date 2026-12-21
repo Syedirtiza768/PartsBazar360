@@ -289,11 +289,10 @@ export class MerchantUploadsService {
         `Replacing ${existingJob.status} upload job ${existingJob.id} for the same file`,
       );
       await this.replaceStaleUploadJob(existingJob.id);
-    } else if (
-      existingJob?.status === 'COMPLETED' ||
-      existingJob?.status === 'NEEDS_REVIEW' ||
-      existingJob?.status === 'PREVIEW_READY'
-    ) {
+    } else if (existingJob) {
+      // The unique index on (sellerId, fileChecksum) allows one job per file, so the file's
+      // existing job is returned whatever its status. A second job would be refused by the
+      // database (PB-D-18). Nothing is deleted.
       return existingJob;
     }
 
