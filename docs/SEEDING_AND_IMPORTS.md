@@ -21,6 +21,8 @@ The importer detects the supplied DXB-EXW and FEBEST shapes as templates, but th
 
 Each spreadsheet import finishes its rows before the seed writes its report or, for Dynatrade, activates Superior offers. The seeds pass `awaitCompletion: true` to `processUpload`. The seller web upload still returns at once and processes its rows in the background.
 
+The marketplace seed wipes the Salvage and Blackline offers before it reseeds when `SEED_WIPE_MARKETPLACE_INVENTORY` is on, which is the default. An offer that has orders is deactivated (status `INACTIVE`) instead of deleted, because its order items are history; its stock and prices are kept. Superior is never wiped.
+
 Re-running a seed replaces an earlier FAILED or interrupted import of the same file, together with the open review tasks that run created. A file whose import already finished is not imported again: its existing job is returned, so its parts are not re-indexed. A file that is staged in a preview, or still in progress, stops that file's import with an error; the run goes on with the other files. Commit or remove that upload, then run the seed again. Run one seed at a time.
 
 The same seed entry point upserts the active buyer coupons `PBAUG26` and `PBSEP26` at 20%; checkout still requires the buyer to enter a code and the API revalidates it. Original rows are retained in `SourceRecord`; normalization output and confidence are retained separately.
