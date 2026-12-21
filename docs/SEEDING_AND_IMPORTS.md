@@ -35,7 +35,7 @@ An empty `SEED_EBAY_LISTING_LIMIT` means all listings. The report path is contro
 
 Seed and import commands queue their search index writes as SearchOutbox rows. They do not drain those rows; the worker container does. So the v2 search index only catches up while a worker is running. Run the worker while seeding, and check that the outbox has drained (no PENDING rows) before judging search results.
 
-The backfill (`backfill-targeted-listings`) belongs in the worker service, not `api`: its RealTrack paging and writes are heavy, and the api container serves HTTP traffic. Nothing in the code enforces that placement.
+The backfill (`backfill-targeted-listings`) belongs in the worker service, not `api`: its RealTrack paging and writes are heavy, and the api container serves HTTP traffic. The api container refuses to run it, because the ingestion processor is not registered there.
 
 ## RealTrack limitations found in the supplied API contract
 

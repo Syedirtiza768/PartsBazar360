@@ -4,10 +4,8 @@
  * a full unbounded RealTrack resync (which reprocesses every listing RealTrack
  * returns for the store, most of which are irrelevant/already synced).
  *
- * Run it in the `worker` service, not `api`: the RealTrack paging and the writes
- * are heavy, and the api container serves HTTP traffic. The no-workers import
- * lets the processor load in any container, so this is a rule for operators,
- * not one the code enforces.
+ * Must run in a container where RUN_INGESTION_WORKER=1 (IngestionProcessor is
+ * only registered there) — the `worker` service, not `api`.
  *
  *   BLACKLINE_FILE=/path/to/blackline.csv \
  *   SALVAGE_FILE=/path/to/salvage.xlsx \
@@ -15,7 +13,6 @@
  *
  *   SCOPE=BLK node dist/src/backfill-targeted-listings.cli.js   # one store only
  */
-import './cli-no-workers';
 import 'dotenv/config';
 import fs from 'node:fs/promises';
 import path from 'node:path';

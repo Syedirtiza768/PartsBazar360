@@ -12,6 +12,9 @@ import { join } from 'node:path';
 
 const GUARD = /^import '(\.\/|\.\/src\/)cli-no-workers';$/;
 const SERVICE_ENTRYPOINTS = ['main.ts', 'worker.ts'];
+// Left out of the guard on purpose: its processor is registered only outside the
+// api container, so the api container refuses to run it.
+const UNGUARDED = ['backfill-targeted-listings.cli.ts'];
 // Matches create and createApplicationContext, with generics and line breaks.
 const BOOTS_APP =
   /NestFactory\s*\.\s*create(ApplicationContext)?\s*(<[^>]*>)?\s*\(/;
@@ -64,7 +67,7 @@ describe('entry points that boot AppModule', () => {
   it.each(entries.map((path) => [path.split(/[\\/]/).pop() ?? path, path]))(
     '%s',
     (name, path) => {
-      if (SERVICE_ENTRYPOINTS.includes(name)) {
+      if (SERVICE_ENTRYPOINTS.includes(name) || UNGUARDED.includes(name)) {
         expect(firstImport(path)).not.toMatch(GUARD);
       } else {
         expect(firstImport(path)).toMatch(GUARD);
