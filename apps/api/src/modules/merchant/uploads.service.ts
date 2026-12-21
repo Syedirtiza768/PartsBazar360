@@ -187,9 +187,10 @@ export class MerchantUploadsService {
     });
   }
 
-  async getJob(jobId: string) {
-    const job = await this.prisma.sellerUploadJob.findUnique({
-      where: { id: jobId },
+  /** The job, when it belongs to one of the caller's sellers; otherwise not found. */
+  async getJob(jobId: string, sellerIds: string[]) {
+    const job = await this.prisma.sellerUploadJob.findFirst({
+      where: { id: jobId, sellerId: { in: sellerIds } },
       include: {
         seller: true,
         rows: {
@@ -592,6 +593,7 @@ export class MerchantUploadsService {
 
   async updateMapping(
     jobId: string,
+    sellerIds: string[],
     mapping: unknown,
     defaults?: {
       defaultBrand?: string;
@@ -601,8 +603,8 @@ export class MerchantUploadsService {
       catalogType?: string;
     },
   ) {
-    const job = await this.prisma.sellerUploadJob.findUnique({
-      where: { id: jobId },
+    const job = await this.prisma.sellerUploadJob.findFirst({
+      where: { id: jobId, sellerId: { in: sellerIds } },
     });
     if (!job) throw new NotFoundException('Upload job not found');
     return this.prisma.sellerUploadJob.update({
@@ -620,8 +622,8 @@ export class MerchantUploadsService {
     });
   }
 
-  async commitJob(jobId: string) {
-    const job = await this.getJob(jobId);
+  async commitJob(jobId: string, sellerIds: string[]) {
+    const job = await this.getJob(jobId, sellerIds);
     if (job.commitMode !== 'STAGED') {
       throw new BadRequestException(
         'Only STAGED import jobs can be committed explicitly',
@@ -1961,9 +1963,11 @@ export class MerchantUploadsService {
   async reviewRow(
     rowId: string,
     body: { status: string; offerStatus?: string; notes?: string },
+    sellerIds: string[],
   ) {
-    const row = await this.prisma.sellerUploadRow.findUnique({
-      where: { id: rowId },
+    // The row must belong to a job of one of the caller's sellers.
+    const row = await this.prisma.sellerUploadRow.findFirst({
+      where: { id: rowId, uploadJob: { sellerId: { in: sellerIds } } },
     });
     if (!row) throw new NotFoundException('Upload row not found');
 

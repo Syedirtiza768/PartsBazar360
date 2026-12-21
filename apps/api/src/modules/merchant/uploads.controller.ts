@@ -17,6 +17,8 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { SellerId } from '../auth/seller-id.decorator';
+import { CurrentUser } from '../auth/current-user.decorator';
+import type { AuthenticatedUser } from '../auth/auth.types';
 
 @Controller('merchant/uploads')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -29,9 +31,14 @@ export class UploadsController {
     return this.uploads.listJobs(sellerId);
   }
 
+  // Job and row routes carry no sellerId in the URL, so the job's seller is checked
+  // against the caller's memberships. A job or row of another seller is not found.
   @Get(':jobId')
-  async getUpload(@Param('jobId') jobId: string) {
-    return this.uploads.getJob(jobId);
+  async getUpload(
+    @Param('jobId') jobId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.uploads.getJob(jobId, user.sellerIds);
   }
 
   @Post()
@@ -84,18 +91,30 @@ export class UploadsController {
       defaultDimensionUnit?: string;
       catalogType?: string;
     },
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.uploads.updateMapping(jobId, body.mapping ?? {}, body);
+    return this.uploads.updateMapping(
+      jobId,
+      user.sellerIds,
+      body.mapping ?? {},
+      body,
+    );
   }
 
   @Post(':jobId/commit')
-  async commit(@Param('jobId') jobId: string) {
-    return this.uploads.commitJob(jobId);
+  async commit(
+    @Param('jobId') jobId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.uploads.commitJob(jobId, user.sellerIds);
   }
 
   @Get(':jobId/preview')
-  async preview(@Param('jobId') jobId: string) {
-    const job = await this.uploads.getJob(jobId);
+  async preview(
+    @Param('jobId') jobId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    const job = await this.uploads.getJob(jobId, user.sellerIds);
     return {
       id: job.id,
       status: job.status,
@@ -131,8 +150,9 @@ export class UploadsController {
   async reviewRow(
     @Param('rowId') rowId: string,
     @Body() body: { status: string; offerStatus?: string; notes?: string },
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.uploads.reviewRow(rowId, body);
+    return this.uploads.reviewRow(rowId, body, user.sellerIds);
   }
 
   @Post('reprice')
