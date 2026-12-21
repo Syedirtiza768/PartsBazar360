@@ -661,7 +661,7 @@ the same day, once live events were confirmed.
 
 **Undo:** `/home/ubuntu/backups/ebay-resync-20261207/offers_before.csv` (id, status, updatedAt before the change) on the prod host. Set those ids back to `INACTIVE` and reindex.
 
-**Revisit when:** Someone re-runs `reconcile-active-listings` or `reconcile-realtrack-reports` with `CONFIRM`/apply. Both will switch these offers off again, because they are not in the US report. Those scripts need a "stock on any eBay site" source before they run again.
+**Revisit when:** Someone re-runs `reconcile-active-listings` or `reconcile-realtrack-reports` with `CONFIRM`/apply. Both will switch these offers off again, because they are not in the US report. Those scripts need a "stock on any eBay site" source before they run again. (2026-12-21: both scripts now skip offers still keyed by a push, whose ids start with `push:`. The US-only scope is unchanged, so they stay do-not-run.)
 
 ## 2026-12-06 — Offer cash on delivery in the UAE; confirm the order without payment
 

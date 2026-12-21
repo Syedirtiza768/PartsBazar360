@@ -26,8 +26,8 @@ Working tree at the start: OmniCore on `fresh-from-main-20261124` with 78 dirty 
 1. The catalog's "Publish to PartsBazar360" enqueues a job. `PartsBazar360Service.publish()` (`backend/src/channels/partsbazar360/partsbazar360.service.ts:188`) loads the listing from `listing_records` by id (`:194`), then a `catalog_products` row by id or by SKU (`:196-202`).
 2. `buildPartsBazarPushItem()` (`partsbazar360-listing.mapper.ts:381`) builds the `PartsBazarPushItem`.
 3. `client.push` sends `POST {PARTSBAZAR360_API_URL}/integrations/realtrack/listings`, gets `202 queued`, then `awaitOutcome` polls and `applyRemote` records the result (`service.ts:262-263`).
-4. Receiver: `RealtrackPushGuard` → `validatePushedListing` (`apps/api/src/modules/realtrack-publish/realtrack-publish.validation.ts:10`) → BullMQ `push-listing` on `ingestion` → `IngestionProcessor.processPushedListing` (`apps/api/src/modules/ingestion/ingestion.processor.ts:423`) → `processListing(..., {push: true})`. Any outcome other than `imported` calls `deactivateOfferForListing` (`:460`).
-5. The receiver writes its push status to Redis (`ingestion.processor.ts:430-440`; the API doc says 7 days). That is not a durable record.
+4. Receiver: `RealtrackPushGuard` → `validatePushedListing` (`apps/api/src/modules/realtrack-publish/realtrack-publish.validation.ts:10`) → BullMQ `push-listing` on `ingestion` → `IngestionProcessor.processPushedListing` (`apps/api/src/modules/ingestion/ingestion.processor.ts:435`) → `processListing(..., {push: true})`. Any outcome other than `imported` calls `deactivateOfferForListing` (`:471-472`).
+5. The receiver writes its push status to Redis (`ingestion.processor.ts:447-452`; the API doc says 7 days). That is not a durable record.
 
 The payload is built from `listing_records` (eBay-derived listing rows) and `catalog_products`. The channel does not read the PIM master. Section 9 records what the PIM reader found.
 
@@ -56,7 +56,7 @@ Receiver side (PartsBazar360):
 | stock on import | `listing-eligibility.util.ts:20-29` (`listingQuantity`), `:77-80` (`stockQuantityForImport` returns **1** when missing) | pull sync and push both could sell 1 | push: `skipped_unknown_stock`, never imported. Pull sync unchanged (G4) |
 | zero or negative stock | `isImportableListing` `:70-75` | excluded, offer deactivated | unchanged |
 
-## 5. Changes made (working-tree edits, committed locally 2026-12-21)
+## 5. Changes made (on this branch, not pushed, 2026-12-21)
 
 OmniCore (`F:\apps\realtrackapp`):
 - `backend/src/channels/partsbazar360/partsbazar360-listing.mapper.ts`: `quantityOf` refuses rather than defaulting (`:146`). New `listingStatusOf` (`:240`) and `conditionRecognised` (`:259`). `conditionRecognised` detects the `mapToEbayConditionEnum` fallback by comparing two different fallbacks, so the shared util is unchanged. Condition and status refusals are added, and the payload's `listingStatus` comes from the helper (`:469`).
@@ -67,19 +67,21 @@ OmniCore (`F:\apps\realtrackapp`):
 PartsBazar360 (`F:\apps\PartsBazar360`):
 - `apps/api/src/modules/realtrack-publish/realtrack-publish.validation.ts`: currency and quantity required (`:30-45`).
 - `apps/api/src/modules/realtrack-publish/realtrack-publish.validation.spec.ts`: the test that accepted a listing with no quantity or currency is replaced by two rejection tests.
-- `apps/api/src/modules/ingestion/ingestion.processor.ts`: `processPushedListing` records `skipped_unknown_stock` for a push with no stock count (`:451`). The existing non-imported branch (`:460`) then takes the offer off sale.
+- `apps/api/src/modules/ingestion/ingestion.processor.ts`: `processPushedListing` records `skipped_unknown_stock` for a push with no stock count (`:463`). The existing non-imported branch (`:471-472`) then takes the offer off sale.
 - `apps/api/src/modules/ingestion/ingestion.push.spec.ts`: the shared fixture carries `quantityAvailable: 2`; a new test covers a push with no count.
 - `apps/api/src/modules/ingestion/listing-eligibility.util.ts`: `DELISTED` joins the inactive list (`:51`), with tests in `listing-eligibility.util.spec.ts` and `ingestion.zero-stock.spec.ts`. No RealTrack sender emits that literal status, so this is a guard, not a fix of a live path.
+- `apps/api/src/modules/ingestion/realtrack-push.contract.ts`: new `isPushOwnedOffer` (spec `realtrack-push.contract.spec.ts`). New `apps/api/src/modules/ingestion/reconcile-selection.util.ts` (spec alongside) holds the two selections that `apps/api/src/reconcile-realtrack-reports.cli.ts` and `apps/api/src/reconcile-active-listings.cli.ts` now use. Neither selection takes a pushed offer, and each script prints how many pushed offers it keeps. Not run against production.
 - Docs: `docs/apps/api.md` (receiver validation, `skipped_unknown_stock`, last reviewed), `docs/decisions.md` (2026-12-20 entry), this file.
 
 Verification after the changes:
 - OmniCore channel jest: 3 suites, 75 tests pass.
-- PartsBazar360 realtrack-publish and ingestion jest: 9 suites, 64 tests pass.
+- PartsBazar360 realtrack-publish and ingestion jest, re-run 2026-12-21 after the reconcile change: 12 suites, 90 tests pass.
 - OmniCore `tsc -p tsconfig.build.json`: exit 0.
 - PartsBazar360 `apps/api` `tsc`: exit 2 with the same two pre-existing spec errors and no new ones.
 - After the DELISTED change (2026-12-21): PartsBazar360 `apps/api` jest, 103 suites and 1,206 tests pass; `tsc` exit 2 with the same two pre-existing spec errors.
+- After the reconcile change (2026-12-21): PartsBazar360 `apps/api` jest, 105 suites and 1,220 tests pass; `tsc` exit 2 with the same two pre-existing spec errors.
 
-Not verified: any real publish, any staging run, the storefront effect of a withdrawal, or the buyer page.
+Not verified: any real publish, any staging run, the storefront effect of a withdrawal, or the buyer page. The reconcile scripts were not run, not even as dry runs (PB-R-03).
 
 ## 6. PIM master baseline (read-only aggregates, Omni Core connector, generated 2026-12-20 02:16 UTC)
 
@@ -102,7 +104,7 @@ The change withdraws live offers for listings with no stock count, a missing or 
 | ID | Gap | Evidence | Status |
 |---|---|---|---|
 | G1 | The channel's source is `listing_records`, not the PIM master. There is no PIM-only publication contract yet. | `service.ts:194-202`; channel doc | Open. Blocks spec §0.2 |
-| G2 | Push status is Redis-only with a TTL | `ingestion.processor.ts:430-440`; `docs/apps/api.md` | Open |
+| G2 | Push status is Redis-only with a TTL | `ingestion.processor.ts:447-452`; `docs/apps/api.md` | Open |
 | G3 | Large payloads are trimmed (description to 8,000 characters, fitment halved), not chunked; a warning is the only signal | `partsbazar360-listing.mapper.ts:95-97,337`; 100 kB receiver body limit | Open (spec §0.3.3) |
 | G4 | The pull sync still treats a missing quantity as in stock | `listing-eligibility.util.ts:68,77-80` | Open for the pull path. Push path fixed |
 | G5 | No revision check beyond `instance.lastPushedVersion` is applied on the receiver | `service.ts:236` | Open |
@@ -169,11 +171,13 @@ shipping quote), and the feeds and caches named under PB-EXPO-01.
 | PB-W-28 | high | `apply-granular-categories.mjs` with `CONFIRM=1` hard-deletes ACTIVE SellerOffer rows for every seller when a CSV keep-list omits them and no order or cart references them. Confirmed. | `scripts/apply-granular-categories.mjs:119-172` |
 | PB-W-40 | high | Documented production writes were applied by scripts that are not in this checkout: 2026-12-07 re-listed 12,864 Blackline and Salvage offers, and 2026-12-09 changed 45,743 SellerOffer rows. Production state cannot be rebuilt from this repo. Confirmed against `docs/decisions.md`. | `docs/decisions.md:624-626`, `:1814-1821` |
 | PB-D-12 | high | Seed defaults are unsafe. Wipe and legacy deactivation default on in `seed-marketplace`. `seed-cleanup-auth` deactivates unconditionally. Superior activation in the Dynatrade seed is unconditional. Partly confirmed: the Dynatrade sweep is bounded only when `SEED_EBAY_LISTING_LIMIT` is set. | `seed/seed.config.ts:58`; `seed-marketplace.cli.ts:159,164` |
-| PB-D-04 | medium | The tombstone does not protect spreadsheet and admin offers. They carry `externalOfferId` and are set INACTIVE on a full store sweep. Partly confirmed: the tombstone has three conditions, and these offers pass all three. | `ingestion.processor.ts:1347-1352` |
-| PB-D-14 | medium | `reconcile-active-listings` with `CONFIRM=1` has no row-count guard. A header-only export deactivates every BLK or SAL offer that has an eBay item id. Partly confirmed: the column check exists, the count check does not. | `reconcile-active-listings.cli.ts:102-106` |
+| PB-D-04 | medium | The tombstone does not protect spreadsheet and admin offers. They carry `externalOfferId` and are set INACTIVE on a full store sweep. Partly confirmed: the tombstone has three conditions, and these offers pass all three. | `ingestion.processor.ts:1402-1406` |
+| PB-D-14 | medium | `reconcile-active-listings` with `CONFIRM=1` has no row-count guard. A header-only export deactivates every BLK or SAL offer that has an eBay item id and is not a pushed offer. Partly confirmed: the column check exists, the count check does not. | `reconcile-selection.util.ts` (`offersToDeactivateFromExport`); `reconcile-active-listings.cli.ts` |
 | PB-R-01 | medium | The repo describes several reconciliations that switch offers off or on: `reconcile-active-listings`, `reconcile-realtrack-reports`, `backfill-targeted-listings`. Confirmed. | `docs/decisions.md:632` |
-| PB-R-02 | high | Both reconcile CLIs' stale-offer sweeps set ACTIVE offers of the scope's source tag to INACTIVE with `CONFIRM=1`, unless the offer's key appears in the raw pull scan. Push-keyed offers (`externalOfferId push:<store>:<id>`) are not exempt, although the tombstone exempts them. Do not run either with `CONFIRM=1` until this is fixed. Found by a read-only review on 2026-12-21; not run. | `reconcile-realtrack-reports.cli.ts:523-572`; `reconcile-active-listings.cli.ts:92-106` |
-| PB-D-15 | medium | The pull path's non-importable branch (ENDED or OUT_OF_STOCK rows) zeroes and deactivates only offers keyed by the raw eBay id. An offer a push created for the same eBay item keeps its stock and stays ACTIVE. Found by a read-only review on 2026-12-21; not run, not yet quantified. Not caused by the DELISTED change. | `ingestion.processor.ts:752-760`, `:1308-1309`, `:1345-1346` |
+| PB-R-02 | high | Both reconcile CLIs set ACTIVE offers to INACTIVE with `CONFIRM=1` when the offer is missing from their input. The RealTrack-report script's scan never matched a pushed id, so before the fix every ACTIVE pushed offer in its scope went off sale when the guard allowed it, live ones included. Fixed on this branch, not pushed (2026-12-21): neither script selects a pushed offer, as the pull tombstone does. Trade-off: a pushed offer that RealTrack stops publishing without calling the end endpoint now stays ACTIVE, and neither script cleans it up. Both scripts still switch off offers missing from the US report, so they stay do-not-run (`docs/decisions.md`, 2026-12-07 entry). Found by a read-only review on 2026-12-21; not run. | `reconcile-selection.util.ts`; `reconcile-realtrack-reports.cli.ts`; `reconcile-active-listings.cli.ts` |
+| PB-D-15 | medium | The pull path's non-importable branch (ENDED or OUT_OF_STOCK rows) zeroes the stock of offers keyed by the pulled row's RealTrack listing id and leaves them ACTIVE. An offer a push created for the same eBay item keeps its stock. Found by a read-only review on 2026-12-21; not run, not yet quantified. Not caused by the DELISTED change. | `ingestion.processor.ts:752-760`, `:1299-1322` |
+| PB-D-16 | high | The pull path's ebayItemId fallback re-keys an ACTIVE pushed offer to its raw RealTrack id: `externalOfferId` and `sourceKey` are overwritten. From then on neither the reconcile skip nor the tombstone skip covers it, so a reconcile run can switch it off. The reverse also happens: a push can take over an ACTIVE pull-created offer for the same item, and the next pull sweep re-keys it back. Reachable only when the push payload carries an eBay item id. Pre-existing and not fixed: a fix changes which offer a pull row adopts, and a plain block would create a second offer for the same item. | `ingestion.processor.ts:974-1004` |
+| PB-R-03 | high | Neither reconcile CLI sets `RUN_INGESTION_WORKER=0`. Where that flag is unset, the CLI process also starts the ingestion worker and consumes queued ingestion jobs, even in a dry run. Pre-existing and not fixed: setting the flag would also stop `app.get(IngestionProcessor)` from working in `reconcile-realtrack-reports`, so the fix needs another way to reach the processor. | `ingestion.module.ts:15,26`; `ingestion.processor.ts:76-78`; `reconcile-realtrack-reports.cli.ts` (`app.get(IngestionProcessor)`) |
 | RT-PIM-13 | medium | `clearAllCatalog` deletes every catalog row and cascades into listing records. It is admin-only and requires the phrase `DELETE_ALL_CATALOG`. Confirmed. | `catalog-import/catalog-import.service.ts:312-364` |
 
 ### 9.4 PIM master (OmniCore)

@@ -11,7 +11,8 @@
  * listings and deactivates stale ACTIVE offers. Deactivation is blocked
  * unless the report is non-empty, every row has a SKU, the complete
  * store-scoped RealTrack scan succeeds, and at least one source listing
- * matches.
+ * matches. Offers still keyed by a push (id starting `push:`) are never
+ * deactivated here: the push path owns them.
  *
  * Example:
  *   SCOPE=SAL,BLK,STX \
@@ -39,6 +40,8 @@ import {
 } from './modules/seed/marketplace-sellers.config';
 import { readActiveItemNumbers } from './modules/catalog-import/active-listings-file.util';
 import { BUYER_MARKETPLACE_ID } from './modules/ingestion/listing-eligibility.util';
+import { isPushOwnedOffer } from './modules/ingestion/realtrack-push.contract';
+import { offersToDeactivateFromScan } from './modules/ingestion/reconcile-selection.util';
 
 type Scope = keyof typeof REALTRACK_RECONCILIATION_SCOPES;
 type ReconciliationScope = (typeof REALTRACK_RECONCILIATION_SCOPES)[Scope];
@@ -542,21 +545,24 @@ async function main() {
         reportSkus.size > 0 &&
         missingSkuRows === 0 &&
         sourceListings.length > 0;
-      const toDeactivate = activeOffers.filter((offer) => {
-        const inReportBySku =
+      const toDeactivate = offersToDeactivateFromScan(
+        activeOffers,
+        (offer) =>
           !!normalizeSku(offer.sellerSku) &&
-          reportSkus.has(normalizeSku(offer.sellerSku));
-        const inScannedSource =
+          reportSkus.has(normalizeSku(offer.sellerSku)),
+        (offer) =>
           (!!offer.externalOfferId &&
             sourceMatchedExternalIds.has(String(offer.externalOfferId))) ||
-          (!!offer.sourceKey && sourceMatchedSourceKeys.has(offer.sourceKey));
-        if (inScannedSource) return false;
-        // External RealTrack offers must match a current report row. Offers
-        // without an external ID may be manual/catalog offers and remain
-        // protected when their seller SKU is present in the report.
-        if (!offer.externalOfferId) return !inReportBySku;
-        return true;
-      });
+          (!!offer.sourceKey && sourceMatchedSourceKeys.has(offer.sourceKey)),
+      );
+      const pushedOffers = activeOffers.filter((offer) =>
+        isPushOwnedOffer(offer.externalOfferId),
+      ).length;
+      if (pushedOffers > 0) {
+        console.log(
+          `  ${pushedOffers} ACTIVE pushed offers are kept: this script never switches them off.`,
+        );
+      }
 
       let deactivated = 0;
       let reindexed = 0;

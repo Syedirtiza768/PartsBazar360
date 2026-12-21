@@ -9,7 +9,8 @@
  *
  *   - ACTIVE offers whose CanonicalPart.ebayItemId is NOT in the file
  *     -> deactivated (status = INACTIVE), then the part is reindexed so
- *        OpenSearch drops it.
+ *        OpenSearch drops it. Offers still keyed by a push (ids starting
+ *        `push:`) are never deactivated: the push path owns them.
  *   - Item numbers in the file with no matching ACTIVE offer in the DB
  *     -> reported only (not created/reactivated) — these need a RealTrack
  *        re-sync to backfill, which is a separate step.
@@ -28,6 +29,8 @@ import { PrismaService } from './prisma.service';
 import { LegacyBrowseRefreshService } from './modules/search/legacy-browse-refresh.service';
 import { MARKETPLACE_SELLERS } from './modules/seed/marketplace-sellers.config';
 import { readActiveItemNumbers } from './modules/catalog-import/active-listings-file.util';
+import { isPushOwnedOffer } from './modules/ingestion/realtrack-push.contract';
+import { offersToDeactivateFromExport } from './modules/ingestion/reconcile-selection.util';
 
 type Scope = 'BLK' | 'SAL';
 
@@ -94,16 +97,19 @@ async function main() {
         select: {
           id: true,
           canonicalPartId: true,
+          externalOfferId: true,
           canonicalPart: { select: { ebayItemId: true } },
         },
       });
       console.log(`DB has ${activeOffers.length} ACTIVE offers for ${seller.name}.`);
-
-      const toDeactivate = activeOffers.filter(
-        (o) =>
-          o.canonicalPart?.ebayItemId &&
-          !fileRows.has(o.canonicalPart.ebayItemId),
+      const pushedOffers = activeOffers.filter((o) =>
+        isPushOwnedOffer(o.externalOfferId),
+      ).length;
+      console.log(
+        `${pushedOffers} of them are pushed offers, which this script never switches off.`,
       );
+
+      const toDeactivate = offersToDeactivateFromExport(activeOffers, fileRows);
 
       const matchedIds = new Set(
         activeOffers

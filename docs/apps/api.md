@@ -780,7 +780,11 @@ item numbers in scientific notation, so this workflow uses the authoritative
 RealTrack store boundary and report SKU fallback rather than trusting
 truncated item IDs. Deactivation is blocked unless the report is non-empty,
 every row has a SKU, the complete store scan succeeds, and at least one source
-listing matches.
+listing matches. Offers still keyed by a push (ids starting `push:`) are never
+marked `INACTIVE` here, because the push path owns them. A pushed offer that
+RealTrack stops publishing without calling the end endpoint stays `ACTIVE`, and
+this script does not clean it up. A pull sync can re-key a pushed offer to its
+raw id (audit PB-D-16), after which this script can switch it off.
 
 CSV reports are filtered at the file boundary using the `Listing site` column;
 only `US`/`EBAY_US` rows are admitted. Snapshot rows are independently
