@@ -139,6 +139,27 @@ describe('OpenSearchService legacy browse writes', () => {
     expect(client.index).not.toHaveBeenCalled();
     expect(client.delete).not.toHaveBeenCalled();
   });
+  it('indexes a title-parsed vehicle with no fitment rows, and keeps its make for the make facet', async () => {
+    const { service, client } = build();
+
+    await service.indexPart(
+      {
+        ...part([activeOffer]),
+        compatibility: {
+          source: 'title_parse',
+          vehicle: { make: 'BMW', model: '3 Series', yearFrom: 2012, yearTo: 2018 },
+        },
+        // The title-parsed fitment as processRow stores it: D level, not buyer-verified.
+        fitments: [{ vehicleConfigId: 'vc1', evidenceLevel: 'D', confidence: 0.5 }],
+      },
+      { throwOnError: true },
+    );
+
+    const body = client.index.mock.calls[0][0].body;
+    expect(body.compatibility).toBeNull();
+    expect(body.fitments).toEqual([]);
+    expect(body.makes).toEqual(['BMW']);
+  });
 });
 
 describe('OpenSearchService.removePart', () => {

@@ -2,6 +2,14 @@
 
 **Last reviewed:** 2026-12-21
 
+## 2026-12-21 — Title-parsed parts are shown in browse, with no fitment rows
+
+**Decision:** A part whose compatibility is a title-parsed vehicle (stored as an object, not as fitment rows) is indexed in the legacy browse document when it has a buyer-visible offer. Its document carries no compatibility (`null`) and no fitments: the title-parsed fitment is D level and not buyer-verified, so the buyer-verified filter already keeps it out of `fitments`. Its make still feeds the make facet, as `processRow` intends. The title-parsed vehicle stays unverified fitment, and its review task is unchanged.
+
+**Why:** `indexPart` read `compatibility` as an array, so these parts threw in their legacy write. They were logged, but never reached browse, while their offers were live. The part is sellable. The vehicle is a parse of the title, not a verified fit, so it must not show as fitment.
+
+**Revisit when:** A verified fitment source exists for these parts, so their fitment rows can follow evidence, or the make facet should stop using unverified makes. The fitment status stored for them (`AUTO_MATCHED` or `NEEDS_REVIEW`) is passed through unchanged; revisit if a client treats `AUTO_MATCHED` as a fit.
+
 ## 2026-12-21 — An import's legacy index writes are bounded, and a run stops writing while the index is down
 
 **Decision:** Each import row's write to the legacy browse document (`writeLegacyIndex` in `merchant/uploads.service.ts`) has a 10 s deadline on the whole call and a 10 s request timeout, with no retries. A breaker belongs to one import run (`search/import-index-breaker.ts`). Five index outages in a row (a timeout, a lost connection, a 408, a 429 or a 5xx) open it: the rest of the run skips the legacy writes, except one probe a minute, which closes it on success. A failed or skipped write never fails the row. The job's `report.indexWrites` counts written, failed and skipped writes, and the run logs a warning. A document the index rejects, or a bug while building one, is logged per part; it never opens the breaker or delays a probe. Freshness trade-off: a part whose write was skipped or timed out keeps its previous legacy document until `reindex-legacy` runs with `REASON=SELLER_UPLOAD`.

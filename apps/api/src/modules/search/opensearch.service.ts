@@ -514,6 +514,15 @@ export class OpenSearchService implements OnModuleInit {
       }
 
       const minPrice = Math.min(...offers.map((o: any) => o.price ?? Infinity));
+      // A title-parsed vehicle is stored as an object, not as fitment rows (PB-D-24). It adds no
+      // compatibility and no fitment; its make still feeds the make facet, as the upload path intends.
+      const compatibilityRows = Array.isArray(part.compatibility)
+        ? part.compatibility
+        : [];
+      const titleParsedMake =
+        part.compatibility?.source === 'title_parse'
+          ? part.compatibility.vehicle?.make
+          : undefined;
 
       const indexParams = {
         index: this.INDEX_NAME,
@@ -553,9 +562,10 @@ export class OpenSearchService implements OnModuleInit {
           makes: [
             ...new Set(
               [
-                ...(part.compatibility || [])
+                ...compatibilityRows
                   .map((c: any) => c.make)
                   .filter(Boolean),
+                ...(titleParsedMake ? [titleParsedMake] : []),
                 ...(part.makes || []).filter(Boolean),
               ]
                 .flatMap(canonicalizeVehicleMakes)
@@ -579,7 +589,9 @@ export class OpenSearchService implements OnModuleInit {
           hasImage: Array.isArray(part.imageUrls) && part.imageUrls.length > 0,
           listingUrl: part.listingUrl || null,
           ebayItemId: part.ebayItemId || null,
-          compatibility: part.compatibility || null,
+          compatibility: Array.isArray(part.compatibility)
+            ? part.compatibility
+            : null,
           partSource: part.partSource || null,
           qualityTier: part.qualityTier || null,
           fitmentStatus: part.fitmentStatus || null,
