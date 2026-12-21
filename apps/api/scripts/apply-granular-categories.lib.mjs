@@ -4,6 +4,19 @@
  */
 
 /**
+ * Superior is spreadsheet-only. The marketplace wipe leaves it alone, and so
+ * does this pass: its offers are neither deactivated nor used for categories.
+ */
+export const SUPERIOR_SELLER_ID = 'seller-superior-auto-parts';
+export const SUPERIOR_SELLER_NAME = 'Superior Auto Parts';
+
+/** The ACTIVE offers that belong to sellers outside the excluded set. */
+export function scopeActiveOffers(activeOffers, excludedSellerIds) {
+  const excluded = new Set(excludedSellerIds);
+  return activeOffers.filter((o) => !excluded.has(o.sellerId));
+}
+
+/**
  * The ACTIVE offers that are not in the keep-list. Every one of them is
  * deactivated; none is deleted, so a wrong keep-list is corrected by setting the
  * status back.

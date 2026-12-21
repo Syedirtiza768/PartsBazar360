@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   deactivateOffers,
   planOffList,
+  scopeActiveOffers,
+  SUPERIOR_SELLER_ID,
 } from './apply-granular-categories.lib.mjs';
 
 /**
@@ -57,4 +59,27 @@ test('deactivateOffers with nothing to deactivate writes nothing', async () => {
 
   assert.equal(await deactivateOffers(client, []), 0);
   assert.equal(client.updates.length, 0);
+});
+
+test('scopeActiveOffers drops the offers of the excluded sellers and keeps the rest', () => {
+  const offers = [
+    { id: 'a', sellerId: 'seller-salvage' },
+    { id: 'b', sellerId: SUPERIOR_SELLER_ID },
+    { id: 'c', sellerId: 'seller-blackline' },
+  ];
+
+  assert.deepEqual(
+    scopeActiveOffers(offers, [SUPERIOR_SELLER_ID]).map((o) => o.id),
+    ['a', 'c'],
+  );
+});
+
+test('a pass over the scoped offers never deactivates a Superior offer, even with an empty keep-list', () => {
+  const offers = [
+    { id: 'a', sellerId: 'seller-salvage' },
+    { id: 'b', sellerId: SUPERIOR_SELLER_ID },
+  ];
+  const inScope = scopeActiveOffers(offers, [SUPERIOR_SELLER_ID]);
+
+  assert.deepEqual(planOffList(inScope, new Map()), ['a']);
 });

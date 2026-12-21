@@ -26,6 +26,9 @@ import { createInterface } from 'node:readline';
 import {
   deactivateOffers,
   planOffList,
+  scopeActiveOffers,
+  SUPERIOR_SELLER_ID,
+  SUPERIOR_SELLER_NAME,
 } from './apply-granular-categories.lib.mjs';
 
 const CONFIRM = process.env.CONFIRM === '1';
@@ -96,11 +99,19 @@ async function main() {
   const prisma = new PrismaClient({ adapter });
 
   try {
-    const activeOffers = await prisma.sellerOffer.findMany({
+    // Superior is spreadsheet-only and is left alone, as the wipe leaves it alone (PB-W-28).
+    const superiorIds = (await prisma.seller.findMany({
+      where: { OR: [{ id: SUPERIOR_SELLER_ID }, { name: SUPERIOR_SELLER_NAME }] },
+      select: { id: true },
+    })).map((s) => s.id);
+    const allActive = await prisma.sellerOffer.findMany({
       where: { status: 'ACTIVE' },
-      select: { id: true, canonicalPartId: true },
+      select: { id: true, sellerId: true, canonicalPartId: true },
     });
-    console.log(`Active offers in DB: ${activeOffers.length}`);
+    const activeOffers = scopeActiveOffers(allActive, superiorIds);
+    console.log(`Active offers in DB: ${allActive.length}`);
+    console.log(`Superior offers left alone: ${allActive.length - activeOffers.length}`);
+    console.log(`Active offers in scope: ${activeOffers.length}`);
 
     const offList = planOffList(activeOffers, keepMap);
     console.log(`Off-list (ACTIVE, not in CSV, to deactivate): ${offList.length}`);
@@ -151,6 +162,7 @@ async function main() {
     console.log(JSON.stringify({
       keepListSize: keepMap.size,
       activeOffersScanned: activeOffers.length,
+      superiorOffersLeftAlone: allActive.length - activeOffers.length,
       deactivated,
       categoryUpdated,
       conflicts: conflicts.length,
