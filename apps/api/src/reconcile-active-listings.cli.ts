@@ -22,6 +22,7 @@
  *   ...CONFIRM=1 node dist/src/reconcile-active-listings.cli.js       # apply
  *   SCOPE=BLK node dist/src/reconcile-active-listings.cli.js          # one store only
  */
+import './cli-no-workers';
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';

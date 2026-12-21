@@ -23,6 +23,7 @@
  *
  *   CONFIRM=1 ... node dist/src/reconcile-realtrack-reports.cli.js
  */
+import './cli-no-workers';
 import 'dotenv/config';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
