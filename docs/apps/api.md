@@ -1,6 +1,6 @@
 # api
 
-**Last reviewed:** 2026-12-21
+**Last reviewed:** 2026-12-22
 
 NestJS backend for the whole marketplace. Lives at `apps/api`.
 
@@ -1075,3 +1075,7 @@ Rollback delivery by setting `ADVERTISING_ENABLED=0` and applying the supported
 deployment workflow to reload API and worker configuration. For an application
 regression, revert the release commit and deploy that reviewed reversal through
 `update.sh`. The additive advertising tables can remain in place.
+
+## Tests and CI
+
+`npm test --workspace=api` runs the jest suite under `apps/api/src`. The granular-category script test runs separately, with `node --test apps/api/scripts/apply-granular-categories.test.mjs`, because jest does not pick it up. `.github/workflows/api-tests.yml` runs both on every pull request, after the Dockerfile's build steps. The check blocks a merge only once branch protection marks it as required. The 2026-12-22 entry in [[../decisions]] explains what it leaves out.

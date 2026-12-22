@@ -1,0 +1,59 @@
+# API tests
+#
+# Runs the apps/api jest suite and the granular-category script test on every
+# pull request, from the committed tree only. The steps follow the apps/api
+# Dockerfile's build order: @repo/catalog-contracts is built first because
+# apps/api resolves its types from that package's dist folder, and the Prisma
+# client is generated before ts-jest type-checks the specs.
+#
+# The check reports a status. It blocks a merge only once it is marked as
+# required in the repository's branch protection settings.
+
+name: API tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api-tests:
+    name: API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build @repo/catalog-contracts
+        run: npm run build --workspace=@repo/catalog-contracts
+
+      - name: Generate the Prisma client
+        run: npx prisma generate --schema=apps/api/prisma/schema.prisma
+
+      - name: Build the API
+        run: npm run build --workspace=api
+
+      - name: Run the API jest suite
+        run: npm test --workspace=api
+
+      - name: Run the granular-category script test
+        run: node --test apps/api/scripts/apply-granular-categories.test.mjs

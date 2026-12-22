@@ -1,6 +1,14 @@
 # Decision log
 
-**Last reviewed:** 2026-12-21
+**Last reviewed:** 2026-12-22
+
+## 2026-12-22 — The API's unit tests and build run on every pull request
+
+**Decision:** `.github/workflows/api-tests.yml` runs on every pull request and on manual dispatch. On `ubuntu-latest` with Node 20, the Dockerfile's major, it runs `npm ci` at the root, builds `@repo/catalog-contracts`, generates the Prisma client, builds the API, runs the `apps/api` jest suite, and runs the granular-category script test with `node --test`. The order matches the Dockerfile. The check reports a status and blocks a merge only once branch protection marks it as required, which is a repository setting. It runs neither `tsc`, because the branch still has two errors in spec files, nor the e2e suite, because that needs live services.
+
+**Why:** The API's tests ran only on a developer's machine, so a pull request had no shared result to check. A clean-clone run of the same steps, in a Node 20 Linux container from the committed branch, matched the local runs: 119 suites and 1,359 tests in jest, and 6 of 6 in the granular-script test. `prisma generate` runs without `DATABASE_URL`, so the workflow sets none.
+
+**Revisit when:** The two spec-file `tsc` errors are fixed, which makes a type-check step possible. Add the e2e suite once CI can start the services it needs. Mark the check as required once the team wants it to gate merges. The actions use the floating `v7` major tags; pin them to commit SHAs if the supply-chain policy asks for it.
 
 ## 2026-12-21 — Title-parsed parts are shown in browse, with no fitment rows
 
