@@ -41,16 +41,21 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: package-lock.json
+          # No setup-node npm cache: its cache step runs `npm config get cache`
+          # in the repo, and the bundled npm refuses the devEngines pin there
+          # before the npm install below can run.
+          package-manager-cache: false
 
       # npm 11 refuses `npm ci` under any version other than the one that
       # devEngines declares in the root package.json, and Node 24 bundles a newer
-      # npm. Install the declared version outside the repo, so its own check
-      # does not apply to this install.
+      # npm. Install the declared version into the runner's temp folder, outside
+      # the repo and the Node install, and put it first on PATH for later steps.
       - name: Install npm 11.12.1 (the version devEngines declares)
         working-directory: ${{ runner.temp }}
-        run: npm install -g npm@11.12.1
+        run: |
+          npm install --prefix "$RUNNER_TEMP/npm-11.12.1" npm@11.12.1
+          "$RUNNER_TEMP/npm-11.12.1/node_modules/.bin/npm" --version
+          echo "$RUNNER_TEMP/npm-11.12.1/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Install dependencies
         run: npm ci
