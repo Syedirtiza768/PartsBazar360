@@ -12,6 +12,7 @@ import {
   type PushListingJobData,
   type PushListingStatusRecord,
 } from '../ingestion/realtrack-push.contract';
+import { BROWSE_REFRESH_PARTS_JOB } from '../search/legacy-browse-refresh.service';
 import type { EndListingsDto, PushListingsDto } from './realtrack-publish.dto';
 import { validatePushedListing } from './realtrack-publish.validation';
 
@@ -128,9 +129,21 @@ export class RealtrackPublishService {
         where: { id: { in: offers.map((o) => o.id) } },
         data: { status: 'INACTIVE' },
       });
-      for (const partId of new Set(offers.map((o) => o.canonicalPartId))) {
+      const partIds = [...new Set(offers.map((o) => o.canonicalPartId))];
+      for (const partId of partIds) {
         await this.searchOutbox.enqueue(partId, 'UPSERT', 'RT_PUSH_END');
       }
+      // The legacy browse document still lists the ended offer until it is rebuilt
+      // from the database. The worker does that, and retries if OpenSearch is down.
+      await this.ingestionQueue.add(
+        BROWSE_REFRESH_PARTS_JOB,
+        { partIds },
+        {
+          attempts: 5,
+          backoff: { type: 'exponential', delay: 5000 },
+          removeOnComplete: true,
+        },
+      );
       const ended: PushListingStatusRecord = {
         status: 'ended',
         at: new Date().toISOString(),

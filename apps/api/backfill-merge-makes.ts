@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { OpenSearchService } from './src/modules/search/opensearch.service';
+import { LEGACY_BROWSE_OFFER_INCLUDE } from './src/modules/search/legacy-browse-refresh.service';
 
 const adapter = new PrismaPg(process.env.DATABASE_URL!);
 const prisma = new PrismaClient({ adapter } as any);
@@ -82,7 +83,7 @@ async function mergeMake(oldName: string, canonicalName: string, searchService: 
   for (const part of affectedParts) {
     const full = await prisma.canonicalPart.findUnique({
       where: { id: part.id },
-      include: { fitments: true, offers: true },
+      include: { fitments: true, offers: { include: LEGACY_BROWSE_OFFER_INCLUDE } },
     });
     if (!full) continue;
     await searchService.indexPart({

@@ -1,5 +1,7 @@
 # Marketplace seeding and seller imports
 
+**Last reviewed:** 2026-12-21
+
 ## Import modes
 
 Seller uploads support two commit modes:
@@ -19,6 +21,12 @@ See `docs/IMPLEMENTATION_PLAN.md` for the full linked rollout.
 
 The importer detects the supplied DXB-EXW and FEBEST shapes as templates, but the parser itself is header-driven.
 
+Each spreadsheet import finishes its rows before the seed writes its report or, for Dynatrade, activates Superior offers. The seeds pass `awaitCompletion: true` to `processUpload`. The seller web upload still returns at once and processes its rows in the background.
+
+The marketplace seed wipes the Salvage and Blackline offers before it reseeds when `SEED_WIPE_MARKETPLACE_INVENTORY` is on, which is the default. An offer that has orders is deactivated (status `INACTIVE`) instead of deleted, because its order items are history; its stock and prices are kept. Superior is never wiped.
+
+Re-running a seed replaces an earlier FAILED or interrupted import of the same file, together with the open review tasks that run created. A file whose import already finished is not imported again: its existing job is returned, so its parts are not re-indexed. A file that is staged in a preview, or still in progress, stops that file's import with an error; the run goes on with the other files. Commit or remove that upload, then run the seed again. Run one seed at a time.
+
 The same seed entry point upserts the active buyer coupons `PBAUG26` and `PBSEP26` at 20%; checkout still requires the buyer to enter a code and the API revalidates it. Original rows are retained in `SourceRecord`; normalization output and confidence are retained separately.
 
 ## Required setup
@@ -30,6 +38,14 @@ The same seed entry point upserts the active buyer coupons `PBAUG26` and `PBSEP2
 5. Run `npm run seed:marketplace --workspace api`.
 
 An empty `SEED_EBAY_LISTING_LIMIT` means all listings. The report path is controlled by `SEED_REPORT_PATH`.
+
+## Search index and the worker
+
+Seed and import commands queue their search index writes as SearchOutbox rows. They do not drain those rows; the worker container does. So the v2 search index only catches up while a worker is running. Run the worker while seeding, and check that the outbox has drained (no PENDING rows) before judging search results.
+
+An import also writes each row's part to the legacy browse document (`canonical_parts`, which `/search/parts` reads). That write is made directly, not through the outbox, with a 10 s deadline on each call (the client's own request timeout is set to the same value, but it does not cover a response body that stalls) and no retries. If the index stops answering, the run skips its remaining legacy writes after five failures in a row, and probes once a minute. A skipped or failed write never fails the import. The job's `report.indexWrites` gives the written, failed and skipped counts, and the run logs a warning. Once the index is back, `REASON=SELLER_UPLOAD node dist/src/reindex-legacy.cli.js` rebuilds every part a seller upload has written, the missed ones included, so it can be a large run. A part whose document cannot be built fails again in that rebuild, and its error is logged per part (audit PB-D-24).
+
+The backfill (`backfill-targeted-listings`) belongs in the worker service, not `api`: its RealTrack paging and writes are heavy, and the api container serves HTTP traffic. The api container refuses to run it, because the ingestion processor is not registered there.
 
 ## RealTrack limitations found in the supplied API contract
 
@@ -83,7 +99,7 @@ For the split to be non-empty, the object passed to `indexPart` must include a `
 
 There is **no standalone reindex command in the repo.** Two ways to re-populate:
 
-1. **Re-run the seed/upload.** `npm run seed:marketplace --workspace api` re-imports through `uploads.service.ts`, which re-indexes each affected part with its `partNumbers`. Sufficient when the affected parts come from seed/upload sources.
+1. **Files that already imported are not re-indexed by a re-run.** A re-run returns a file's finished job without importing it again, so its parts keep the index they already have. For those files, use item 2.
 2. **A one-off reindex over existing parts.** For parts already in the catalog that will not be re-imported, iterate `CanonicalPart` with its `partNumbers` relation and call `searchService.indexPart` per part, mapping each `CatalogPartNumber` into the `partNumbers` array (`displayNumber`, `normalizedNumber`, `numberType`). No such script exists yet; it must be written. It reuses the existing `indexPart` — no new index or mapping work.
 
 ### Verifying it worked

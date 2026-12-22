@@ -245,6 +245,15 @@ function applySuperiorPriority(offers) {
   );
 }
 
+// Units a buyer can take from an offer: the sum of its stock rows, as the cart counts them.
+// Must match offerStockUnits in src/modules/search/buyer-visible-offers.util.ts.
+function offerStock(offer) {
+  if (!Array.isArray(offer.inventory)) {
+    throw new Error(`Offer ${offer.id} was loaded without its stock rows`);
+  }
+  return offer.inventory.reduce((total, row) => total + row.quantity, 0);
+}
+
 function toDoc(part) {
   const activeOffers = applySuperiorPriority(
     (part.offers || []).filter(
@@ -439,6 +448,8 @@ async function main() {
     let indexed = 0;
     let failed = 0;
     let completed = 0;
+    // Offers left out because they have no stock: the rule the browse writer applies.
+    let zeroStockOffers = 0;
     const chunks = [];
     for (let i = 0; i < partIds.length; i += BATCH) {
       chunks.push(partIds.slice(i, i + BATCH));
@@ -475,12 +486,22 @@ async function main() {
               },
               include: {
                 seller: { select: { id: true, name: true, onboardingStatus: true } },
+                inventory: { select: { quantity: true } },
               },
             },
           },
         });
 
-        const docs = parts.filter((p) => p.offers.length > 0).map(toDoc);
+        // An offer with no stock left is not for sale, so browse leaves it out. This is
+        // the rule indexPart applies (offerStockUnits). A part left with no offer is dropped.
+        const docs = parts
+          .map((p) => {
+            const inStock = p.offers.filter((o) => offerStock(o) > 0);
+            zeroStockOffers += p.offers.length - inStock.length;
+            return { ...p, offers: inStock };
+          })
+          .filter((p) => p.offers.length > 0)
+          .map(toDoc);
         const result = await bulkIndex(docs);
         indexed += result.indexed;
         failed += result.errors.length;
@@ -501,7 +522,9 @@ async function main() {
     await os(`/${INDEX}/_refresh`, { method: 'POST' });
     const after = await os(`/${INDEX}/_count`);
     console.log(`OpenSearch after: ${after.count ?? 0} docs`);
-    console.log(`Done. indexed=${indexed} failed=${failed}`);
+    console.log(
+      `Done. indexed=${indexed} failed=${failed} offersLeftOutForZeroStock=${zeroStockOffers}`,
+    );
   } finally {
     await prisma.$disconnect();
   }

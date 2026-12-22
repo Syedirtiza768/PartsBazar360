@@ -11,7 +11,8 @@
  * listings and deactivates stale ACTIVE offers. Deactivation is blocked
  * unless the report is non-empty, every row has a SKU, the complete
  * store-scoped RealTrack scan succeeds, and at least one source listing
- * matches.
+ * matches. Offers still keyed by a push (id starting `push:`) are never
+ * deactivated here: the push path owns them.
  *
  * Example:
  *   SCOPE=SAL,BLK,STX \
@@ -22,6 +23,7 @@
  *
  *   CONFIRM=1 ... node dist/src/reconcile-realtrack-reports.cli.js
  */
+import './cli-no-workers';
 import 'dotenv/config';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -30,7 +32,7 @@ import { createInterface } from 'node:readline';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { PrismaService } from './prisma.service';
-import { OpenSearchService } from './modules/search/opensearch.service';
+import { LegacyBrowseRefreshService } from './modules/search/legacy-browse-refresh.service';
 import { RealTrackService } from './modules/integration/realtrack.service';
 import { IngestionProcessor } from './modules/ingestion/ingestion.processor';
 import {
@@ -39,6 +41,8 @@ import {
 } from './modules/seed/marketplace-sellers.config';
 import { readActiveItemNumbers } from './modules/catalog-import/active-listings-file.util';
 import { BUYER_MARKETPLACE_ID } from './modules/ingestion/listing-eligibility.util';
+import { isPushOwnedOffer } from './modules/ingestion/realtrack-push.contract';
+import { offersToDeactivateFromScan } from './modules/ingestion/reconcile-selection.util';
 
 type Scope = keyof typeof REALTRACK_RECONCILIATION_SCOPES;
 type ReconciliationScope = (typeof REALTRACK_RECONCILIATION_SCOPES)[Scope];
@@ -333,34 +337,24 @@ async function scanRealTrack(
 }
 
 async function reindexParts(
-  prisma: PrismaService,
-  search: OpenSearchService,
+  refresh: LegacyBrowseRefreshService,
   partIds: string[],
 ) {
   const batchSize = Math.max(10, Number(process.env.REINDEX_BATCH || 100));
   let reindexed = 0;
+  const failed: string[] = [];
   for (let offset = 0; offset < partIds.length; offset += batchSize) {
     const ids = partIds.slice(offset, offset + batchSize);
-    const parts = await prisma.canonicalPart.findMany({
-      where: { id: { in: ids } },
-      include: {
-        offers: { include: { seller: true } },
-        partNumbers: true,
-      },
-    });
-    for (const part of parts) {
-      try {
-        await search.indexPart(part);
-        reindexed++;
-      } catch (error) {
-        console.warn(
-          `reindex failed for ${part.id}: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    }
+    // Rebuilt from Postgres, after the offers were deactivated.
+    const result = await refresh.refreshEach(ids);
+    reindexed += result.indexed;
+    failed.push(...result.failed);
     console.log(
       `  ... reindexed ${Math.min(offset + batchSize, partIds.length)}/${partIds.length}`,
     );
+  }
+  if (failed.length > 0) {
+    console.warn(`reindex failed for: ${failed.join(', ')}`);
   }
   return reindexed;
 }
@@ -380,7 +374,7 @@ async function main() {
     logger: ['error', 'warn', 'log'],
   });
   const prisma = app.get(PrismaService);
-  const search = app.get(OpenSearchService);
+  const refresh = app.get(LegacyBrowseRefreshService);
   const realTrack = app.get(RealTrackService);
   const ingestion = app.get(IngestionProcessor);
   const summary: Record<string, any> = {};
@@ -552,21 +546,24 @@ async function main() {
         reportSkus.size > 0 &&
         missingSkuRows === 0 &&
         sourceListings.length > 0;
-      const toDeactivate = activeOffers.filter((offer) => {
-        const inReportBySku =
+      const toDeactivate = offersToDeactivateFromScan(
+        activeOffers,
+        (offer) =>
           !!normalizeSku(offer.sellerSku) &&
-          reportSkus.has(normalizeSku(offer.sellerSku));
-        const inScannedSource =
+          reportSkus.has(normalizeSku(offer.sellerSku)),
+        (offer) =>
           (!!offer.externalOfferId &&
             sourceMatchedExternalIds.has(String(offer.externalOfferId))) ||
-          (!!offer.sourceKey && sourceMatchedSourceKeys.has(offer.sourceKey));
-        if (inScannedSource) return false;
-        // External RealTrack offers must match a current report row. Offers
-        // without an external ID may be manual/catalog offers and remain
-        // protected when their seller SKU is present in the report.
-        if (!offer.externalOfferId) return !inReportBySku;
-        return true;
-      });
+          (!!offer.sourceKey && sourceMatchedSourceKeys.has(offer.sourceKey)),
+      );
+      const pushedOffers = activeOffers.filter((offer) =>
+        isPushOwnedOffer(offer.externalOfferId),
+      ).length;
+      if (pushedOffers > 0) {
+        console.log(
+          `  ${pushedOffers} ACTIVE pushed offers are kept: this script never switches them off.`,
+        );
+      }
 
       let deactivated = 0;
       let reindexed = 0;
@@ -577,8 +574,7 @@ async function main() {
         });
         deactivated = toDeactivate.length;
         reindexed = await reindexParts(
-          prisma,
-          search,
+          refresh,
           [...new Set(toDeactivate.map((offer) => offer.canonicalPartId))],
         );
       }

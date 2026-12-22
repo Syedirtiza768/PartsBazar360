@@ -9,7 +9,8 @@
  *
  *   - ACTIVE offers whose CanonicalPart.ebayItemId is NOT in the file
  *     -> deactivated (status = INACTIVE), then the part is reindexed so
- *        OpenSearch drops it.
+ *        OpenSearch drops it. Offers still keyed by a push (ids starting
+ *        `push:`) are never deactivated: the push path owns them.
  *   - Item numbers in the file with no matching ACTIVE offer in the DB
  *     -> reported only (not created/reactivated) — these need a RealTrack
  *        re-sync to backfill, which is a separate step.
@@ -21,13 +22,16 @@
  *   ...CONFIRM=1 node dist/src/reconcile-active-listings.cli.js       # apply
  *   SCOPE=BLK node dist/src/reconcile-active-listings.cli.js          # one store only
  */
+import './cli-no-workers';
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { PrismaService } from './prisma.service';
-import { OpenSearchService } from './modules/search/opensearch.service';
+import { LegacyBrowseRefreshService } from './modules/search/legacy-browse-refresh.service';
 import { MARKETPLACE_SELLERS } from './modules/seed/marketplace-sellers.config';
 import { readActiveItemNumbers } from './modules/catalog-import/active-listings-file.util';
+import { isPushOwnedOffer } from './modules/ingestion/realtrack-push.contract';
+import { offersToDeactivateFromExport } from './modules/ingestion/reconcile-selection.util';
 
 type Scope = 'BLK' | 'SAL';
 
@@ -51,7 +55,7 @@ async function main() {
     logger: ['error', 'warn', 'log'],
   });
   const prisma = app.get(PrismaService);
-  const search = app.get(OpenSearchService);
+  const refresh = app.get(LegacyBrowseRefreshService);
 
   const summary: Record<string, any> = {};
 
@@ -94,16 +98,19 @@ async function main() {
         select: {
           id: true,
           canonicalPartId: true,
+          externalOfferId: true,
           canonicalPart: { select: { ebayItemId: true } },
         },
       });
       console.log(`DB has ${activeOffers.length} ACTIVE offers for ${seller.name}.`);
-
-      const toDeactivate = activeOffers.filter(
-        (o) =>
-          o.canonicalPart?.ebayItemId &&
-          !fileRows.has(o.canonicalPart.ebayItemId),
+      const pushedOffers = activeOffers.filter((o) =>
+        isPushOwnedOffer(o.externalOfferId),
+      ).length;
+      console.log(
+        `${pushedOffers} of them are pushed offers, which this script never switches off.`,
       );
+
+      const toDeactivate = offersToDeactivateFromExport(activeOffers, fileRows);
 
       const matchedIds = new Set(
         activeOffers
@@ -163,30 +170,21 @@ async function main() {
 
       const partIds = [...new Set(toDeactivate.map((o) => o.canonicalPartId))];
       let reindexed = 0;
+      const reindexFailed: string[] = [];
       for (let i = 0; i < partIds.length; i += REINDEX_BATCH) {
         const slice = partIds.slice(i, i + REINDEX_BATCH);
-        const parts = await prisma.canonicalPart.findMany({
-          where: { id: { in: slice } },
-          include: {
-            offers: { include: { seller: true } },
-            partNumbers: true,
-          },
-        });
-        for (const part of parts) {
-          try {
-            await search.indexPart(part);
-            reindexed++;
-          } catch (err) {
-            console.warn(
-              `reindex failed for ${part.id}: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
-        }
+        // Rebuilt from Postgres, after the offers above were deactivated.
+        const result = await refresh.refreshEach(slice);
+        reindexed += result.indexed;
+        reindexFailed.push(...result.failed);
         console.log(
           `  ... reindexed ${Math.min(i + REINDEX_BATCH, partIds.length)}/${partIds.length}`,
         );
       }
-      console.log(`Reindexed ${reindexed} parts for ${tag}.`);
+      summary[tag].reindexFailed = reindexFailed.length;
+      console.log(
+        `Reindexed ${reindexed} parts for ${tag}${reindexFailed.length ? `; failed: ${reindexFailed.join(', ')}` : ''}.`,
+      );
     }
 
     console.log('\n=== Summary ===');

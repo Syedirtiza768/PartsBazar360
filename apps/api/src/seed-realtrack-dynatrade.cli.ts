@@ -6,6 +6,7 @@
  *
  *   node dist/src/seed-realtrack-dynatrade.cli.js
  */
+import './cli-no-workers';
 import 'dotenv/config';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -19,6 +20,7 @@ import {
   REALTRACK_MARKETPLACE_SELLERS,
 } from './modules/seed/marketplace-sellers.config';
 import { activateSuperiorInStockOffers } from './modules/seed/activate-superior-offers';
+import { uploadFailure } from './modules/seed/upload-job-result';
 import { MARKETPLACE_CURRENCY } from './modules/ingestion/listing-eligibility.util';
 import { listingLimit } from './modules/seed/seed.config';
 
@@ -35,6 +37,14 @@ async function main() {
     spreadsheetSources: [],
     errors: [],
   };
+  const reportPath = path.resolve(
+    process.env.SEED_REPORT_PATH || 'seed-realtrack-dynatrade-report.json',
+  );
+  // Saved as the run goes, so a run killed mid-import still leaves its progress on disk.
+  const saveReport = () =>
+    fs.writeFile(reportPath, JSON.stringify(report, null, 2));
+  // The file exists from the start of the run, so a run killed at once still leaves a report.
+  await saveReport();
 
   try {
     report.activatedSuperior = await activateSuperiorInStockOffers(prisma);
@@ -48,11 +58,13 @@ async function main() {
             store.storeSlug || undefined,
           ),
         );
+        await saveReport();
       } catch (error) {
         report.errors.push({
           source: store.name,
           message: error instanceof Error ? error.message : String(error),
         });
+        await saveReport();
       }
     }
 
@@ -70,13 +82,7 @@ async function main() {
         });
         if (!superior) throw new Error('Superior Auto Parts seller not found');
         const buffer = await fs.readFile(dynatradePath);
-        await prisma.sellerUploadJob.deleteMany({
-          where: {
-            sellerId: superior.id,
-            fileName: { contains: 'Dynatrade' },
-            status: { in: ['FAILED', 'PROCESSING'] },
-          },
-        });
+        // An earlier failed or interrupted job of this file is replaced by processUpload.
         const job = await uploads.processUpload(
           superior.id,
           path.basename(dynatradePath),
@@ -86,6 +92,8 @@ async function main() {
             defaultQualityTier: 'NEW',
             defaultCurrency:
               process.env.SEED_DYNATRADE_CURRENCY || MARKETPLACE_CURRENCY,
+            // Wait for the rows: the activation below must see them.
+            awaitCompletion: true,
           },
         );
         report.spreadsheetSources.push({
@@ -95,13 +103,18 @@ async function main() {
           status: job?.status,
           report: job?.report,
         });
+        const failure = uploadFailure(job);
+        if (failure) throw new Error(failure);
+        await saveReport();
+        // The import has just written this job's status, so the sweep must not rewrite it.
         report.activatedSuperiorAfterDynatrade =
-          await activateSuperiorInStockOffers(prisma);
+          await activateSuperiorInStockOffers(prisma, { sweepJobStatus: false });
       } catch (error) {
         report.errors.push({
           source: 'Dynatrade Stock List',
           message: error instanceof Error ? error.message : String(error),
         });
+        await saveReport();
       }
     } else {
       report.spreadsheetSources.push({
@@ -114,10 +127,7 @@ async function main() {
     }
   } finally {
     report.completedAt = new Date().toISOString();
-    const reportPath = path.resolve(
-      process.env.SEED_REPORT_PATH || 'seed-realtrack-dynatrade-report.json',
-    );
-    await fs.writeFile(reportPath, JSON.stringify(report, null, 2));
+    await saveReport();
     await app.close();
     console.log(JSON.stringify({ reportPath, ...report }, null, 2));
   }

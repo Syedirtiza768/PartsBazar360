@@ -50,11 +50,13 @@ function setup(offers: unknown[]) {
     },
   };
   const searchOutbox = { enqueueMany: jest.fn().mockResolvedValue(1) };
+  const legacyBrowse = { enqueueParts: jest.fn().mockResolvedValue(1) };
   const service = new SalvageOsInventoryService(
     prisma as never,
     searchOutbox as never,
+    legacyBrowse as never,
   );
-  return { service, prisma, searchOutbox };
+  return { service, prisma, searchOutbox, legacyBrowse };
 }
 
 describe('SalvageOsInventoryService', () => {
@@ -213,6 +215,49 @@ describe('SalvageOsInventoryService', () => {
     const result = await service.apply([{ sku: 'A1', stock: 1 }], EVENT_AT, []);
     expect(prisma.sellerOffer.findMany).not.toHaveBeenCalled();
     expect(result.unmatched).toEqual(['A1']);
+  });
+
+  it('queues a browse rebuild for every part it wrote, even when the count did not change', async () => {
+    const { service, legacyBrowse, searchOutbox } = setup([
+      offer('o1', 'A1', [row({ quantity: 1 })]),
+      offer('o2', 'B1', [row({ id: 'inv-2', quantity: 4 })]),
+    ]);
+
+    await service.apply(
+      [
+        { sku: 'A1', stock: 4 },
+        { sku: 'B1', stock: 4 },
+      ],
+      EVENT_AT,
+      SELLERS,
+    );
+
+    expect(legacyBrowse.enqueueParts).toHaveBeenCalledWith([
+      'part-o1',
+      'part-o2',
+    ]);
+    expect(searchOutbox.enqueueMany).toHaveBeenCalledWith(
+      ['part-o1'],
+      'UPSERT',
+      'salvageos inventory.updated',
+    );
+  });
+
+  it('queues no browse rebuild when no offer was written', async () => {
+    const { service, legacyBrowse } = setup([]);
+    await service.apply([{ sku: 'ZZ', stock: 1 }], EVENT_AT, SELLERS);
+    expect(legacyBrowse.enqueueParts).not.toHaveBeenCalled();
+  });
+
+  it('fails the event when the browse rebuild cannot be queued, so a replay queues it', async () => {
+    const { service, legacyBrowse } = setup([
+      offer('o1', 'A1', [row({ quantity: 1 })]),
+    ]);
+    legacyBrowse.enqueueParts.mockRejectedValueOnce(new Error('redis down'));
+
+    await expect(
+      service.apply([{ sku: 'A1', stock: 4 }], EVENT_AT, SELLERS),
+    ).rejects.toThrow('redis down');
   });
 });
 

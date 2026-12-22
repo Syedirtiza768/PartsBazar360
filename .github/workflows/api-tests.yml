@@ -1,0 +1,76 @@
+# API tests
+#
+# Runs the apps/api jest suite and the granular-category script test on every
+# pull request, from the committed tree only. The build steps follow the
+# apps/api Dockerfile: nest build resolves @repo/catalog-contracts from that
+# package's dist folder, so it is built first, and the Prisma client is
+# generated before the build.
+#
+# Jest runs transpile-only (isolatedModules in apps/api/tsconfig.json), so a
+# type error in a spec file does not fail this job. nest build type-checks the
+# non-spec code.
+#
+# The check reports a status. It blocks a merge only once it is marked as
+# required in the repository's branch protection settings.
+
+name: API tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api-tests:
+    name: API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          # No setup-node npm cache: its cache step runs `npm config get cache`
+          # in the repo, and the bundled npm refuses the devEngines pin there
+          # before the npm install below can run.
+          package-manager-cache: false
+
+      # npm 11 refuses `npm ci` under any version other than the one that
+      # devEngines declares in the root package.json, and Node 24 bundles a newer
+      # npm. Install the declared version into the runner's temp folder, outside
+      # the repo and the Node install, and put it first on PATH for later steps.
+      - name: Install npm 11.12.1 (the version devEngines declares)
+        working-directory: ${{ runner.temp }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/npm-11.12.1" npm@11.12.1
+          "$RUNNER_TEMP/npm-11.12.1/node_modules/.bin/npm" --version
+          echo "$RUNNER_TEMP/npm-11.12.1/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build @repo/catalog-contracts
+        run: npm run build --workspace=@repo/catalog-contracts
+
+      - name: Generate the Prisma client
+        run: npx prisma generate --schema=apps/api/prisma/schema.prisma
+
+      - name: Build the API
+        run: npm run build --workspace=api
+
+      - name: Run the API jest suite
+        run: npm test --workspace=api
+
+      - name: Run the granular-category script test
+        run: node --test apps/api/scripts/apply-granular-categories.test.mjs

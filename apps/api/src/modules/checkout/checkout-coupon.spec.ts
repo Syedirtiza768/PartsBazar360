@@ -25,6 +25,7 @@ describe('CheckoutService coupons', () => {
       } as any,
       { notifyOrderUpdated: jest.fn().mockResolvedValue(undefined) } as any,
       {} as any,
+      { add: jest.fn().mockResolvedValue({}) } as any,
     );
   }
 

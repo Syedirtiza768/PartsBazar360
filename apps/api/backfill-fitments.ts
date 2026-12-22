@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { OpenSearchService } from './src/modules/search/opensearch.service';
+import { LEGACY_BROWSE_OFFER_INCLUDE } from './src/modules/search/legacy-browse-refresh.service';
 import { parseVehicleFromTitle, extractOeNumbers, extractCategory, ParsedVehicle } from './src/modules/ingestion/listing-parser.util';
 
 const adapter = new PrismaPg(process.env.DATABASE_URL!);
@@ -59,7 +60,7 @@ async function main() {
   searchService.onModuleInit();
 
   const parts = await prisma.canonicalPart.findMany({
-    include: { fitments: true, offers: true },
+    include: { fitments: true, offers: { include: LEGACY_BROWSE_OFFER_INCLUDE } },
   });
 
   console.log(`Found ${parts.length} parts to process.`);

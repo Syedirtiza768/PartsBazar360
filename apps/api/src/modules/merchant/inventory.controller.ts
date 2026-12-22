@@ -12,11 +12,17 @@ import { PrismaService } from '../../prisma.service';
 import { PricingService } from '../pricing/pricing.service';
 import { BuyerCacheService } from '../search/buyer-cache.service';
 import { OpenSearchService } from '../search/opensearch.service';
+import {
+  LEGACY_BROWSE_OFFER_INCLUDE,
+  LEGACY_BROWSE_PART_INCLUDE,
+  LegacyBrowseRefreshService,
+} from '../search/legacy-browse-refresh.service';
 import { SearchOutboxService } from '../search/index/search-outbox.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { SellerId } from '../auth/seller-id.decorator';
+import { assertSellerStatusChange } from './seller-offer-status';
 
 @Controller('merchant/inventory')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -28,6 +34,7 @@ export class InventoryController {
     private readonly buyerCache: BuyerCacheService,
     private readonly search: OpenSearchService,
     private readonly searchOutbox: SearchOutboxService,
+    private readonly legacyBrowse: LegacyBrowseRefreshService,
   ) {}
 
   @Get()
@@ -84,6 +91,8 @@ export class InventoryController {
     if (!offer) throw new NotFoundException('Offer not found');
 
     if (body.status !== undefined) {
+      // A seller can pause an active offer and nothing more (PB-W-15).
+      assertSellerStatusChange(offer.status, body.status);
       await this.prisma.sellerOffer.update({
         where: { id: offerId },
         data: { status: body.status },
@@ -103,8 +112,8 @@ export class InventoryController {
       const part = await this.prisma.canonicalPart.findUnique({
         where: { id: offer.canonicalPartId },
         include: {
-          offers: { include: { seller: true } },
-          partNumbers: true,
+          offers: { include: LEGACY_BROWSE_OFFER_INCLUDE },
+          ...LEGACY_BROWSE_PART_INCLUDE,
         },
       });
       if (part) await this.search.indexPart(part);
@@ -113,6 +122,8 @@ export class InventoryController {
     let result;
     if (body.price !== undefined) {
       result = await this.pricing.repriceOffer(offerId, Number(body.price));
+      // A status change above rebuilt the document before this price was written.
+      await this.legacyBrowse.enqueueParts([offer.canonicalPartId]);
     } else {
       result = await this.prisma.sellerOffer.findUnique({
         where: { id: offerId },

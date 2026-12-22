@@ -48,6 +48,7 @@ export function isActiveListingStatus(listing: any): boolean {
     'ARCHIVED',
     'DELETED',
     'WITHDRAWN',
+    'DELISTED',
   ];
   if (inactive.includes(status)) return false;
   return (

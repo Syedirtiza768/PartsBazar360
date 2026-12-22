@@ -74,6 +74,23 @@ export function applySuperiorPriority<T extends OfferSellerLike>(
   return offers.filter((offer) => !isOutrankedBySuperior(offer));
 }
 
+/**
+ * Units a buyer can take from an offer: the sum of its stock rows, which is the
+ * total the cart checks before it takes an order. An offer loaded without its
+ * stock rows throws, rather than being taken for in stock or out of stock.
+ */
+export function offerStockUnits(offer: {
+  id?: string;
+  inventory?: { quantity: number }[] | null;
+}): number {
+  if (!Array.isArray(offer.inventory)) {
+    throw new Error(
+      `Offer ${offer.id ?? '(no id)'} was loaded without its stock rows`,
+    );
+  }
+  return offer.inventory.reduce((total, row) => total + row.quantity, 0);
+}
+
 export type IndexedOfferLike = {
   sellerId?: string | null;
   sellerName?: string | null;

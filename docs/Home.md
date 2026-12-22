@@ -1,6 +1,6 @@
 # PartsBazar360 — Map of Content
 
-**Last reviewed:** 2026-12-19
+**Last reviewed:** 2026-12-21
 
 Entry point for the vault. This is a monorepo (Turborepo + npm workspaces) for an auto-parts marketplace: buyers, sellers, workshops, and an admin console sit on top of one shared catalog and API.
 
@@ -22,6 +22,7 @@ Open this vault in Obsidian at the repo root (`F:\apps\PartsBazar360`) — the g
 
 ## Cross-cutting references
 - [[audits/DEVELOPER_OPTIMIZATION_COMPARISON_AND_PLAN_2026-10-09]] — comparison of the 30-page developer optimization report with current source and sampled production behavior, plus phased implementation, migration, QA and rollout plan
+- [[audits/PIM_PUBLISH_TRACE_2026-12-20]] — OmniCore PIM to PartsBazar360 publish trace: field map, refusal rules, PIM baseline, gap register
 - [[audits/BUYER_UX_CRO_AUDIT_2026-09-17]] — evidence-backed buyer UX/CRO audit, screen architecture, ranked backlog and four-phase roadmap
 - [[decisions]] — running log of non-obvious decisions and why they were made
 - [[MOTOR_PARTS_CATALOG_ARCHITECTURE]] — catalog data model and buyer experience

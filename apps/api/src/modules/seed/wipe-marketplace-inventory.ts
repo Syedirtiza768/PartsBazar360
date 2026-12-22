@@ -5,8 +5,16 @@ import {
 } from './marketplace-sellers.config';
 
 /**
- * Wipe all offers/inventory for Salvage, Blackline, and Superior so a fresh
- * seed can repopulate active in-stock USD listings only.
+ * Wipe the offers and inventory of Salvage and Blackline so a fresh seed can
+ * repopulate active in-stock USD listings only. Superior is spreadsheet-only
+ * and is never wiped here.
+ *
+ * An offer that has orders is not deleted. Its order items are history, and an
+ * offer cannot be deleted while an order item points at it. It is deactivated
+ * instead (status INACTIVE, as deactivateLegacySellers does), which takes it
+ * off the storefront; its stock, prices and links stay. The check and the
+ * deletes are not one transaction, so run the wipe when no orders are being
+ * placed for Salvage or Blackline.
  */
 export async function wipeMarketplaceSellerInventory(prisma: PrismaService) {
   const sellers = await prisma.seller.findMany({
@@ -25,12 +33,22 @@ export async function wipeMarketplaceSellerInventory(prisma: PrismaService) {
     },
     select: { id: true, name: true, storeId: true },
   });
+  // Superior's offers and upload jobs are kept: it is spreadsheet-only, and its
+  // imported stock took hours to process. Its jobs are COMPLETED, so a re-run
+  // returns them rather than importing again, and wiping its offers would lose
+  // that stock for good.
+  const wipeSellers = sellers.filter(
+    (s) =>
+      s.id !== MARKETPLACE_SELLERS.superior.id &&
+      s.name !== MARKETPLACE_SELLERS.superior.name,
+  );
 
-  const sellerIds = sellers.map((s) => s.id);
+  const sellerIds = wipeSellers.map((s) => s.id);
   if (sellerIds.length === 0) {
     return {
       sellers: [],
       deletedOffers: 0,
+      deactivatedOffers: 0,
       deletedStaging: 0,
       deletedUploadJobs: 0,
     };
@@ -42,57 +60,73 @@ export async function wipeMarketplaceSellerInventory(prisma: PrismaService) {
   });
   const offerIds = offers.map((o) => o.id);
 
-  if (offerIds.length > 0) {
+  // Offers with orders are deactivated; the others are deleted with their stock and links.
+  const ordered =
+    offerIds.length > 0
+      ? await prisma.orderItem.findMany({
+          where: { sellerOfferId: { in: offerIds } },
+          select: { sellerOfferId: true },
+          distinct: ['sellerOfferId'],
+        })
+      : [];
+  const keepIds = ordered.map((o) => o.sellerOfferId);
+  const keepSet = new Set(keepIds);
+  const deleteIds = offerIds.filter((id) => !keepSet.has(id));
+
+  const deactivated =
+    keepIds.length > 0
+      ? await prisma.sellerOffer.updateMany({
+          where: { id: { in: keepIds }, status: { not: 'INACTIVE' } },
+          data: { status: 'INACTIVE' },
+        })
+      : { count: 0 };
+
+  if (deleteIds.length > 0) {
     await prisma.cartItem.deleteMany({
-      where: { sellerOfferId: { in: offerIds } },
-    });
-    await prisma.orderItem.deleteMany({
-      where: { sellerOfferId: { in: offerIds } },
+      where: { sellerOfferId: { in: deleteIds } },
     });
     await prisma.salvageUnit.deleteMany({
-      where: { sellerOfferId: { in: offerIds } },
+      where: { sellerOfferId: { in: deleteIds } },
     });
-    await prisma.inventory.deleteMany({ where: { offerId: { in: offerIds } } });
+    await prisma.inventory.deleteMany({
+      where: { offerId: { in: deleteIds } },
+    });
     await prisma.offerPrice.deleteMany({
-      where: { offerId: { in: offerIds } },
+      where: { offerId: { in: deleteIds } },
     });
     await prisma.sellerUploadRow.updateMany({
-      where: { sellerOfferId: { in: offerIds } },
+      where: { sellerOfferId: { in: deleteIds } },
       data: { sellerOfferId: null },
     });
     await prisma.sourceRecord.updateMany({
-      where: { sellerOfferId: { in: offerIds } },
+      where: { sellerOfferId: { in: deleteIds } },
       data: { sellerOfferId: null },
     });
     await prisma.supportTicket.updateMany({
-      where: { sellerOfferId: { in: offerIds } },
+      where: { sellerOfferId: { in: deleteIds } },
       data: { sellerOfferId: null },
     });
   }
 
-  const deletedOffers = await prisma.sellerOffer.deleteMany({
-    where: { sellerId: { in: sellerIds } },
-  });
+  const deletedOffers =
+    deleteIds.length > 0
+      ? await prisma.sellerOffer.deleteMany({
+          where: { id: { in: deleteIds } },
+        })
+      : { count: 0 };
 
   const storeIds = REALTRACK_MARKETPLACE_SELLERS.map((s) => s.storeId!);
   const deletedStaging = await prisma.rawStagingListing.deleteMany({
     where: { storeId: { in: storeIds } },
   });
 
-  // Superior spreadsheet jobs (rows cascade)
-  // SKIP: Superior is a spreadsheet-only seller. Wiping its upload jobs and
-  // offers during seed destroys imported inventory that took hours to process.
-  // Only wipe RealTrack-backed sellers (Salvage, Blackline).
-  const superior = sellers.find(
-    (s) => s.name === MARKETPLACE_SELLERS.superior.name,
-  );
-  let deletedUploadJobs = 0;
-  // Intentionally skipped — Superior data is manually imported via spreadsheets.
-  // if (superior) { ... }
+  // Superior's upload jobs are not touched (see wipeSellers above).
+  const deletedUploadJobs = 0;
 
   return {
-    sellers,
+    sellers: wipeSellers,
     deletedOffers: deletedOffers.count,
+    deactivatedOffers: deactivated.count,
     deletedStaging: deletedStaging.count,
     deletedUploadJobs,
   };

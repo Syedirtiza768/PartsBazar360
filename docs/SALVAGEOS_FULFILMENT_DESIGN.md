@@ -1,6 +1,6 @@
 # SalvageOS fulfilment and stock design
 
-**Last reviewed:** 2026-12-19
+**Last reviewed:** 2026-12-21
 **Status:** Partly confirmed. SalvageOS's API spec (`SalvageOS <-> PartsBazar360 API Specification`, received 2026-12-19) confirms the order endpoints, webhook events and rules in this note. Items marked *open* are still unconfirmed. Built so far, each off by default: the signed webhook receiver, the processor that applies order events to seller orders, and the order sender. The sender also cancels in SalvageOS when an order is cancelled or refunded here. Staff see held orders, refused or failed cancellations and failed status updates at `/salvageos` in the admin portal, with retry actions. `inventory.updated` events set stock for the configured sellers' offers, matched by `SellerOffer.sellerSku` (assumed, see open decisions).
 
 ## Context
@@ -170,7 +170,7 @@ The receiver is in `apps/api/src/modules/salvageos-webhooks/`. It is off unless 
   - Changed parts are queued in `SearchOutbox` so the storefront index follows.
   - The event fails, and shows in the admin page, only when no SKU matched, which points at a wrong SKU mapping. Unknown SKUs in a partly matched event are noted on the event.
   - The RealTrack feed skips the quantity write for a row with `quantitySource = SALVAGEOS`. Rows the feed owns behave as before.
-  - Not changed: checkout still decrements the local count when a payment succeeds, and a cancel here still restocks it. The next `inventory.updated` from SalvageOS replaces either.
+  - Not changed: checkout still decrements the local count when a payment succeeds. A cash-on-delivery cancel still restocks it. A card-paid cancel leaves the units of an order SalvageOS accepted (its job is SENT) to SalvageOS, which releases them when it is sent the cancellation. Units of an order SalvageOS never accepted are restocked here. The next `inventory.updated` from SalvageOS replaces the local count either way.
 
 Verification (from the spec):
 

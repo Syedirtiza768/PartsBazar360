@@ -5,6 +5,7 @@
  *   node dist/src/seed-blackline.cli.js
  *   SEED_LISTING_LIMIT=50 node dist/src/seed-blackline.cli.js
  */
+import './cli-no-workers';
 import 'dotenv/config';
 import fs from 'node:fs/promises';
 import path from 'node:path';

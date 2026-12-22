@@ -31,6 +31,7 @@ import {
 } from './browse-identifiers.util';
 import {
   applySuperiorPriority,
+  offerStockUnits,
   sanitizeSearchItem,
 } from './buyer-visible-offers.util';
 import {
@@ -464,17 +465,24 @@ export class OpenSearchService implements OnModuleInit {
     };
   }
 
-  async indexPart(part: any) {
+  /**
+   * `requestOptions` bounds this write's OpenSearch calls. An import passes
+   * IMPORT_INDEX_REQUEST_OPTIONS (see import-index-breaker.ts); without it the client's
+   * defaults apply, as before.
+   */
+  async indexPart(
+    part: any,
+    opts: {
+      throwOnError?: boolean;
+      requestOptions?: { requestTimeout?: number; maxRetries?: number };
+    } = {},
+  ) {
     try {
       // Catalog-hidden parts (the payment-verification item) are removed
       // rather than indexed, so they never appear in any buyer-facing list
       // while remaining available to backend checkout verification.
       if (isCatalogHidden(part)) {
-        try {
-          await this.client.delete({ index: this.INDEX_NAME, id: part.id });
-        } catch {
-          /* ignore missing */
-        }
+        await this.removePart(part.id, opts);
         return;
       }
 
@@ -488,6 +496,8 @@ export class OpenSearchService implements OnModuleInit {
         if (sellerStatus && sellerStatus !== 'ACTIVE') return false;
         const sellerName = o.sellerName || o.seller?.name || '';
         if (/febest\s+inventory\s+supplier/i.test(sellerName)) return false;
+        // No stock to sell means nothing to show. The cart refuses the offer too.
+        if (offerStockUnits(o) <= 0) return false;
         return true;
       });
       // Superior takes priority over Blackline/Salvage on the same part. Doing
@@ -496,11 +506,7 @@ export class OpenSearchService implements OnModuleInit {
       const offers = applySuperiorPriority(visibleOffers);
 
       if (offers.length === 0) {
-        try {
-          await this.client.delete({ index: this.INDEX_NAME, id: part.id });
-        } catch {
-          /* ignore missing */
-        }
+        await this.removePart(part.id, opts);
         this.logger.debug(
           `Removed part ${part.id} from OpenSearch (no buyer-visible offers)`,
         );
@@ -508,8 +514,17 @@ export class OpenSearchService implements OnModuleInit {
       }
 
       const minPrice = Math.min(...offers.map((o: any) => o.price ?? Infinity));
+      // A title-parsed vehicle is stored as an object, not as fitment rows (PB-D-24). It adds no
+      // compatibility and no fitment; its make still feeds the make facet, as the upload path intends.
+      const compatibilityRows = Array.isArray(part.compatibility)
+        ? part.compatibility
+        : [];
+      const titleParsedMake =
+        part.compatibility?.source === 'title_parse'
+          ? part.compatibility.vehicle?.make
+          : undefined;
 
-      await this.client.index({
+      const indexParams = {
         index: this.INDEX_NAME,
         id: part.id,
         body: {
@@ -547,9 +562,10 @@ export class OpenSearchService implements OnModuleInit {
           makes: [
             ...new Set(
               [
-                ...(part.compatibility || [])
+                ...compatibilityRows
                   .map((c: any) => c.make)
                   .filter(Boolean),
+                ...(titleParsedMake ? [titleParsedMake] : []),
                 ...(part.makes || []).filter(Boolean),
               ]
                 .flatMap(canonicalizeVehicleMakes)
@@ -573,7 +589,9 @@ export class OpenSearchService implements OnModuleInit {
           hasImage: Array.isArray(part.imageUrls) && part.imageUrls.length > 0,
           listingUrl: part.listingUrl || null,
           ebayItemId: part.ebayItemId || null,
-          compatibility: part.compatibility || null,
+          compatibility: Array.isArray(part.compatibility)
+            ? part.compatibility
+            : null,
           partSource: part.partSource || null,
           qualityTier: part.qualityTier || null,
           fitmentStatus: part.fitmentStatus || null,
@@ -613,10 +631,37 @@ export class OpenSearchService implements OnModuleInit {
           ],
         },
         refresh: process.env.OPENSEARCH_REFRESH_ON_INDEX === 'true',
-      });
+      };
+      if (opts.requestOptions)
+        await this.client.index(indexParams, opts.requestOptions);
+      else await this.client.index(indexParams);
       this.logger.debug(`Indexed part ${part.id} into OpenSearch`);
     } catch (error) {
+      if (opts.throwOnError) throw error;
       this.logger.error(`Failed to index part ${part.id}`, error.stack);
+    }
+  }
+
+  /**
+   * Removes one part from the legacy browse index. A missing document is not an
+   * error. With `throwOnError`, any other failure is raised for the caller to retry.
+   */
+  async removePart(
+    id: string,
+    opts: {
+      throwOnError?: boolean;
+      requestOptions?: { requestTimeout?: number; maxRetries?: number };
+    } = {},
+  ): Promise<void> {
+    try {
+      const deleteParams = { index: this.INDEX_NAME, id };
+      if (opts.requestOptions)
+        await this.client.delete(deleteParams, opts.requestOptions);
+      else await this.client.delete(deleteParams);
+    } catch (error: any) {
+      if (error?.meta?.statusCode === 404) return;
+      if (opts.throwOnError) throw error;
+      this.logger.error(`Failed to remove part ${id}`, error?.stack);
     }
   }
 

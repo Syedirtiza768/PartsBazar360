@@ -4,22 +4,11 @@
  *
  * The CSV (active_listings_export_granular_categories.csv) is the FINAL
  * keep-list of SellerOffers that should remain ACTIVE, each carrying the
- * resolved category/category_group for its CanonicalPart. Everything else
+ * resolved category/category_group for its CanonicalPart. Every other offer
  * that is currently ACTIVE fell out somewhere upstream (non-English title,
- * SAL/BLK dedup, etc.) and should be removed:
- *
- *   - hard-DELETE the offer if it has zero OrderItem/CartItem/SalvageUnit
- *     references (real transaction/history signals). Inventory rows are
- *     NOT a blocker — they're a 1:1 stock-bookkeeping row created for
- *     essentially every offer at ingestion regardless of sales activity
- *     (220,806 Inventory rows for 220,805 offers, vs. 6 OrderItems / 20
- *     CartItems / 0 SalvageUnits total in the DB) — so its own Inventory
- *     row(s) are deleted alongside the offer. The optional SourceRecord/
- *     SellerUploadRow/SupportTicket FKs are detached first; OfferPrice
- *     cascades.
- *   - otherwise (it has real order/cart/salvage history) just set
- *     status = INACTIVE, matching the pattern used elsewhere in
- *     scripts/deactivate-nonenglish-offers.mjs and dedup-sal-blk-offers.mjs
+ * SAL/BLK dedup, etc.) and is set to INACTIVE. Nothing is deleted: a deleted
+ * offer and its inventory cannot be restored from the database, while a wrong
+ * keep-list is corrected by setting the status back (PB-W-28).
  *
  * For every offer that IS in the keep-list, category/categoryGroup from the
  * CSV is written onto its CanonicalPart (grouped by canonicalPartId; if
@@ -34,6 +23,13 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
+import {
+  deactivateOffers,
+  planOffList,
+  scopeActiveOffers,
+  SUPERIOR_SELLER_ID,
+  SUPERIOR_SELLER_NAME,
+} from './apply-granular-categories.lib.mjs';
 
 const CONFIRM = process.env.CONFIRM === '1';
 const CSV_PATH = process.argv[2];
@@ -81,19 +77,6 @@ async function readCsv(path) {
   return rows;
 }
 
-async function distinctIdsBlockingDelete(prisma, slice) {
-  const [orderItems, cartItems, salvage] = await Promise.all([
-    prisma.orderItem.findMany({ where: { sellerOfferId: { in: slice } }, select: { sellerOfferId: true }, distinct: ['sellerOfferId'] }),
-    prisma.cartItem.findMany({ where: { sellerOfferId: { in: slice } }, select: { sellerOfferId: true }, distinct: ['sellerOfferId'] }),
-    prisma.salvageUnit.findMany({ where: { sellerOfferId: { in: slice } }, select: { sellerOfferId: true }, distinct: ['sellerOfferId'] }),
-  ]);
-  return new Set([
-    ...orderItems.map((x) => x.sellerOfferId),
-    ...cartItems.map((x) => x.sellerOfferId),
-    ...salvage.map((x) => x.sellerOfferId),
-  ]);
-}
-
 async function main() {
   if (!CSV_PATH) throw new Error('Usage: node apply-granular-categories.mjs <csv-path>');
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
@@ -116,28 +99,22 @@ async function main() {
   const prisma = new PrismaClient({ adapter });
 
   try {
-    const activeOffers = await prisma.sellerOffer.findMany({
+    // Superior is spreadsheet-only and is left alone, as the wipe leaves it alone (PB-W-28).
+    const superiorIds = (await prisma.seller.findMany({
+      where: { OR: [{ id: SUPERIOR_SELLER_ID }, { name: SUPERIOR_SELLER_NAME }] },
+      select: { id: true },
+    })).map((s) => s.id);
+    const allActive = await prisma.sellerOffer.findMany({
       where: { status: 'ACTIVE' },
-      select: { id: true, canonicalPartId: true },
+      select: { id: true, sellerId: true, canonicalPartId: true },
     });
-    console.log(`Active offers in DB: ${activeOffers.length}`);
+    const activeOffers = scopeActiveOffers(allActive, superiorIds);
+    console.log(`Active offers in DB: ${allActive.length}`);
+    console.log(`Superior offers left alone: ${allActive.length - activeOffers.length}`);
+    console.log(`Active offers in scope: ${activeOffers.length}`);
 
-    const offListIds = activeOffers.filter((o) => !keepMap.has(o.id)).map((o) => o.id);
-    console.log(`Off-list (not in CSV, to remove): ${offListIds.length}`);
-
-    const deleteEligible = [];
-    const mustDeactivate = [];
-    for (let i = 0; i < offListIds.length; i += BATCH) {
-      const slice = offListIds.slice(i, i + BATCH);
-      const blocked = await distinctIdsBlockingDelete(prisma, slice);
-      for (const id of slice) {
-        if (blocked.has(id)) mustDeactivate.push(id);
-        else deleteEligible.push(id);
-      }
-      console.log(`  ... scanned ${Math.min(i + BATCH, offListIds.length)}/${offListIds.length}`);
-    }
-    console.log(`Hard-delete eligible: ${deleteEligible.length}`);
-    console.log(`Must deactivate (has order/cart/inventory/salvage history): ${mustDeactivate.length}`);
+    const offList = planOffList(activeOffers, keepMap);
+    console.log(`Off-list (ACTIVE, not in CSV, to deactivate): ${offList.length}`);
 
     const keptOffers = activeOffers.filter((o) => keepMap.has(o.id));
     const partUpdates = new Map(); // canonicalPartId -> { category, categoryGroup, conflict }
@@ -161,27 +138,10 @@ async function main() {
       return;
     }
 
-    let hardDeleted = 0;
-    for (let i = 0; i < deleteEligible.length; i += BATCH) {
-      const slice = deleteEligible.slice(i, i + BATCH);
-      await prisma.$transaction([
-        prisma.sourceRecord.updateMany({ where: { sellerOfferId: { in: slice } }, data: { sellerOfferId: null } }),
-        prisma.sellerUploadRow.updateMany({ where: { sellerOfferId: { in: slice } }, data: { sellerOfferId: null } }),
-        prisma.supportTicket.updateMany({ where: { sellerOfferId: { in: slice } }, data: { sellerOfferId: null } }),
-        prisma.inventory.deleteMany({ where: { offerId: { in: slice } } }),
-        prisma.sellerOffer.deleteMany({ where: { id: { in: slice } } }),
-      ]);
-      hardDeleted += slice.length;
-      console.log(`  deleted ${Math.min(i + BATCH, deleteEligible.length)}/${deleteEligible.length}`);
-    }
-
-    let deactivated = 0;
-    for (let i = 0; i < mustDeactivate.length; i += BATCH) {
-      const slice = mustDeactivate.slice(i, i + BATCH);
-      await prisma.sellerOffer.updateMany({ where: { id: { in: slice } }, data: { status: 'INACTIVE' } });
-      deactivated += slice.length;
-      console.log(`  deactivated ${Math.min(i + BATCH, mustDeactivate.length)}/${mustDeactivate.length}`);
-    }
+    const deactivated = await deactivateOffers(prisma, offList, {
+      batch: BATCH,
+      log: console.log,
+    });
 
     let categoryUpdated = 0;
     const partIds = [...partUpdates.keys()];
@@ -202,7 +162,7 @@ async function main() {
     console.log(JSON.stringify({
       keepListSize: keepMap.size,
       activeOffersScanned: activeOffers.length,
-      hardDeleted,
+      superiorOffersLeftAlone: allActive.length - activeOffers.length,
       deactivated,
       categoryUpdated,
       conflicts: conflicts.length,

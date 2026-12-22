@@ -1,3 +1,4 @@
+import './cli-no-workers';
 import 'dotenv/config';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -19,6 +20,7 @@ import {
 } from './modules/seed/marketplace-sellers.config';
 import { deactivateLegacySellers } from './modules/seed/deactivate-legacy-sellers';
 import { wipeMarketplaceSellerInventory } from './modules/seed/wipe-marketplace-inventory';
+import { uploadFailure } from './modules/seed/upload-job-result';
 import { MARKETPLACE_CURRENCY } from './modules/ingestion/listing-eligibility.util';
 import { seedDiscountCoupons } from './modules/seed/discount-coupons';
 
@@ -112,6 +114,14 @@ async function main() {
     authUsers: [],
     errors: [],
   };
+  const reportPath = path.resolve(
+    process.env.SEED_REPORT_PATH || 'seed-report.json',
+  );
+  // Saved as the run goes, so a run killed mid-import still leaves its progress on disk.
+  const saveReport = () =>
+    fs.writeFile(reportPath, JSON.stringify(report, null, 2));
+  // The file exists from the start of the run, so a run killed at once still leaves a report.
+  await saveReport();
 
   try {
     report.discountCoupons = (await seedDiscountCoupons(prisma)).map(
@@ -186,11 +196,13 @@ async function main() {
               allowed.storeSlug || undefined,
             ),
           );
+          await saveReport();
         } catch (error) {
           report.errors.push({
             source: store.name,
             message: error instanceof Error ? error.message : String(error),
           });
+          await saveReport();
         }
       }
     }
@@ -244,6 +256,8 @@ async function main() {
               defaultCurrency: source.currency,
               defaultWeightUnit: process.env.SEED_FEBEST_WEIGHT_UNIT,
               defaultDimensionUnit: process.env.SEED_FEBEST_DIMENSION_UNIT,
+              // Wait for the rows, so the report carries the final status and counts.
+              awaitCompletion: true,
             },
           );
           report.spreadsheetSources.push({
@@ -254,11 +268,15 @@ async function main() {
             status: job?.status,
             report: job?.report,
           });
+          const failure = uploadFailure(job);
+          if (failure) throw new Error(failure);
+          await saveReport();
         } catch (error) {
           report.errors.push({
             source: source.label,
             message: error instanceof Error ? error.message : String(error),
           });
+          await saveReport();
         }
       }
     }
@@ -268,10 +286,7 @@ async function main() {
     }
   } finally {
     report.completedAt = new Date().toISOString();
-    const reportPath = path.resolve(
-      process.env.SEED_REPORT_PATH || 'seed-report.json',
-    );
-    await fs.writeFile(reportPath, JSON.stringify(report, null, 2));
+    await saveReport();
     await app.close();
     console.log(JSON.stringify({ reportPath, ...report }, null, 2));
   }

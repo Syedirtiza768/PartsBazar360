@@ -10,6 +10,7 @@ import { AuthModule } from '../auth/auth.module';
 import { OrderModule } from '../order/order.module';
 import { CheckoutModule } from '../checkout/checkout.module';
 import { AuditModule } from '../audit/audit.module';
+import { SearchModule } from '../search/search.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { AuditModule } from '../audit/audit.module';
     OrderModule,
     CheckoutModule,
     AuditModule,
+    SearchModule,
   ],
   controllers: [
     OperationsController,

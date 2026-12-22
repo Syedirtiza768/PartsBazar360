@@ -1,6 +1,6 @@
 # api
 
-**Last reviewed:** 2026-12-19
+**Last reviewed:** 2026-12-22
 
 NestJS backend for the whole marketplace. Lives at `apps/api`.
 
@@ -51,14 +51,18 @@ the variable is unset** — the feature is off, never open):
 | GET | `/:storeId/:sourceListingId` | `queued` / `imported` / `rejected` (+`outcome`) / `failed` / `ended`, plus offer, part id and storefront URL once the SEO slug exists |
 
 `storeId` must equal a `Seller.storeId`; anything else is a 404, so the shared key cannot write
-into an unmapped seller. Structural problems (title, price, USD, quantity) are rejected up front,
-per item; business eligibility is decided by the worker.
+into an unmapped seller. Structural problems are rejected up front, per item: no title, no price,
+a currency other than USD (a missing currency is refused too), or no whole-number
+`quantityAvailable` (zero is valid; a missing count is never read as 1). Business eligibility is
+decided by the worker.
 
 Flow: the API container cannot run `IngestionProcessor` (`RUN_INGESTION_WORKER=0`), so the endpoint
 validates and enqueues a `push-listing` job on the `ingestion` queue. The worker
 (`IngestionProcessor.processPushedListing`) runs the same `processListing` as the pull sync with
 `id = push:<storeId>:<sourceListingId>`, records the outcome in Redis (`rtpush:status:<storeId>:<id>`,
-7 days), and deactivates the offer if a re-push is no longer eligible (qty 0, ended, non-English…).
+7 days), and deactivates the offer if a re-push is no longer eligible (qty 0, ended, non-English…). A push with
+no stock count is recorded as `skipped_unknown_stock`: it is never imported, and any offer it left
+on sale is taken down. The pull sync still treats a missing quantity as in stock; only pushes refuse it.
 A push also **replaces** the part's image list with the pushed gallery (the pull sync only adds), so re-hosted or removed photos do not linger. Unlike the bulk pull sync, a push also writes the legacy `canonical_parts` index immediately (the buyer's `/search/parts` reads it, and no bulk reindex follows a single push). Pushed offers are exempt from `tombstoneUnseenOffers`, and `hints.qualityTier/partSource/partType`
 override the salvage-OEM defaults so a new aftermarket part is not stored as used. Pushed
 `listing.price` is the seller base price; `PricingService.quote` applies the marketplace policy.
@@ -75,6 +79,21 @@ A title lock also keeps `normalizedTitle`. Unknown names are ignored. Everything
 merchant uploads) do not read the locks. To let the feed own a field again, remove it from the
 array. The repaired Superior Auto Parts listings are the first users of these locks (see
 [[decisions]] 2026-11-18).
+
+**Legacy browse document (`canonical_parts`).** `/search/parts` reads the legacy index.
+`LegacyBrowseRefreshService` (`search/legacy-browse-refresh.service.ts`) rebuilds a part's document from
+Postgres: on a push end (job `browse-refresh-parts`), on a seller's suspension or reactivation (job
+`browse-refresh-seller`, rebuilt in batches of 200 parts; queued on every status write, so a retry after a failed queue queues it again), and on a merchant review (inline). The document
+keeps only offers that are ACTIVE, sold by an ACTIVE seller and in stock (the sum of their stock rows, the total the cart checks), and it is removed when none is left.
+`OpenSearchService.indexPart(part, { throwOnError })` and `removePart` raise failures when asked, so a job
+retries. A seller import does not use that path. It writes each row through `writeLegacyIndex` (`merchant/uploads.service.ts`), with `requestOptions` (`IMPORT_INDEX_REQUEST_OPTIONS`: 10 s per request, no retries) and a 10 s deadline on the whole call (`withDeadline`), because the client's timeout does not cover a response body that stalls. The write sits under a per-run `IndexBreaker` (`search/import-index-breaker.ts`). After five index outages in a row, the rest of that run skips the legacy write, except one probe a minute. A failed or skipped write never fails the row; it is logged and counted in the job's `report.indexWrites`. `reindex-legacy` with `REASON=SELLER_UPLOAD` rebuilds every part a seller upload has written, the missed ones included, so that run can be large; it keeps the client defaults, so it is not bounded. A part whose compatibility is a title-parsed vehicle (an object, not rows) is indexed with no compatibility and no fitments; its make still feeds the make facet (PB-D-24). The four operator scripts that write the legacy index (`reindex-legacy`,
+`reconcile-active-listings`, `reconcile-realtrack-reports`, `cleanup-ebay-feed`) rebuild each part the same way,
+one part at a time, and list the parts that failed. Price changes made by the merchant inventory edit, reprice-from-file and the operator's seller-wide reprice queue a
+rebuild. Known gap: a price pulled from eBay reaches the document with the bulk rebuild that follows each
+sync-all-us run, because pulled listings skip the per-listing
+write while `SKIP_OS_INDEX_ON_INGEST=1`.
+
+Stock is part of the rule. Every stock change queues the same rebuild, once its transaction has committed: a SalvageOS `inventory.updated` event (a failed queue fails the event, so its replay queues the parts again); a checkout commit or cash-on-delivery confirmation, and a restock by a cash-on-delivery refusal or cancellation or by an admin cancellation of a card-paid order (`restockOrder`; the card path leaves the items of a seller order that SalvageOS accepted, whose job is SENT, to SalvageOS, and skips orders created before 2026-08-07 13:47:44 +05:00), where a failed queue is logged and the order still stands; and a pulled or pushed listing that is no longer importable, whose existing offer's stock is set to zero (`zeroStockForListing`). During a bulk sync a pulled listing queues nothing, and the bulk rebuild that follows reads the stock. `scripts/reindex-active-from-db.mjs` applies the same rule and reports the offers it left out. Known gaps: after a failed queue, a checkout or restock leaves the document stale until the part is next rebuilt; a seller order cancelled on its own returns no stock until the whole order is cancelled; the cash-on-delivery restock runs only when the cancel moves a processing seller order, so an order whose seller orders were all cancelled first gets none; the refund runs before the cancellation transaction, so a failed transaction leaves a refunded order that is still open until a retry; two cancels that overlap can both call the provider refund; the admin refund route (`refundOrder`) sets REFUNDED without restocking; settlement does not check the order status, so a card payment that succeeds after its order was cancelled while pending can still take stock; reprice-from-file queues a rebuild for every part with a file price, not only the parts whose price changed, so a re-run after a failed queue completes.
 
 Limits: Express' 100 kB JSON body (RealTrack trims its payload to 90 kB), batch ≤ 20 (RealTrack
 sends one per request). Client-side guide: RealTrack repo `docs/integrations/partsbazar360-publish.md`.
@@ -761,7 +780,11 @@ item numbers in scientific notation, so this workflow uses the authoritative
 RealTrack store boundary and report SKU fallback rather than trusting
 truncated item IDs. Deactivation is blocked unless the report is non-empty,
 every row has a SKU, the complete store scan succeeds, and at least one source
-listing matches.
+listing matches. Offers still keyed by a push (ids starting `push:`) are never
+marked `INACTIVE` here, because the push path owns them. A pushed offer that
+RealTrack stops publishing without calling the end endpoint stays `ACTIVE`, and
+this script does not clean it up. A pull sync can re-key a pushed offer to its
+raw id (audit PB-D-16), after which this script can switch it off. Both reconcile scripts (`reconcile-realtrack-reports.cli.ts` and `reconcile-active-listings.cli.ts`) import `apps/api/src/cli-no-workers.ts` first, so no queue consumer or outbox drain starts during a dry run.
 
 CSV reports are filtered at the file boundary using the `Listing site` column;
 only `US`/`EBAY_US` rows are admitted. Snapshot rows are independently
@@ -1052,3 +1075,7 @@ Rollback delivery by setting `ADVERTISING_ENABLED=0` and applying the supported
 deployment workflow to reload API and worker configuration. For an application
 regression, revert the release commit and deploy that reviewed reversal through
 `update.sh`. The additive advertising tables can remain in place.
+
+## Tests and CI
+
+`npm test --workspace=api` runs the jest suite under `apps/api/src`. The granular-category script test runs separately, with `node --test apps/api/scripts/apply-granular-categories.test.mjs`, because jest does not pick it up. `.github/workflows/api-tests.yml` runs both on every pull request, after the Dockerfile's build steps. The check blocks a merge only once branch protection marks it as required. The 2026-12-22 entry in [[../decisions]] explains what it leaves out.

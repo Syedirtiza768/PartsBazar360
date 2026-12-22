@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { SearchOutboxService } from '../search/index/search-outbox.service';
+import { LegacyBrowseRefreshService } from '../search/legacy-browse-refresh.service';
 
 export type InventoryApplyResult = {
   /** SKUs in the event that were valid. */
@@ -38,6 +39,7 @@ export class SalvageOsInventoryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly searchOutbox: SearchOutboxService,
+    private readonly legacyBrowse: LegacyBrowseRefreshService,
   ) {}
 
   async apply(
@@ -114,6 +116,8 @@ export class SalvageOsInventoryService {
 
     const matchedSkus = new Set<string>();
     const changedParts = new Set<string>();
+    // Every part whose stock was written, changed or not. See the browse refresh below.
+    const writtenParts = new Set<string>();
 
     for (const offer of offers) {
       const sku = offer.sellerSku ?? '';
@@ -168,6 +172,7 @@ export class SalvageOsInventoryService {
       }
 
       result.offersUpdated++;
+      writtenParts.add(offer.canonicalPartId);
       if (changed) changedParts.add(offer.canonicalPartId);
     }
 
@@ -177,6 +182,11 @@ export class SalvageOsInventoryService {
         'UPSERT',
         'salvageos inventory.updated',
       );
+    }
+    // Browse is rebuilt for every part written, not only the ones that changed. If
+    // this enqueue fails the event is marked failed, and its replay must queue them again.
+    if (writtenParts.size > 0) {
+      await this.legacyBrowse.enqueueParts([...writtenParts]);
     }
 
     result.unmatched = [...stockBySku.keys()].filter(

@@ -44,6 +44,8 @@ import { StripeService } from '../checkout/stripe.service';
 import { PaymentSettingsService } from '../checkout/payment-settings.service';
 import { TamaraService, type TamaraCurrency } from '../checkout/tamara.service';
 import { AuditService } from '../audit/audit.service';
+import { queueBrowseRefreshAfterCommit } from '../search/browse-refresh-queue.util';
+import { orderTakesStockAtPayment } from './card-stock-cutover.util';
 import {
   REALTRACK_MARKETPLACE_SELLERS,
   resolveRealTrackSyncTarget,
@@ -364,10 +366,25 @@ export class OperationsController {
       order.paymentIntent.status === PaymentStatus.PENDING
         ? order.paymentIntent
         : null;
+    // A payment that settled took the stock of every item. A refund that an earlier
+    // attempt already made leaves the payment REFUNDED while the stock is still out, so
+    // REFUNDED counts as settled too. Only orders created after card payments began taking
+    // stock had their units taken (see card-stock-cutover.util.ts).
+    const paymentSettled =
+      order.paymentIntent?.status === PaymentStatus.SUCCEEDED ||
+      order.paymentIntent?.status === PaymentStatus.REFUNDED;
+    const stockTakenAtPayment = orderTakesStockAtPayment(order.createdAt);
+    let restockedParts: string[] = [];
     const updatedOrder = await this.prisma.$transaction(async (tx) => {
-      const cancelled = await tx.order.update({
-        where: { id: orderId },
+      // Only the transaction that moves the order to CANCELLED may restock a card-paid
+      // order: a concurrent second cancel finds it already cancelled and restocks nothing.
+      // A cash-on-delivery cancel is gated by the seller orders it moves instead.
+      const moved = await tx.order.updateMany({
+        where: { id: orderId, status: { not: OrderStatus.CANCELLED } },
         data: { status: OrderStatus.CANCELLED },
+      });
+      const cancelled = await tx.order.findUniqueOrThrow({
+        where: { id: orderId },
       });
       const confirmedSellerOrders = await tx.sellerOrder.updateMany({
         where: {
@@ -385,12 +402,31 @@ export class OperationsController {
       });
       if (openCodPayment) {
         if (confirmedSellerOrders.count > 0) {
-          await this.restockOrder(tx, orderId);
+          restockedParts = await this.restockOrder(tx, orderId);
         }
         await this.closeCodPayment(tx, openCodPayment.id, 'cod_cancelled');
+      } else if (paymentSettled && moved.count === 1) {
+        if (stockTakenAtPayment) {
+          // Every item of every seller order was taken at settlement, so the units go back,
+          // except those of a seller order SalvageOS accepted: SalvageOS releases them when
+          // it is sent the cancellation.
+          restockedParts = await this.restockOrder(tx, orderId, {
+            skipSalvageOsAccepted: true,
+          });
+        } else {
+          this.logger.warn(
+            `Order ${orderId} was created before card payments took their stock, so its units are not restocked`,
+          );
+        }
       }
       return cancelled;
     });
+    await queueBrowseRefreshAfterCommit(
+      this.ingestionQueue,
+      restockedParts,
+      this.logger,
+      'order cancellation',
+    );
 
     await this.audit.record({
       action: 'ORDER_CANCELLED',
@@ -489,6 +525,7 @@ export class OperationsController {
     const payment = order.paymentIntent!;
     const reason = body?.reason?.trim().slice(0, 500) || 'Refused on delivery';
 
+    let restockedParts: string[] = [];
     const updated = await this.prisma.$transaction(async (tx) => {
       const sellerOrders = await tx.sellerOrder.updateMany({
         where: {
@@ -499,7 +536,9 @@ export class OperationsController {
         },
         data: { status: SellerOrderStatus.CANCELLED },
       });
-      if (sellerOrders.count > 0) await this.restockOrder(tx, orderId);
+      if (sellerOrders.count > 0) {
+        restockedParts = await this.restockOrder(tx, orderId);
+      }
       await this.closeCodPayment(tx, payment.id, 'cod_refused');
       return tx.order.update({
         where: { id: orderId },
@@ -507,6 +546,12 @@ export class OperationsController {
         include: { paymentIntent: true, sellerOrders: true },
       });
     });
+    await queueBrowseRefreshAfterCommit(
+      this.ingestionQueue,
+      restockedParts,
+      this.logger,
+      'cash on delivery refusal',
+    );
 
     await this.audit.record({
       action: 'COD_ORDER_REFUSED',
@@ -564,13 +609,58 @@ export class OperationsController {
     return order;
   }
 
-  /** Puts the ordered quantities back on each offer's most recently used stock row. */
-  private async restockOrder(tx: Prisma.TransactionClient, orderId: string) {
+  /**
+   * Puts the ordered quantities back on each offer's most recently used stock row, and
+   * returns the parts whose stock went back, so their browse documents are rebuilt.
+   *
+   * The items of a seller order that has shipped are never put back: that stock has left
+   * the warehouse. With `skipSalvageOsAccepted`, the items of a seller order that SalvageOS
+   * accepted (its job is SENT) are left out too: SalvageOS holds those units and releases
+   * them when it is sent the cancellation. An order SalvageOS never accepted holds nothing
+   * there, so its units come back here.
+   */
+  private async restockOrder(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    options: { skipSalvageOsAccepted?: boolean } = {},
+  ): Promise<string[]> {
     const items = await tx.orderItem.findMany({
-      where: { sellerOrder: { parentOrderId: orderId } },
-      select: { sellerOfferId: true, quantity: true },
+      where: {
+        sellerOrder: {
+          parentOrderId: orderId,
+          status: {
+            notIn: [SellerOrderStatus.SHIPPED, SellerOrderStatus.DELIVERED],
+          },
+        },
+      },
+      select: {
+        sellerOrderId: true,
+        sellerOfferId: true,
+        quantity: true,
+        sellerOffer: { select: { canonicalPartId: true } },
+      },
     });
+    const acceptedBySalvageOs = new Set<string>();
+    if (options.skipSalvageOsAccepted && items.length > 0) {
+      const jobs = await tx.salvageOsOrderJob.findMany({
+        where: {
+          sellerOrderId: {
+            in: [...new Set(items.map((item) => item.sellerOrderId))],
+          },
+          status: 'SENT',
+        },
+        select: { sellerOrderId: true },
+      });
+      for (const job of jobs) acceptedBySalvageOs.add(job.sellerOrderId);
+    }
+    const restockedParts = new Set<string>();
     for (const item of items) {
+      if (acceptedBySalvageOs.has(item.sellerOrderId)) {
+        this.logger.log(
+          `Order ${orderId}: offer ${item.sellerOfferId} was accepted by SalvageOS, not restocked here`,
+        );
+        continue;
+      }
       const row = await tx.inventory.findFirst({
         where: { offerId: item.sellerOfferId },
         orderBy: { updatedAt: 'desc' },
@@ -585,7 +675,9 @@ export class OperationsController {
         where: { id: row.id },
         data: { quantity: { increment: item.quantity } },
       });
+      restockedParts.add(item.sellerOffer.canonicalPartId);
     }
+    return [...restockedParts];
   }
 
   private async closeCodPayment(

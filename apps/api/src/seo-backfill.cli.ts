@@ -17,6 +17,7 @@
  * an exec session dies when the container is recreated (see the deploy notes).
  */
 
+import './cli-no-workers';
 import { NestFactory } from '@nestjs/core';
 import { Logger } from '@nestjs/common';
 import { AppModule } from './app.module';

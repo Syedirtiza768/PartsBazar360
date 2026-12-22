@@ -4,6 +4,7 @@
  *   node dist/src/export-salvage.cli.js
  *   EXPORT_PATH=./my-parts.csv node dist/src/export-salvage.cli.js
  */
+import './cli-no-workers';
 import 'dotenv/config';
 import fs from 'node:fs/promises';
 import path from 'node:path';

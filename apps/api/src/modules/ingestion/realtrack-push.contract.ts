@@ -27,6 +27,17 @@ export function pushListingId(storeId: string, sourceListingId: string) {
   return `${PUSH_ID_PREFIX}${storeId}:${sourceListingId}`;
 }
 
+/**
+ * True for an offer that a RealTrack push created. The push path owns its
+ * lifecycle and the pull feed never lists its id, so a pull reconciliation
+ * must not deactivate it.
+ */
+export function isPushOwnedOffer(
+  externalOfferId: string | null | undefined,
+): boolean {
+  return !!externalOfferId && externalOfferId.startsWith(PUSH_ID_PREFIX);
+}
+
 export const PUSH_JOB_NAME = 'push-listing';
 
 export const PUSH_STATUS_TTL_SECONDS = 7 * 24 * 60 * 60;

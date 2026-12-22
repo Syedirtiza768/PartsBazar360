@@ -63,6 +63,7 @@ describe('CheckoutService per-line validation', () => {
       prisma as any,
       {} as any,
       {} as any,
+      { add: jest.fn() } as any,
     );
     return { service, createValidation };
   }
@@ -179,6 +180,7 @@ describe('CheckoutService per-line validation', () => {
       } as any,
       {} as any,
       {} as any,
+      { add: jest.fn() } as any,
     );
     jest.spyOn(service as any, 'evaluateCheckoutCart').mockResolvedValue({
       fingerprint: 'new-fingerprint',

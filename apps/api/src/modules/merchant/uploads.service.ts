@@ -1,11 +1,19 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service';
 import { OpenSearchService } from '../search/opensearch.service';
+import { LegacyBrowseRefreshService } from '../search/legacy-browse-refresh.service';
+import {
+  IMPORT_INDEX_DEADLINE_MS,
+  IMPORT_INDEX_REQUEST_OPTIONS,
+  IndexBreaker,
+  withDeadline,
+} from '../search/import-index-breaker';
 import { SearchOutboxService } from '../search/index/search-outbox.service';
 import {
   extractCategory,
@@ -172,6 +180,7 @@ export class MerchantUploadsService {
     private readonly catalogMatch: CatalogMatchService,
     private readonly reviewTasks: ReviewTaskService,
     private readonly audit: CatalogAuditService,
+    private readonly legacyBrowse: LegacyBrowseRefreshService,
   ) {}
 
   async listJobs(sellerId: string) {
@@ -184,9 +193,10 @@ export class MerchantUploadsService {
     });
   }
 
-  async getJob(jobId: string) {
-    const job = await this.prisma.sellerUploadJob.findUnique({
-      where: { id: jobId },
+  /** The job, when it belongs to one of the caller's sellers; otherwise not found. */
+  async getJob(jobId: string, sellerIds: string[]) {
+    const job = await this.prisma.sellerUploadJob.findFirst({
+      where: { id: jobId, sellerId: { in: sellerIds } },
       include: {
         seller: true,
         rows: {
@@ -213,6 +223,12 @@ export class MerchantUploadsService {
       /** IMMEDIATE (default/seed) commits live; STAGED waits for preview/commit. */
       commitMode?: 'IMMEDIATE' | 'STAGED';
       catalogType?: string;
+      /**
+       * Seeds and CLIs set this. The rows finish before processUpload returns, so the caller reads
+       * the final status and counts, and a failure throws to the caller. Unset (the web upload),
+       * the rows run in the background and the response returns at once.
+       */
+      awaitCompletion?: boolean;
     },
   ) {
     if (!sellerId) throw new BadRequestException('sellerId is required');
@@ -243,16 +259,46 @@ export class MerchantUploadsService {
     const defaultPartSource = normalizePartSource(opts.defaultPartSource);
     const defaultQualityTier = normalizeQualityTier(opts.defaultQualityTier);
     const commitMode = opts.commitMode === 'STAGED' ? 'STAGED' : 'IMMEDIATE';
+    if (opts.awaitCompletion && commitMode !== 'IMMEDIATE') {
+      throw new BadRequestException(
+        'awaitCompletion applies to IMMEDIATE uploads only',
+      );
+    }
     const fileChecksum = createHash('sha256').update(buffer).digest('hex');
     const existingJob = await this.prisma.sellerUploadJob.findFirst({
       where: { sellerId, fileChecksum },
-      include: { rows: { orderBy: { rowNumber: 'asc' } } },
+      // The web dedupe returns the rows; seeds read only the status and the report.
+      include: opts.awaitCompletion
+        ? undefined
+        : { rows: { orderBy: { rowNumber: 'asc' } } },
     });
-    if (
-      existingJob?.status === 'COMPLETED' ||
-      existingJob?.status === 'NEEDS_REVIEW' ||
-      existingJob?.status === 'PREVIEW_READY'
-    ) {
+    if (existingJob && opts.awaitCompletion) {
+      // A seed gets back the status of the file's job, and does not import a finished file again.
+      // The unique index on (sellerId, fileChecksum) allows one job per file, so an earlier attempt
+      // is returned, replaced or refused here.
+      if (
+        existingJob.status === 'COMPLETED' ||
+        existingJob.status === 'NEEDS_REVIEW'
+      ) {
+        return existingJob;
+      }
+      if (
+        existingJob.status !== 'FAILED' &&
+        existingJob.status !== 'PROCESSING'
+      ) {
+        throw new ConflictException(
+          `This file already has upload job ${existingJob.id} in status ${existingJob.status}. Commit or remove that upload before running the import again.`,
+        );
+      }
+      // A failed or interrupted earlier run of this file.
+      this.logger.warn(
+        `Replacing ${existingJob.status} upload job ${existingJob.id} for the same file`,
+      );
+      await this.replaceStaleUploadJob(existingJob.id);
+    } else if (existingJob) {
+      // The unique index on (sellerId, fileChecksum) allows one job per file, so the file's
+      // existing job is returned whatever its status. A second job would be refused by the
+      // database (PB-D-18). Nothing is deleted.
       return existingJob;
     }
 
@@ -271,6 +317,17 @@ export class MerchantUploadsService {
       })),
       fileChecksum,
     };
+
+    // Before the job row exists, so a failure here leaves no job in progress.
+    const warehouse =
+      seller.warehouses[0] ??
+      (await this.prisma.warehouse.create({
+        data: {
+          sellerId,
+          name: `${seller.name} Default Warehouse`,
+          location: 'Marketplace intake',
+        },
+      }));
 
     const job = await this.prisma.sellerUploadJob.create({
       data: {
@@ -309,18 +366,14 @@ export class MerchantUploadsService {
       },
     });
 
-    const warehouse =
-      seller.warehouses[0] ??
-      (await this.prisma.warehouse.create({
-        data: {
-          sellerId,
-          name: `${seller.name} Default Warehouse`,
-          location: 'Marketplace intake',
-        },
-      }));
-
-    // Fire-and-forget: process rows in background so the HTTP response returns immediately.
-    this.processUploadRowsBackground(job.id, sellerId, parsedRows, parsedSheets, {
+    const progress = {
+      processedRows: 0,
+      insertedRows: 0,
+      reviewRows: 0,
+      invalidRows: 0,
+      skippedRows: 0,
+    };
+    const background = this.processUploadRowsBackground(job.id, sellerId, parsedRows, parsedSheets, {
       defaultPartSource,
       defaultQualityTier,
       defaultBrand: opts.defaultBrand,
@@ -330,14 +383,81 @@ export class MerchantUploadsService {
       fileName,
       fileChecksum,
       commitMode,
-    }).catch((err) => {
-      this.logger.error(`Background upload processing failed for ${job.id}: ${err?.message}`);
+      progress,
     });
+
+    // Attached before either branch, so a background failure is never an unhandled rejection,
+    // even if an await is removed later.
+    background.catch(() => undefined);
+
+    if (opts.awaitCompletion) {
+      try {
+        await background;
+      } catch (err) {
+        // The run threw midway, so the rows already written are live. Record how far it got.
+        await this.prisma.sellerUploadJob
+          .updateMany({
+            where: { id: job.id, status: 'PROCESSING' },
+            data: {
+              status: 'FAILED',
+              processedRows: progress.processedRows,
+              insertedRows: progress.insertedRows,
+              reviewRows: progress.reviewRows,
+              invalidRows: progress.invalidRows,
+              report: {
+                failed: true,
+                rowsProcessed: progress.processedRows,
+                rowsSkipped: progress.skippedRows,
+                error: err instanceof Error ? err.message : String(err),
+              },
+            },
+          })
+          .catch((writeErr) =>
+            this.logger.error(
+              `Could not mark upload ${job.id} FAILED: ${writeErr?.message}`,
+            ),
+          );
+        throw err;
+      }
+    } else {
+      // Fire-and-forget: process rows in background so the HTTP response returns immediately.
+      background.catch((err) => {
+        this.logger.error(`Background upload processing failed for ${job.id}: ${err?.message}`);
+      });
+    }
 
     return this.prisma.sellerUploadJob.findUnique({
       where: { id: job.id },
-      include: { rows: { orderBy: { rowNumber: 'asc' } } },
+      // Seeds read only the status and the report; the web response carries the rows.
+      include: opts.awaitCompletion
+        ? undefined
+        : { rows: { orderBy: { rowNumber: 'asc' } } },
     });
+  }
+
+  /**
+   * Removes an earlier FAILED or PROCESSING job of the same file, with its rows (cascade), and the
+   * OPEN review tasks its run created. The run that follows creates those tasks again, so keeping
+   * them would list each task twice. The tasks go first: once the job is deleted, its tasks lose
+   * the link to it. Throws, and changes nothing, if the job has moved on since it was read.
+   */
+  private async replaceStaleUploadJob(jobId: string): Promise<void> {
+    await this.prisma.$transaction(
+      async (tx) => {
+        await tx.reviewTask.deleteMany({
+          where: { uploadJobId: jobId, status: 'OPEN' },
+        });
+        const removed = await tx.sellerUploadJob.deleteMany({
+          where: { id: jobId, status: { in: ['FAILED', 'PROCESSING'] } },
+        });
+        if (removed.count === 0) {
+          throw new ConflictException(
+            `Upload job ${jobId} changed while it was being replaced. Run the import again.`,
+          );
+        }
+      },
+      { timeout: 120_000 },
+    );
   }
 
   private async processUploadRowsBackground(
@@ -355,6 +475,14 @@ export class MerchantUploadsService {
       fileName: string;
       fileChecksum: string;
       commitMode?: 'IMMEDIATE' | 'STAGED';
+      /** Counts kept as the rows run, so a failed awaited run can record how far it got. */
+      progress?: {
+        processedRows: number;
+        insertedRows: number;
+        reviewRows: number;
+        invalidRows: number;
+        skippedRows: number;
+      };
     },
   ) {
     const seller = await this.prisma.seller.findUnique({
@@ -375,6 +503,9 @@ export class MerchantUploadsService {
     let insertedRows = 0;
     let reviewRows = 0;
     let invalidRows = 0;
+    let skippedRows = 0;
+    // One breaker per run: a stalled legacy index stops costing a timeout per row (PB-D-19).
+    const indexBreaker = new IndexBreaker();
     const warnings: string[] = [];
     const preview = {
       productsCreate: 0,
@@ -404,6 +535,7 @@ export class MerchantUploadsService {
           fileChecksum: opts.fileChecksum,
           commitMode: opts.commitMode,
           preview,
+          indexBreaker,
         },
       );
       if (result.status === 'INVALID') invalidRows++;
@@ -412,9 +544,22 @@ export class MerchantUploadsService {
         else if (opts.commitMode === 'STAGED' && result.needsReview) reviewRows++;
         else insertedRows++;
       } else insertedRows++;
+      // Zero-stock rows still count as inserted, as before (PB-D-22); skippedRows says how many they were.
+      if (result.status === 'SKIPPED') skippedRows++;
       if (result.message)
         warnings.push(`Row ${row.rowNumber}: ${result.message}`);
+      if (opts.progress) {
+        opts.progress.processedRows++;
+        Object.assign(opts.progress, {
+          insertedRows,
+          reviewRows,
+          invalidRows,
+          skippedRows,
+        });
+      }
     }
+
+    this.logIndexWriteSummary(jobId, indexBreaker);
 
     const finalStatus =
       invalidRows === parsedRows.length
@@ -443,8 +588,10 @@ export class MerchantUploadsService {
           rowsStaged: opts.commitMode === 'STAGED' ? parsedRows.length - invalidRows : 0,
           rowsReview: reviewRows,
           rowsRejected: invalidRows,
+          rowsSkipped: skippedRows,
           preview,
           commitMode: opts.commitMode,
+          indexWrites: { ...indexBreaker.counts },
         },
         completedAt: opts.commitMode === 'IMMEDIATE' ? new Date() : null,
       },
@@ -457,6 +604,7 @@ export class MerchantUploadsService {
 
   async updateMapping(
     jobId: string,
+    sellerIds: string[],
     mapping: unknown,
     defaults?: {
       defaultBrand?: string;
@@ -466,8 +614,8 @@ export class MerchantUploadsService {
       catalogType?: string;
     },
   ) {
-    const job = await this.prisma.sellerUploadJob.findUnique({
-      where: { id: jobId },
+    const job = await this.prisma.sellerUploadJob.findFirst({
+      where: { id: jobId, sellerId: { in: sellerIds } },
     });
     if (!job) throw new NotFoundException('Upload job not found');
     return this.prisma.sellerUploadJob.update({
@@ -485,8 +633,8 @@ export class MerchantUploadsService {
     });
   }
 
-  async commitJob(jobId: string) {
-    const job = await this.getJob(jobId);
+  async commitJob(jobId: string, sellerIds: string[]) {
+    const job = await this.getJob(jobId, sellerIds);
     if (job.commitMode !== 'STAGED') {
       throw new BadRequestException(
         'Only STAGED import jobs can be committed explicitly',
@@ -528,6 +676,7 @@ export class MerchantUploadsService {
     let insertedRows = 0;
     let reviewRows = 0;
     let invalidRows = 0;
+    const indexBreaker = new IndexBreaker();
 
     for (const row of job.rows) {
       if (row.status === 'INVALID' || row.status === 'REJECTED') {
@@ -570,12 +719,15 @@ export class MerchantUploadsService {
           fileChecksum: job.fileChecksum || job.id,
           commitMode: 'IMMEDIATE',
           existingRowId: row.id,
+          indexBreaker,
         },
       );
       if (result.status === 'INVALID') invalidRows++;
       else if (result.status === 'NEEDS_REVIEW') reviewRows++;
       else insertedRows++;
     }
+
+    this.logIndexWriteSummary(jobId, indexBreaker);
 
     await this.audit.record({
       action: 'IMPORT_COMMIT',
@@ -608,6 +760,7 @@ export class MerchantUploadsService {
           rowsReview: reviewRows,
           rowsRejected: invalidRows,
           committedAt: new Date().toISOString(),
+          indexWrites: { ...indexBreaker.counts },
         },
       },
       include: { rows: { orderBy: { rowNumber: 'asc' } } },
@@ -641,6 +794,40 @@ export class MerchantUploadsService {
     return out;
   }
 
+  /** Logs what the legacy index did not get during one run, with the command that rebuilds it. */
+  private logIndexWriteSummary(jobId: string, breaker: IndexBreaker) {
+    const { failed, skipped } = breaker.counts;
+    if (failed === 0 && skipped === 0) return;
+    this.logger.warn(
+      `Upload ${jobId}: ${failed} legacy index write(s) failed and ${skipped} skipped. Each failure is logged above. Once the index is back, reindex-legacy REASON=SELLER_UPLOAD rebuilds every part a seller upload has written, the missed ones included, so it can be a large run. A part whose document cannot be built fails again there.`,
+    );
+  }
+
+  /**
+   * One part's write to the legacy browse index during an import (PB-D-19). The call has a deadline
+   * (IMPORT_INDEX_DEADLINE_MS, which also covers a stalled response body) and the client's request
+   * options, and it shares the run's breaker. A failure is logged and counted, never thrown: the row
+   * is already saved. A missed write is rebuilt by reindex-legacy, unless the document itself cannot
+   * be built.
+   */
+  private async writeLegacyIndex(part: any, breaker: IndexBreaker): Promise<void> {
+    await breaker.run(
+      () =>
+        withDeadline(
+          this.search.indexPart(part, {
+            throwOnError: true,
+            requestOptions: IMPORT_INDEX_REQUEST_OPTIONS,
+          }),
+          IMPORT_INDEX_DEADLINE_MS,
+        ),
+      (error) =>
+        this.logger.error(
+          `Failed to index part ${part.id} into the legacy index`,
+          (error as Error)?.stack,
+        ),
+    );
+  }
+
   private async processRow(
     uploadJobId: string,
     sellerId: string,
@@ -667,6 +854,8 @@ export class MerchantUploadsService {
         ambiguousClassifications: number;
       };
       existingRowId?: string;
+      /** The run's legacy index breaker; every row of one run shares it (PB-D-19). */
+      indexBreaker: IndexBreaker;
     },
   ) {
     const raw = row.raw;
@@ -1434,7 +1623,7 @@ export class MerchantUploadsService {
         .catch(() => undefined);
     }
 
-    await this.search.indexPart({
+    const legacyPart = {
       id: canonicalPart.id,
       title: canonicalPart.title,
       partType: canonicalPart.partType,
@@ -1473,24 +1662,16 @@ export class MerchantUploadsService {
       fitmentConfidence: canonicalPart.fitmentConfidence,
       createdAt: canonicalPart.createdAt,
       fitments,
-      offers: [
-        {
-          id: offer.id,
-          price: offer.price,
-          condition: offer.condition,
-          partSource: offer.partSource,
-          qualityTier: offer.qualityTier,
-          sellerId: offer.sellerId,
-          sellerName,
-          sourceTag: offer.sourceTag,
-        },
-      ],
-    });
+      // Every offer of the part, from the database. This upload's offer alone would
+      // replace the document and hide the other sellers' offers.
+      offers: await this.legacyBrowse.loadBrowseOffers(canonicalPart.id),
+    };
+    await this.writeLegacyIndex(legacyPart, defaults.indexBreaker);
 
     // Durable v2-index producer: the outbox runner actually processes this
-    // row (claim → index → DONE-only-on-success), unlike the immediate
-    // `this.search.indexPart` call above which is best-effort and swallows
-    // failures. Do not mark this DONE here — that was the bug (brief §19
+    // row (claim → index → DONE-only-on-success), unlike the immediate legacy
+    // index write above, which is best-effort and never fails the row. Do not
+    // mark this DONE here — that was the bug (brief §19
     // / docs/SEARCH_PHASE1_AUDIT.md §4 RC-7): it faked completion without
     // the v2 index ever being written.
     await this.searchOutbox.enqueue(canonicalPart.id, 'UPSERT', 'SELLER_UPLOAD');
@@ -1579,6 +1760,10 @@ export class MerchantUploadsService {
     let updated = 0;
     let skipped = 0;
     const errors: string[] = [];
+    // Every part with a file price is rebuilt, not only the parts this run changed. A run
+    // whose queue call failed has already written its prices, and its re-run finds nothing
+    // to change, so the re-run must still queue the parts the file names.
+    const pricedPartIds: string[] = [];
 
     for (const offer of offers) {
       // Primary source: OfferPrice (original file price).
@@ -1592,6 +1777,7 @@ export class MerchantUploadsService {
         skipped++;
         continue;
       }
+      pricedPartIds.push(offer.canonicalPartId);
 
       const listingPrice =
         Math.round((rawFilePrice / MARGIN_DIVISOR) * 100) / 100;
@@ -1624,6 +1810,8 @@ export class MerchantUploadsService {
       }
     }
 
+    // Rebuild every priced part's browse document so it carries the file prices.
+    await this.legacyBrowse.enqueueParts(pricedPartIds);
     return { updated, skipped, errors, total: offers.length };
   }
 
@@ -1828,9 +2016,11 @@ export class MerchantUploadsService {
   async reviewRow(
     rowId: string,
     body: { status: string; offerStatus?: string; notes?: string },
+    sellerIds: string[],
   ) {
-    const row = await this.prisma.sellerUploadRow.findUnique({
-      where: { id: rowId },
+    // The row must belong to a job of one of the caller's sellers.
+    const row = await this.prisma.sellerUploadRow.findFirst({
+      where: { id: rowId, uploadJob: { sellerId: { in: sellerIds } } },
     });
     if (!row) throw new NotFoundException('Upload row not found');
 
@@ -1846,10 +2036,19 @@ export class MerchantUploadsService {
           );
         }
       }
-      await this.prisma.sellerOffer.update({
+      const changed = await this.prisma.sellerOffer.update({
         where: { id: row.sellerOfferId },
         data: { status: body.offerStatus },
       });
+      // The browse document lists only ACTIVE offers, so a review that pauses or
+      // ends an offer has to reach the browse index as well.
+      await this.legacyBrowse
+        .refreshParts([changed.canonicalPartId])
+        .catch((error: Error) =>
+          this.logger.warn(
+            `Browse refresh after review failed: ${error.message}`,
+          ),
+        );
     }
 
     return this.prisma.sellerUploadRow.update({

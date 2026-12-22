@@ -13,6 +13,7 @@ import { PRICING_MODES, PricingService } from '../pricing/pricing.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
+import { LegacyBrowseRefreshService } from '../search/legacy-browse-refresh.service';
 
 @Controller('operations/pricing-policies')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -21,6 +22,7 @@ export class PricingOperationsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly pricing: PricingService,
+    private readonly legacyBrowse: LegacyBrowseRefreshService,
   ) {}
 
   @Get()
@@ -152,6 +154,8 @@ export class PricingOperationsController {
     });
 
     const repricedOffers = await this.pricing.repriceSeller(body.sellerId);
+    // The browse documents of the seller's parts carry the prices just written.
+    await this.legacyBrowse.enqueueSeller(body.sellerId);
     return { assignmentCreated: true, repricedOffers };
   }
 }

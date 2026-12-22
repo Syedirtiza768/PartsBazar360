@@ -36,6 +36,9 @@ import {
   type ChargeCurrency,
 } from './currency.util';
 import { CheckoutIdentityService } from './checkout-identity.service';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
+import { queueBrowseRefreshAfterCommit } from '../search/browse-refresh-queue.util';
 import type { Prisma } from '@prisma/client';
 import {
   OrderNotificationService,
@@ -82,6 +85,7 @@ export class CheckoutService {
     private prisma: PrismaService,
     private orderNotifications: OrderNotificationService,
     private checkoutIdentity: CheckoutIdentityService,
+    @InjectQueue('ingestion') private readonly ingestionQueue: Queue,
     @Optional() private readonly advertising?: AdvertisingService,
     @Optional() private readonly paymentSettings?: PaymentSettingsService,
   ) {
@@ -2084,6 +2088,7 @@ export class CheckoutService {
     const previousOrderStatus = payment.order.status;
 
     let paymentStatusClaimed = false;
+    let committedParts: string[] = [];
     const updated = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.paymentIntent.updateMany({
         where: { id: payment.id, status: { not: 'SUCCEEDED' } },
@@ -2119,10 +2124,16 @@ export class CheckoutService {
           where: { parentOrderId: payment.orderId, status: 'AWAITING_PAYMENT' },
           data: { status: 'PROCESSING' },
         });
-        await this.commitConfirmedOrder(tx, payment, current);
+        committedParts = await this.commitConfirmedOrder(tx, payment, current);
       }
       return current;
     });
+    await queueBrowseRefreshAfterCommit(
+      this.ingestionQueue,
+      committedParts,
+      this.logger,
+      'payment confirmation',
+    );
 
     if (status === 'SUCCEEDED' && paymentStatusClaimed) {
       await this.afterOrderConfirmed(payment, {
@@ -2204,11 +2215,15 @@ export class CheckoutService {
         );
       }
     }
+    // The part of each offer whose stock is taken, so its browse document is rebuilt.
+    // Every stock row of an offer belongs to that offer, so the rows give the part.
+    const stockedParts = new Set<string>();
     for (const [offerId, requiredQuantity] of quantityByOffer) {
       let remaining = requiredQuantity;
       const inventoryRows = await tx.inventory.findMany({
         where: { offerId, quantity: { gt: 0 } },
         orderBy: { updatedAt: 'asc' },
+        include: { offer: { select: { canonicalPartId: true } } },
       });
       for (const inventory of inventoryRows) {
         if (remaining <= 0) break;
@@ -2224,6 +2239,8 @@ export class CheckoutService {
           `Inventory changed while payment was processing for offer ${offerId}`,
         );
       }
+      const partId = inventoryRows[0]?.offer?.canonicalPartId;
+      if (partId) stockedParts.add(partId);
     }
     if (payment.order.checkoutSession?.cartId) {
       const account = payment.order.customerId
@@ -2282,6 +2299,7 @@ export class CheckoutService {
         }
       });
     }
+    return [...stockedParts];
   }
 
   private async releaseOrderReservations(order: {
@@ -2360,6 +2378,7 @@ export class CheckoutService {
     if (!payment) throw new BadRequestException('Payment intent not found');
 
     let confirmed = false;
+    let committedParts: string[] = [];
     try {
       await this.prisma.$transaction(async (tx) => {
         // Claim: only the first request moves the seller orders on.
@@ -2391,7 +2410,7 @@ export class CheckoutService {
             checkoutUrl: successUrl,
           },
         });
-        await this.commitConfirmedOrder(tx, payment, {
+        committedParts = await this.commitConfirmedOrder(tx, payment, {
           status: 'PENDING',
           provider: 'cod',
         });
@@ -2434,6 +2453,12 @@ export class CheckoutService {
       );
     }
 
+    await queueBrowseRefreshAfterCommit(
+      this.ingestionQueue,
+      committedParts,
+      this.logger,
+      'cash on delivery confirmation',
+    );
     if (checkoutSessionId) {
       await this.prisma.checkoutSession.update({
         where: { id: checkoutSessionId },

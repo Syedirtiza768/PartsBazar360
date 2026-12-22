@@ -13,9 +13,18 @@ describe('validatePushedListing', () => {
     expect(validatePushedListing(valid())).toBeNull();
   });
 
-  it('accepts a listing with no quantity or currency (worker decides stock)', () => {
-    const { title, price } = valid();
-    expect(validatePushedListing({ title, price })).toBeNull();
+  it('rejects a listing with no quantity: the receiver never guesses stock', () => {
+    const { title, price, currency } = valid();
+    expect(validatePushedListing({ title, price, currency })).toMatch(
+      /quantityAvailable is required/,
+    );
+  });
+
+  it('rejects a listing with no currency: prices are USD only', () => {
+    const { title, price, quantityAvailable } = valid();
+    expect(validatePushedListing({ title, price, quantityAvailable })).toMatch(
+      /currency must be USD/,
+    );
   });
 
   it.each([

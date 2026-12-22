@@ -20,6 +20,7 @@
  *   REINDEX_PROMOTE   "1" to swap the alias after verification passes
  *   REINDEX_DROP_OLD  "1" to delete the previous physical index after promotion
  */
+import './cli-no-workers';
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { Client } from '@opensearch-project/opensearch';
