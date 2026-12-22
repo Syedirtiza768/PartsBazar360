@@ -1,10 +1,14 @@
 # API tests
 #
 # Runs the apps/api jest suite and the granular-category script test on every
-# pull request, from the committed tree only. The steps follow the apps/api
-# Dockerfile's build order: @repo/catalog-contracts is built first because
-# apps/api resolves its types from that package's dist folder, and the Prisma
-# client is generated before ts-jest type-checks the specs.
+# pull request, from the committed tree only. The build steps follow the
+# apps/api Dockerfile: nest build resolves @repo/catalog-contracts from that
+# package's dist folder, so it is built first, and the Prisma client is
+# generated before the build.
+#
+# Jest runs transpile-only (isolatedModules in apps/api/tsconfig.json), so a
+# type error in a spec file does not fail this job. nest build type-checks the
+# non-spec code.
 #
 # The check reports a status. It blocks a merge only once it is marked as
 # required in the repository's branch protection settings.
@@ -33,12 +37,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 24
         uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: package-lock.json
+
+      # npm 11 refuses `npm ci` under any version other than the one that
+      # devEngines declares in the root package.json, and Node 24 bundles a newer
+      # npm. Install the declared version outside the repo, so its own check
+      # does not apply to this install.
+      - name: Install npm 11.12.1 (the version devEngines declares)
+        working-directory: ${{ runner.temp }}
+        run: npm install -g npm@11.12.1
 
       - name: Install dependencies
         run: npm ci
