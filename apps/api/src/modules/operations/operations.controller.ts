@@ -31,6 +31,7 @@ import {
   Prisma,
   SellerOrderStatus,
 } from '@prisma/client';
+import { readOrderTarget } from '../salvageos-webhooks/salvageos-order.sender';
 import { PrismaService } from '../../prisma.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -409,9 +410,10 @@ export class OperationsController {
         if (stockTakenAtPayment) {
           // Every item of every seller order was taken at settlement, so the units go back,
           // except those of a seller order SalvageOS accepted: SalvageOS releases them when
-          // it is sent the cancellation.
+          // it is sent the cancellation. Omni Core releases nothing, so with it as the
+          // target every unit goes back here.
           restockedParts = await this.restockOrder(tx, orderId, {
-            skipSalvageOsAccepted: true,
+            skipSalvageOsAccepted: readOrderTarget() === 'salvageos',
           });
         } else {
           this.logger.warn(

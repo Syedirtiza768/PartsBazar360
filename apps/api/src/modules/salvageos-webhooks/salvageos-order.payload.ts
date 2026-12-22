@@ -1,26 +1,38 @@
 /**
- * Builds the SalvageOS `POST /partsbazar/orders` body from one seller order.
+ * Builds the `POST /partsbazar/orders` body from one seller order, for
+ * SalvageOS or for Omni Core, which serves the same API.
  * Pure, so it can be tested without a database.
  */
+
+/**
+ * Which system receives orders. `omnicore` also gets cash-on-delivery orders,
+ * and orders with missing fields: Omni Core ends the sold part's eBay
+ * listings, so every sale has to reach it.
+ */
+export type OrderTarget = 'salvageos' | 'omnicore';
 
 export type SalvageOsOrderPayload = {
   orderId: string;
   orderNumber?: string;
   paidAt: string;
   currency: string;
+  /** Omni Core only. */
+  sellerId?: string;
+  /** Omni Core only. */
+  paymentMethod?: 'card' | 'cod';
   shipTo: {
-    fullName: string;
+    fullName?: string;
     phone?: string;
-    addressLine1: string;
+    addressLine1?: string;
     addressLine2?: string;
-    city: string;
+    city?: string;
     stateOrProvince?: string;
-    postalCode: string;
-    countryCode: string;
+    postalCode?: string;
+    countryCode?: string;
   };
   items: Array<{
     lineItemId: string;
-    sku: string;
+    sku?: string;
     quantity: number;
     unitPrice: number;
     title?: string;
@@ -30,6 +42,7 @@ export type SalvageOsOrderPayload = {
 
 export type SellerOrderForSalvageOs = {
   id: string;
+  sellerId?: string;
   subTotal: number;
   discountTotal: number;
   shippingTotal: number;
@@ -38,7 +51,11 @@ export type SellerOrderForSalvageOs = {
     currency: string;
     updatedAt: Date;
     shippingAddress: unknown;
-    paymentIntent: { status: string; updatedAt: Date } | null;
+    paymentIntent: {
+      status: string;
+      updatedAt: Date;
+      provider?: string | null;
+    } | null;
   };
   items: Array<{
     id: string;
@@ -59,7 +76,9 @@ export type PayloadResult =
 
 export function buildSalvageOsOrderPayload(
   sellerOrder: SellerOrderForSalvageOs,
+  target: OrderTarget = 'salvageos',
 ): PayloadResult {
+  const toOmniCore = target === 'omnicore';
   const errors: string[] = [];
   const order = sellerOrder.parentOrder;
   const address = asRecord(order.shippingAddress);
@@ -71,27 +90,29 @@ export function buildSalvageOsOrderPayload(
   const countryName = text(address.country);
   const countryCode = countryName ? toIso2(countryName) : '';
 
-  if (!fullName) errors.push('Shipping name is missing');
-  if (!addressLine1) errors.push('Address line 1 is missing');
-  if (!city) errors.push('City is missing');
-  if (!postalCode) {
-    errors.push('Postal code is missing (SalvageOS requires one)');
-  }
-  if (!countryCode) {
-    errors.push(`Country "${countryName}" has no 2-letter code`);
+  if (!toOmniCore) {
+    if (!fullName) errors.push('Shipping name is missing');
+    if (!addressLine1) errors.push('Address line 1 is missing');
+    if (!city) errors.push('City is missing');
+    if (!postalCode) {
+      errors.push('Postal code is missing (SalvageOS requires one)');
+    }
+    if (!countryCode) {
+      errors.push(`Country "${countryName}" has no 2-letter code`);
+    }
   }
 
   const items: SalvageOsOrderPayload['items'] = [];
   for (const item of sellerOrder.items) {
     const sku = item.sellerOffer.sellerSku?.trim();
-    if (!sku) {
+    if (!sku && !toOmniCore) {
       errors.push(`Offer ${item.sellerOffer.id} has no SalvageOS SKU`);
       continue;
     }
     const snapshotTitle = text(asRecord(item.lineSnapshot).title);
     items.push({
       lineItemId: item.id,
-      sku,
+      sku: sku || undefined,
       quantity: item.quantity,
       unitPrice: money(item.unitPrice),
       title:
@@ -99,7 +120,7 @@ export function buildSalvageOsOrderPayload(
     });
   }
   if (sellerOrder.items.length === 0) errors.push('Seller order has no items');
-  if (sellerOrder.items.length > 100) {
+  if (!toOmniCore && sellerOrder.items.length > 100) {
     errors.push('SalvageOS accepts at most 100 lines per order');
   }
 
@@ -119,15 +140,22 @@ export function buildSalvageOsOrderPayload(
       orderNumber: order.orderNumber ?? undefined,
       paidAt: paidAt.toISOString(),
       currency: order.currency,
+      ...(toOmniCore && {
+        sellerId: sellerOrder.sellerId,
+        paymentMethod:
+          order.paymentIntent?.provider === 'cod'
+            ? ('cod' as const)
+            : ('card' as const),
+      }),
       shipTo: {
-        fullName,
+        fullName: fullName || undefined,
         phone: text(address.phone) || undefined,
-        addressLine1,
+        addressLine1: addressLine1 || undefined,
         addressLine2: text(address.line2) || undefined,
-        city,
+        city: city || undefined,
         stateOrProvince: text(address.region) || undefined,
-        postalCode,
-        countryCode,
+        postalCode: postalCode || undefined,
+        countryCode: countryCode || undefined,
       },
       items,
       totals: {

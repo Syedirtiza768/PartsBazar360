@@ -251,6 +251,28 @@ describe('OperationsController cancel and refusal restock', () => {
     );
   });
 
+  it('restocks an accepted order when Omni Core is the target, which releases nothing', async () => {
+    const before = process.env.SALVAGEOS_ORDERS_TARGET;
+    process.env.SALVAGEOS_ORDERS_TARGET = 'omnicore';
+    try {
+      const { cancel, tx } = build({
+        items: [item('o-1', 2, 'p-1')],
+        salvageOsJobs: [{ sellerOrderId: 'so-1', status: 'SENT' }],
+        stockRows: { 'o-1': [stock('inv-1')] },
+      });
+
+      await cancel();
+
+      expect(tx.inventory.update).toHaveBeenCalledWith({
+        where: { id: 'inv-1' },
+        data: { quantity: { increment: 2 } },
+      });
+    } finally {
+      if (before === undefined) delete process.env.SALVAGEOS_ORDERS_TARGET;
+      else process.env.SALVAGEOS_ORDERS_TARGET = before;
+    }
+  });
+
   it('restocks the units of a SalvageOS offer whose order SalvageOS never accepted', async () => {
     const { cancel, tx, queue } = build({
       items: [item('o-1', 2, 'p-1')],
