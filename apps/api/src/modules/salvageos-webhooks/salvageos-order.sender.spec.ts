@@ -3,6 +3,7 @@ import {
   SalvageOsOrderSender,
   decideCancelUpdate,
   decideJobUpdate,
+  readOrderTarget,
   readSalvageOsOrderConfig,
 } from './salvageos-order.sender';
 
@@ -356,5 +357,133 @@ describe('SalvageOsOrderSender cancellations', () => {
       retrying: 0,
     });
     expect(client.cancelOrder.mock.calls).toEqual([['so-1'], ['so-2']]);
+  });
+});
+
+describe('SalvageOsOrderSender with Omni Core as the target', () => {
+  const config = { sellerIds: ['seller-1'], since: new Date('2026-12-20') };
+  const before = process.env.SALVAGEOS_ORDERS_TARGET;
+  beforeEach(() => {
+    process.env.SALVAGEOS_ORDERS_TARGET = 'omnicore';
+  });
+  afterEach(() => {
+    if (before === undefined) delete process.env.SALVAGEOS_ORDERS_TARGET;
+    else process.env.SALVAGEOS_ORDERS_TARGET = before;
+  });
+
+  function codOrder(paymentStatus = 'PENDING') {
+    return {
+      id: 'so-1',
+      sellerId: 'seller-1',
+      status: 'PROCESSING',
+      subTotal: 10,
+      discountTotal: 0,
+      shippingTotal: 0,
+      parentOrder: {
+        status: 'PENDING_PAYMENT',
+        orderNumber: '1',
+        currency: 'AED',
+        updatedAt: new Date(),
+        paymentIntent: {
+          provider: 'cod',
+          status: paymentStatus,
+          updatedAt: new Date(),
+        },
+        // No postal code: normal for a UAE address.
+        shippingAddress: { name: 'A', line1: 'B', city: 'C', country: 'Oman' },
+      },
+      items: [
+        {
+          id: 'i1',
+          quantity: 1,
+          unitPrice: 10,
+          lineSnapshot: null,
+          sellerOffer: { id: 'o1', sellerSku: 'A1', canonicalPart: null },
+        },
+      ],
+    };
+  }
+
+  function setup(order: unknown) {
+    const prisma = {
+      sellerOrder: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn().mockResolvedValue(order),
+      },
+      salvageOsOrderJob: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { id: 'job-1', sellerOrderId: 'so-1', attempts: 0 },
+          ]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const client = {
+      createOrder: jest.fn().mockResolvedValue({
+        status: 201,
+        body: { data: { internalId: 'omni-1' } },
+      }),
+    };
+    const sender = new SalvageOsOrderSender(prisma as never, client as never);
+    return { sender, prisma, client };
+  }
+
+  it('reads the target, and falls back to SalvageOS', () => {
+    expect(readOrderTarget({ SALVAGEOS_ORDERS_TARGET: ' OmniCore ' })).toBe(
+      'omnicore',
+    );
+    expect(readOrderTarget({})).toBe('salvageos');
+    expect(readOrderTarget({ SALVAGEOS_ORDERS_TARGET: 'typo' })).toBe(
+      'salvageos',
+    );
+  });
+
+  it('queues paid orders and confirmed cash-on-delivery orders', async () => {
+    const { sender, prisma } = setup(null);
+    await sender.enqueueEligible(config);
+    expect(prisma.sellerOrder.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: 'PROCESSING',
+          parentOrder: {
+            OR: [
+              { status: 'PAID' },
+              {
+                status: 'PENDING_PAYMENT',
+                paymentIntent: { provider: 'cod', status: 'PENDING' },
+              },
+            ],
+          },
+        }),
+      }),
+    );
+  });
+
+  it('sends a cash-on-delivery order that has no postal code', async () => {
+    const { sender, client } = setup(codOrder());
+    expect((await sender.sendDue()).sent).toBe(1);
+    expect(client.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderId: 'so-1',
+        sellerId: 'seller-1',
+        paymentMethod: 'cod',
+        items: [expect.objectContaining({ sku: 'A1', quantity: 1 })],
+      }),
+    );
+  });
+
+  it('skips a cash-on-delivery order whose payment was closed', async () => {
+    const { sender, client } = setup(codOrder('FAILED'));
+    expect((await sender.sendDue()).skipped).toBe(1);
+    expect(client.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('never sends a cash-on-delivery order to SalvageOS', async () => {
+    process.env.SALVAGEOS_ORDERS_TARGET = 'salvageos';
+    const { sender, client } = setup(codOrder());
+    expect((await sender.sendDue()).skipped).toBe(1);
+    expect(client.createOrder).not.toHaveBeenCalled();
   });
 });

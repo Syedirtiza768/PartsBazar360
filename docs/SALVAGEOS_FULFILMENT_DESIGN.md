@@ -1,7 +1,9 @@
 # SalvageOS fulfilment and stock design
 
-**Last reviewed:** 2026-12-21
+**Last reviewed:** 2026-12-22
 **Status:** Partly confirmed. SalvageOS's API spec (`SalvageOS <-> PartsBazar360 API Specification`, received 2026-12-19) confirms the order endpoints, webhook events and rules in this note. Items marked *open* are still unconfirmed. Built so far, each off by default: the signed webhook receiver, the processor that applies order events to seller orders, and the order sender. The sender also cancels in SalvageOS when an order is cancelled or refunded here. Staff see held orders, refused or failed cancellations and failed status updates at `/salvageos` in the admin portal, with retry actions. `inventory.updated` events set stock for the configured sellers' offers, matched by `SellerOffer.sellerSku` (assumed, see open decisions).
+
+> **2026-12-22:** the owner decided that Omni Core's PIM replaces SalvageOS at cutover (see [[decisions]]). Until then this note stays valid. The order sender can already target Omni Core with `SALVAGEOS_ORDERS_TARGET=omnicore`, which also sends cash-on-delivery orders and orders with missing fields. The switch-on steps are in the Omni Core repo, `docs/integrations/partsbazar360-orders.md`.
 
 ## Context
 

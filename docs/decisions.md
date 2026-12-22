@@ -2,6 +2,14 @@
 
 **Last reviewed:** 2026-12-22
 
+## 2026-12-22 — PIM replaces SalvageOS; orders can go to Omni Core, which ends the eBay listings (off by default)
+
+**Decision:** Omni Core's PIM becomes the stock master and SalvageOS retires at cutover. This supersedes the 2026-12-18 entry "SalvageOS decides sellable stock; Omnicore mirrors it" from the cutover on. The existing order sender gets a target, `SALVAGEOS_ORDERS_TARGET`: `salvageos` (default, unchanged) or `omnicore`. Omni Core serves the same order API. With `omnicore`, confirmed cash-on-delivery orders are sent too, and an order with a missing address field or SKU is sent instead of being held. A cancelled card-paid order then puts all its units back here, because Omni Core does not release them.
+
+**Why:** The owner wants each order to end the part's eBay listings through Omni Core. eBay sales already did that; orders from this shop never reached Omni Core. Holding back cash-on-delivery orders, or orders without a postal code (normal in the UAE), would leave sold parts live on eBay.
+
+**Revisit when:** The cutover is planned. It needs a verified physical count and the owner's go-ahead. Change the target only when no SalvageOS job is waiting: jobs do not record where they were sent, so an order SalvageOS accepted would be cancelled at Omni Core, which answers 404. The `SALVAGEOS_*` names, the `SalvageOsOrderJob` table and the `/salvageos` admin page keep their names until SalvageOS is removed. Omni Core restores neither its own quantity nor the eBay listing after a cancellation.
+
 ## 2026-12-22 — The API's unit tests and build run on every pull request
 
 **Decision:** `.github/workflows/api-tests.yml` runs on every pull request and on manual dispatch. On `ubuntu-latest` with Node 24, it installs npm 11.12.1, the version the root `devEngines` declares, then runs `npm ci` at the root, builds `@repo/catalog-contracts`, generates the Prisma client, builds the API, runs the `apps/api` jest suite, and runs the granular-category script test with `node --test`. The order matches the Dockerfile. The check reports a status and blocks a merge only once branch protection marks it as required, which is a repository setting. It runs neither `tsc`, because the branch still has two errors in spec files, nor the e2e suite, because that needs live services.

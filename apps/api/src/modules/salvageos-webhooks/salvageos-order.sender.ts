@@ -1,8 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { OrderStatus, SellerOrderStatus } from '@prisma/client';
+import {
+  OrderStatus,
+  PaymentStatus,
+  SellerOrderStatus,
+  type Prisma,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma.service';
 import { SalvageOsClient, type SalvageOsResponse } from './salvageos.client';
-import { buildSalvageOsOrderPayload } from './salvageos-order.payload';
+import {
+  buildSalvageOsOrderPayload,
+  type OrderTarget,
+} from './salvageos-order.payload';
 
 /** After this many failed attempts a job stops retrying and needs a person. */
 export const MAX_ATTEMPTS = 12;
@@ -14,6 +22,24 @@ export type SalvageOsOrderConfig = {
   /** Only seller orders created at or after this time are sent. */
   since: Date;
 };
+
+/** SALVAGEOS_ORDERS_TARGET: `omnicore`, or `salvageos` for anything else. */
+export function readOrderTarget(
+  env: NodeJS.ProcessEnv = process.env,
+): OrderTarget {
+  return env.SALVAGEOS_ORDERS_TARGET?.trim().toLowerCase() === 'omnicore'
+    ? 'omnicore'
+    : 'salvageos';
+}
+
+/**
+ * A confirmed cash-on-delivery order is still PENDING_PAYMENT, but its stock
+ * is taken and its seller orders are PROCESSING.
+ */
+const COD_CONFIRMED = {
+  status: OrderStatus.PENDING_PAYMENT,
+  paymentIntent: { provider: 'cod', status: PaymentStatus.PENDING },
+} satisfies Prisma.OrderWhereInput;
 
 /** Reads SALVAGEOS_SELLER_IDS and SALVAGEOS_ORDERS_SINCE; null when incomplete. */
 export function readSalvageOsOrderConfig(
@@ -154,9 +180,10 @@ function describe(response: SalvageOsResponse): string {
 }
 
 /**
- * Sends paid seller orders of the configured sellers to SalvageOS.
- * Nothing is sent for COD orders (not paid) or for orders created before
- * SALVAGEOS_ORDERS_SINCE, so switching this on never backfills history.
+ * Sends seller orders of the configured sellers to SalvageOS or Omni Core
+ * (SALVAGEOS_ORDERS_TARGET). SalvageOS gets paid orders only; Omni Core also
+ * gets confirmed COD orders. Orders created before SALVAGEOS_ORDERS_SINCE are
+ * never sent, so switching this on does not backfill history.
  */
 @Injectable()
 export class SalvageOsOrderSender {
@@ -174,7 +201,10 @@ export class SalvageOsOrderSender {
         sellerId: { in: config.sellerIds },
         status: SellerOrderStatus.PROCESSING,
         createdAt: { gte: config.since },
-        parentOrder: { status: OrderStatus.PAID },
+        parentOrder:
+          readOrderTarget() === 'omnicore'
+            ? { OR: [{ status: OrderStatus.PAID }, COD_CONFIRMED] }
+            : { status: OrderStatus.PAID },
       },
       select: { id: true },
       orderBy: { createdAt: 'asc' },
@@ -360,9 +390,16 @@ export class SalvageOsOrderSender {
         lastError: 'Seller order no longer exists',
       };
     }
+    const target = readOrderTarget();
+    const { parentOrder } = sellerOrder;
+    const codConfirmed =
+      target === 'omnicore' &&
+      parentOrder.status === COD_CONFIRMED.status &&
+      parentOrder.paymentIntent?.provider === 'cod' &&
+      parentOrder.paymentIntent.status === PaymentStatus.PENDING;
     if (
       sellerOrder.status !== SellerOrderStatus.PROCESSING ||
-      sellerOrder.parentOrder.status !== OrderStatus.PAID
+      (parentOrder.status !== OrderStatus.PAID && !codConfirmed)
     ) {
       return {
         status: 'SKIPPED',
@@ -371,7 +408,7 @@ export class SalvageOsOrderSender {
       };
     }
 
-    const built = buildSalvageOsOrderPayload(sellerOrder);
+    const built = buildSalvageOsOrderPayload(sellerOrder, target);
     if (!built.ok) {
       return {
         status: 'EXCEPTION',
