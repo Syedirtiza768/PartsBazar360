@@ -2,6 +2,14 @@
 
 **Last reviewed:** 2026-12-25
 
+## 2026-12-25 — Alerts are exact, few and off until switched on; orders are looked up by proving the phone
+
+**Decision:** A buyer can ask to be told when a part they could not find is listed. Only an exact match on a listing created since then counts. One message a day per alert, three in all, then the alert ends. The job that sends them is off until `PART_ALERTS_ENABLED=true`. A guest finds past orders by signing in with the mobile number they ordered with; there is no look-up by order number.
+
+**Why:** 92% of used parts are a single unit, so a part that is missing today is often listed later, and "tell me when one arrives" is what brings that buyer back. A loose match ("closest results") would send messages about parts the buyer did not ask for, which teaches them to ignore us. Text messages cost money and email needs a working sender, so nothing is sent until the owner turns it on. Order numbers are sequential; a look-up by number and phone can be tried at scale, while a texted code cannot.
+
+**Revisit when:** WhatsApp messages are available (they should replace the text for accounts without an email). When alerts by vehicle and category are wanted ("any BMW E90 headlight"): the query form already covers part numbers and plain words. When price-drop and back-in-stock alerts on saved parts are built: they can use the same runner.
+
 ## 2026-12-25 — A texted code signs a buyer in, and proving a number outranks a password set without proof
 
 **Decision:** A buyer signs in with a mobile number and a texted code, with no password. The account is the one that number's checkouts file orders under. Sign-in by code is never bypassed, opens buyer accounts only, and reveals nothing about a number before the code matches. When an account's password was set without the number being proved, the first sign-in by code retires that password. A checkout that did not match a code can no longer set a password on an existing account.

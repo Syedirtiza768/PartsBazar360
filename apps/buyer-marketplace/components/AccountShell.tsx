@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/account/returns", label: "Returns" },
   { href: "/garage", label: "Garage" },
   { href: "/watchlist", label: "Saved parts" },
+  { href: "/account/alerts", label: "Alerts" },
   { href: "/account/settings", label: "Settings" },
 ];
 

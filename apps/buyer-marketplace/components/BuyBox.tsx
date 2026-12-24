@@ -17,6 +17,7 @@ import { whatsappHref } from "@/lib/whatsapp";
 import { CopyNumber } from "./CopyNumber";
 import { FitmentBadge } from "./FitmentBadge";
 import { usePdpPurchaseState } from "./PdpPurchaseContext";
+import { AlertButton } from "./AlertButton";
 import { BuyerProtection } from "./BuyerProtection";
 import { ShippingDestinationPicker } from "./ShippingDestinationPicker";
 import { VehiclePickerSheet } from "./VehiclePickerSheet";
@@ -189,6 +190,7 @@ export function BuyBox({ part, actionRef }: { part: Part; actionRef: RefObject<H
           <>
             <p className="text-2xl font-semibold text-graphite-950">Sold out</p>
             <p className="mt-1 text-graphite-700">We have no unit of this part to sell right now.</p>
+            <AlertButton query={number?.value ?? partName(part)} className="mt-3 block" />
           </>
         ) : (
           <>

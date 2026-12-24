@@ -207,6 +207,7 @@ export class PhoneSignInService {
 
       const customer =
         (await tx.customer.findUnique({ where: { phoneNormalized: phone } })) ??
+        (await this.customerTypedWithoutPlus(tx, phone)) ??
         (await tx.customer.create({
           data: { phoneNormalized: phone, phoneVerifiedAt: now },
         }));
@@ -269,6 +270,29 @@ export class PhoneSignInService {
         data: { phoneVerifiedAt: now },
       });
       return existing.id;
+    });
+  }
+
+  /**
+   * The checkout customer for this number when it was stored without its
+   * "+" (a checkout with the code switched off keeps the digits as typed:
+   * "971501234567", "00971501234567"). Only the full international digits
+   * count: a local form such as "0501234567" names no country, so it could be
+   * someone else's number and is left alone.
+   *
+   * The row is rewritten to the proved form, so a later checkout with the
+   * code on finds this customer instead of making a second one.
+   */
+  private async customerTypedWithoutPlus(tx: any, phone: string) {
+    const digits = phone.replace(/\D/g, '');
+    const candidates = await tx.customer.findMany({
+      where: { phoneNormalized: { in: [digits, `00${digits}`] } },
+      take: 2,
+    });
+    if (candidates.length !== 1) return null;
+    return tx.customer.update({
+      where: { id: candidates[0].id },
+      data: { phoneNormalized: phone },
     });
   }
 

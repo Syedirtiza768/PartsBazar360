@@ -720,6 +720,7 @@ model User {
   otpExpiry           DateTime?
   vehicles            UserVehicle[]
   savedParts          SavedPart[]
+  partAlerts          PartAlert[]
   memberships         SellerMembership[]
   customer            Customer?          @relation(fields: [customerId], references: [id])
   createdAt           DateTime           @default(now())
@@ -779,6 +780,27 @@ model UserVehicle {
 
   user          User                 @relation(fields: [userId], references: [id])
   vehicleConfig VehicleConfiguration @relation(fields: [vehicleConfigId], references: [id])
+}
+
+/// A buyer's request to be told when a part they could not find is listed.
+model PartAlert {
+  id             String    @id @default(uuid())
+  userId         String
+  /// What the buyer asked for, as typed: a part number or a few words.
+  query          String
+  /// The same in comparison form: one alert per buyer and query.
+  queryKey       String
+  createdAt      DateTime  @default(now())
+  /// Listings created after this moment are new to the alert.
+  lastSeenAt     DateTime  @default(now())
+  lastCheckedAt  DateTime?
+  lastNotifiedAt DateTime?
+  notifiedCount  Int       @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, queryKey])
+  @@index([lastCheckedAt])
 }
 
 /// A texted code for signing in to an account by mobile number. Separate from

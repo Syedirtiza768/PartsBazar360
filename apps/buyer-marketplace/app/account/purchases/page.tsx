@@ -7,6 +7,7 @@ import { EmptyState } from "@repo/ui/empty-state";
 import { ReceiptIcon } from "@repo/ui/icons";
 import { Skeleton } from "@repo/ui/skeleton";
 import { API_BASE_URL } from "@/lib/api";
+import { PhoneSignIn } from "@/components/PhoneSignIn";
 import { useAuth } from "@/lib/auth-context";
 import { cartLineView } from "@/lib/cart-line";
 import { formatPrice } from "@/lib/format";
@@ -78,13 +79,19 @@ export default function PurchasesPage() {
   return (
     <>
       <h1 className="page-title">Orders</h1>
+      {ready && !isAuthenticated && (
+        <section aria-labelledby="find-orders" className="panel mt-5 max-w-md p-4 sm:p-5">
+          <h2 id="find-orders" className="text-lg font-semibold">Find your orders</h2>
+          <p className="mb-4 mt-1 text-graphite-700">Enter the mobile number you ordered with. We text you a code, then show every order placed with that number, on any device.</p>
+          <PhoneSignIn onSignedIn={() => undefined} />
+        </section>
+      )}
       {failed && <p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950">Your account orders aren&apos;t loading. These are the orders placed on this device.</p>}
       {!orders ? (
         <div role="status" aria-label="Opening your orders" className="mt-5"><Skeleton className="h-32 w-full rounded-xl" /></div>
       ) : orders.length === 0 ? (
         <div className="mt-5">
-          <EmptyState heading="h2" variant="page" icon={<ReceiptIcon />} title="No orders here yet" description={isAuthenticated ? "Your orders will show here." : "Ordered on another device? Sign in, or use the link in your confirmation message."}>
-            {!isAuthenticated && <Link href="/login?next=/account/purchases" className={buttonClasses()}>Sign in</Link>}
+          <EmptyState heading="h2" variant="page" icon={<ReceiptIcon />} title="No orders here yet" description={isAuthenticated ? "Your orders will show here." : "No order was placed on this device. Use your mobile number above to find orders placed elsewhere."}>
             <Link href="/search" className={buttonClasses({ variant: isAuthenticated ? "primary" : "outline" })}>Browse parts</Link>
           </EmptyState>
         </div>

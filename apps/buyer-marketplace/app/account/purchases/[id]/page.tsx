@@ -7,6 +7,7 @@ import { buttonClasses } from "@repo/ui/button";
 import { Skeleton } from "@repo/ui/skeleton";
 import { CopyNumber } from "@/components/CopyNumber";
 import { PartImage } from "@/components/PartImage";
+import { BuyAgain } from "@/components/BuyAgain";
 import { cartLineView } from "@/lib/cart-line";
 import { orderDate, paymentLabel, shipmentLabel } from "@/lib/order-status";
 import { partHref } from "@/lib/seo";
@@ -172,6 +173,7 @@ export default function PurchaseDetailsPage() {
                         </h3>
                         {view.number && <CopyNumber value={view.number} className="text-sm" />}
                         {view.summary && <p className="text-sm text-graphite-700">{view.summary}</p>}
+                        <BuyAgain partId={part?.id} name={view.name} number={view.number} />
                       </div>
                       <p className="price mt-1 shrink-0 sm:mt-0">{formatPrice(item.sellerOffer.price * item.quantity, item.sellerOffer.currency)}</p>
                     </div>
