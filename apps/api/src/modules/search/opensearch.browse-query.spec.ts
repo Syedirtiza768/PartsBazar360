@@ -819,3 +819,52 @@ describe('browseParts with a vehicle scope', () => {
     expect(result.relaxation).toBeUndefined();
   });
 });
+
+describe('browseParts recommended order', () => {
+  const sortOf = async (opts: Parameters<OpenSearchService['browseParts']>[0]) => {
+    const { service, calls } = stubService([100]);
+    await service.browseParts(opts);
+    return calls[0].body.sort as any[];
+  };
+  const leadsWithNew = (sort: any[]) =>
+    String(sort[0]?._script?.script?.source ?? '').includes("== 'NEW'");
+
+  it('shows new parts first in a wear category', async () => {
+    // Live on 2026-12-25: "Brake Pads" opened with used pads photographed on
+    // wrecked cars, because the page was ordered newest first.
+    const sort = await sortOf({ category: 'Brake Pads', sort: 'recommended' });
+    expect(leadsWithNew(sort)).toBe(true);
+    expect(sort[0]._script.order).toBe('desc');
+    expect(sort[0]._script.nested.path).toBe('offers');
+    expect(sort[1]).toEqual({ hasImage: { order: 'desc', missing: '_last' } });
+    expect(sort[2]).toEqual({ createdAt: { order: 'desc' } });
+    expect(sort[3]).toEqual({ id: { order: 'asc' } });
+  });
+
+  it('does not reorder by condition outside wear categories, or when a condition is chosen', async () => {
+    for (const opts of [
+      { category: 'Headlights', sort: 'recommended' as const },
+      { category: ['Brake Pads', 'Headlights'], sort: 'recommended' as const },
+      { make: 'BMW', sort: 'recommended' as const },
+      { category: 'Brake Pads', condition: 'USED', sort: 'recommended' as const },
+    ]) {
+      const sort = await sortOf(opts);
+      expect(leadsWithNew(sort)).toBe(false);
+      expect(sort[0]).toEqual({ hasImage: { order: 'desc', missing: '_last' } });
+    }
+  });
+
+  it('leaves the orders a buyer chooses alone', async () => {
+    expect(await sortOf({ category: 'Brake Pads', sort: 'newest' })).toEqual([
+      { createdAt: { order: 'desc' } },
+      { id: { order: 'asc' } },
+    ]);
+    const price = await sortOf({ category: 'Brake Pads', sort: 'price_asc' });
+    expect(String(price[0]._script.script.source)).toContain("doc['offers.price']");
+  });
+
+  it('means Best match when there is a search term', async () => {
+    const sort = await sortOf({ q: 'brake pads', category: 'Brake Pads', sort: 'recommended' });
+    expect(sort[0]).toEqual({ _score: { order: 'desc' } });
+  });
+});

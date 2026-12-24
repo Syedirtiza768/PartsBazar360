@@ -226,6 +226,8 @@ export interface Part {
    */
   fitments?: Array<string | PartFitment>;
   compatibleVehicles?: CompatibleVehicle[];
+  /** Vehicle makes the listing names. Search results carry these and no models. */
+  makes?: string[];
   offers: Offer[];
   /**
    * Set by search when this result was found through an interchange /

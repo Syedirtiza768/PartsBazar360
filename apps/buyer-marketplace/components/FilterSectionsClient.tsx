@@ -16,7 +16,7 @@ import { buttonClasses } from "@repo/ui/button";
 import { cn } from "@repo/ui/cn";
 import { API_BASE_URL } from "@/lib/api";
 import { useCurrency } from "@/lib/currency-context";
-import { publicLabel } from "@/lib/part-view";
+import { isBrandChoice, publicLabel } from "@/lib/part-view";
 import type { FacetsResponse, CategoryGroupFacet, Facet } from "@/lib/types";
 import {
   FILTER_GROUPS,
@@ -221,7 +221,9 @@ export function useStagedFilters({
 function cleanFacets(field: FacetField, facets: Facet[]) {
   return facets.filter((facet) => {
     // Import leftovers ("General", "Unclassified", "-") are not choices.
-    return publicLabel(facet.name) !== null && publicLabel(displayLabelFor(field, facet.name)) !== null;
+    if (publicLabel(facet.name) === null || publicLabel(displayLabelFor(field, facet.name)) === null) return false;
+    // The brand field also holds part numbers and whole listing titles.
+    return field !== "brand" || isBrandChoice(facet.name);
   });
 }
 

@@ -11,6 +11,7 @@
 
 import { INTERNAL_API_URL } from "@/lib/api";
 import { CatalogueDownError, fetchCatalogue } from "@/lib/catalogue-down";
+import { ownNumber, publicLabel } from "@/lib/part-view";
 import type { Part } from "@/lib/types";
 
 export interface ResolvedPart {
@@ -80,37 +81,66 @@ export async function getPartById(id: string): Promise<Part | null> {
   });
 }
 
-/**
- * Candidate parts for the "related products" module.
- *
- * Pulled from the same browse endpoint the search page uses, scoped to the
- * part's own category (falling back to its brand), so the candidate pool is
- * already topically relevant before the scorer ranks it. Deliberately best-
- * effort: a failure returns an empty list rather than failing the page, since
- * related products are an enhancement and the taxonomy links already prevent
- * the page from being an orphan.
- */
-export async function getRelatedCandidates(part: Part): Promise<Part[]> {
-  const params = new URLSearchParams();
-  if (part.category) params.set("category", part.category);
-  else if (part.categoryGroup) params.set("categoryGroup", part.categoryGroup);
-  else if (part.brand) params.set("brand", part.brand);
-  else return [];
-  params.set("pageSize", "40");
-  params.set("sort", "newest");
+/** The make most of the part's listed vehicles belong to. */
+function mainMake(part: Part): string | null {
+  const counts = new Map<string, number>();
+  for (const vehicle of part.compatibleVehicles ?? []) {
+    const make = vehicle.make?.trim();
+    if (make) counts.set(make, (counts.get(make) ?? 0) + 1);
+  }
+  const [top] = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  return top?.[0] ?? part.makes?.find(Boolean) ?? null;
+}
 
+async function browse(params: URLSearchParams): Promise<Part[]> {
   try {
-    const res = await fetch(
-      `${INTERNAL_API_URL}/search/parts?${params.toString()}`,
-      {
-        next: { revalidate: 300, tags: ["related"] },
-        signal: AbortSignal.timeout(8_000),
-      },
-    );
+    const res = await fetch(`${INTERNAL_API_URL}/search/parts?${params.toString()}`, {
+      next: { revalidate: 300, tags: ["related"] },
+      signal: AbortSignal.timeout(8_000),
+    });
     if (!res.ok) return [];
     const data = (await res.json()) as { items?: Part[] };
-    return (data.items ?? []).filter((candidate) => candidate.id !== part.id);
+    return data.items ?? [];
   } catch {
     return [];
   }
+}
+
+/**
+ * Candidate parts for the "related products" module.
+ *
+ * Two pools, because "related" means two things to a parts buyer:
+ *
+ *   - other listings of the same part number (another unit, another
+ *     condition, another price), found by searching the number;
+ *   - parts of the same category for the same vehicle make.
+ *
+ * The category alone is not a pool: the newest forty control arms are for
+ * forty different cars. Deliberately best-effort: a failure returns an empty
+ * list rather than failing the page, since related products are an
+ * enhancement and the taxonomy links already prevent the page from being an
+ * orphan. The shared scorer decides what is actually shown.
+ */
+export async function getRelatedCandidates(part: Part): Promise<Part[]> {
+  const pools: URLSearchParams[] = [];
+
+  const number = ownNumber(part)?.value;
+  if (number) pools.push(new URLSearchParams({ q: number, pageSize: "12" }));
+
+  const make = mainMake(part);
+  const category = publicLabel(part.category);
+  const group = publicLabel(part.categoryGroup);
+  if (make && (category || group)) {
+    const params = new URLSearchParams({ make, pageSize: "40", sort: "newest" });
+    if (category) params.set("category", category);
+    else params.set("categoryGroup", group!);
+    pools.push(params);
+  }
+
+  const seen = new Set<string>([part.id]);
+  return (await Promise.all(pools.map(browse))).flat().filter((candidate) => {
+    if (seen.has(candidate.id)) return false;
+    seen.add(candidate.id);
+    return true;
+  });
 }

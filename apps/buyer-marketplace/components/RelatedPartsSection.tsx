@@ -37,17 +37,19 @@ export async function RelatedPartsSection({ part }: { part: Part }) {
       manufacturerPartNumber: candidate.manufacturerPartNumber ?? null,
       oeNumbers: candidate.oeNumbers ?? [],
       compatibleVehicles: candidate.compatibleVehicles ?? [],
+      makes: candidate.makes ?? [],
       imageUrls: candidate.imageUrls ?? [],
     })),
     8,
   );
 
   const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
-  const items = scored
+  const pick = (sameNumber: boolean) => scored
+    .filter((entry) => entry.reasons.includes("shared part number") === sameNumber)
     .map((entry) => byId.get(entry.candidate.id))
     .filter((candidate): candidate is Part => Boolean(candidate));
 
-  return <RelatedParts items={items} />;
+  return <RelatedParts samePart={pick(true)} items={pick(false)} />;
 }
 
 /** Keeps layout stable while the related grid streams in — avoids CLS. */

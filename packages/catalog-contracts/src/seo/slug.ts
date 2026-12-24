@@ -24,6 +24,7 @@ import {
   removeRedundant,
   text,
   uniqueStrings,
+  usablePartNumber,
 } from './text';
 import type { SeoPartInput, SeoTaxonomyKind } from './types';
 
@@ -177,10 +178,12 @@ export interface PartSlugParts {
  * buyer searches), then the genuine-OEM number, then the first OE number.
  */
 export function primaryPartNumber(part: SeoPartInput): string {
+  // A word in the number field ("USED") is not a number: it reached page
+  // titles, structured data and "Other listings for USED".
   return (
-    text(part.manufacturerPartNumber) ||
-    text(part.genuineOemPartNumber) ||
-    text((part.oeNumbers || []).find((value) => text(value))) ||
+    usablePartNumber(part.manufacturerPartNumber) ||
+    usablePartNumber(part.genuineOemPartNumber) ||
+    usablePartNumber((part.oeNumbers || []).find((value) => usablePartNumber(value))) ||
     ''
   );
 }

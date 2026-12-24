@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 
 const OPTIONS = [
   { value: "relevance", label: "Best match" },
+  { value: "recommended", label: "Recommended" },
   { value: "newest", label: "Newest arrivals" },
   { value: "price_asc", label: "Price: low to high" },
   { value: "price_desc", label: "Price: high to low" },
@@ -12,8 +13,8 @@ const OPTIONS = [
 /**
  * `path` is where the sorted list lives: `/search` by default, or a
  * category, brand or vehicle landing page. `keyword` says whether there is a
- * search term to rank by; without one "Best match" means nothing and is left
- * out.
+ * search term to rank by; without one "Best match" means nothing and the
+ * list opens on "Recommended" instead.
  */
 export function SortSelect({
   current,
@@ -26,9 +27,7 @@ export function SortSelect({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const options = keyword
-    ? OPTIONS
-    : OPTIONS.filter((option) => option.value !== "relevance");
+  const options = OPTIONS.filter((option) => option.value !== (keyword ? "recommended" : "relevance"));
 
   const handleChange = (value: string) => {
     const params = new URLSearchParams(searchParams.toString());

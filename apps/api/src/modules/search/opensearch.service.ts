@@ -41,6 +41,7 @@ import {
 import {
   isBuyerVerifiedFitmentEvidence,
   isCatalogHidden,
+  isServiceCategory,
   PAYMENT_TEST_PART_ID,
 } from '@repo/catalog-contracts';
 import {
@@ -50,7 +51,18 @@ import {
   expandVehicleMakeFilterValues,
 } from '../catalog-import/catalog-identity.util';
 
-export type BrowseSort = 'relevance' | 'newest' | 'price_asc' | 'price_desc';
+/**
+ * `recommended` is the order of a category, brand or vehicle page when the
+ * buyer has chosen none: listings with a photo first, newest first, and in
+ * wear and service categories new parts before used ones. With a search term
+ * it means Best match.
+ */
+export type BrowseSort =
+  | 'relevance'
+  | 'recommended'
+  | 'newest'
+  | 'price_asc'
+  | 'price_desc';
 
 function paymentTestPartIdsQuery() {
   return { ids: { values: [PAYMENT_TEST_PART_ID] } };
@@ -1060,7 +1072,8 @@ export class OpenSearchService implements OnModuleInit {
     // bmw") is still a search: Best match then means the scope's preferences,
     // listings with a photo, then newest.
     const useRelevance =
-      sort === 'relevance' && (hasQuery || !!vehicleScope || !!brandScope);
+      (sort === 'relevance' || sort === 'recommended') &&
+      (hasQuery || !!vehicleScope || !!brandScope);
 
     /**
      * Relevance may use image availability as a small tie-breaker, but an
@@ -1104,6 +1117,28 @@ export class OpenSearchService implements OnModuleInit {
       },
     });
 
+    // New parts lead a wear or service category ("Brake Pads") when the buyer
+    // has not asked for a condition. A part counts as new when one of its
+    // offers that match the active filters is new.
+    const newOffersFirst = {
+      _script: {
+        type: 'number',
+        order: 'desc',
+        mode: 'max',
+        nested: {
+          path: 'offers',
+          filter: { bool: { filter: offerFilter } },
+        },
+        script: {
+          lang: 'painless',
+          source:
+            "doc['offers.condition'].size() != 0 && doc['offers.condition'].value == 'NEW' ? 1 : 0",
+        },
+      },
+    };
+    const preferNew =
+      cats.length > 0 && cats.every(isServiceCategory) && !conditions.length;
+
     const sortClause: any[] = useRelevance
       ? // Deliberately NOT images-first: on a part-number query an exact
         // match must win even without a photo, or the search stops being
@@ -1128,7 +1163,14 @@ export class OpenSearchService implements OnModuleInit {
               { createdAt: { order: 'desc' } },
               idTiebreak,
             ]
-          : [{ createdAt: { order: 'desc' } }, idTiebreak];
+          : sort === 'recommended'
+            ? [
+                ...(preferNew ? [newOffersFirst] : []),
+                imagesFirst,
+                { createdAt: { order: 'desc' } },
+                idTiebreak,
+              ]
+            : [{ createdAt: { order: 'desc' } }, idTiebreak];
 
     // --- scoped facets. Each dimension aggregates over every OTHER active
     //     filter (incl. the keyword), so counts answer "if I add this, how

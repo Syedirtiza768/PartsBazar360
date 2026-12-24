@@ -1,6 +1,14 @@
 # Decision log
 
-**Last reviewed:** 2026-12-24
+**Last reviewed:** 2026-12-25
+
+## 2026-12-25 — The storefront reads past known listing faults; the data is still to be corrected at the source
+
+**Decision:** Where a stored field is plainly wrong, the storefront shows what the listing itself still says elsewhere. A number field holding a word is ignored and the number in the title is shown as "Part number". A name that lost its side and position gets them back from the position field or from the part's slug. "Related" needs a shared number, or a shared category and a shared vehicle. Category pages open on a recommended order that puts new parts first in wear and service categories.
+
+**Why:** On 2026-12-25 the live site showed "OE number: USED" on 4,833 parts, eleven control arms with one name in a single results page, parts for a Fiat, a Nissan and a Lexus under a BMW part, and used brake pads photographed on wrecked cars at the top of Brake Pads. Correcting 6,000 number fields and the vendor titles belongs in the PIM, which is the only publishing source, and that is a data change needing the owner's go-ahead. Buyers should not see the faults in the meantime. The slug is used for the position because it was built from the vendor's own description before the titles were rewritten.
+
+**Revisit when:** The number fields and titles are corrected in the PIM: the title and slug fallbacks then stop firing and can be removed. Also when fitment rows are cleaned: the vehicles table is only reordered, and one part can still list models from 1975 to 2026. The list of wear categories (`service-categories.ts`) is also the natural place for the per-country rule on used wear parts (Oman, Saudi Arabia), which is not built.
 
 ## 2026-12-24 — The storefront has one reading of a part, its own visual values, and a local preview
 

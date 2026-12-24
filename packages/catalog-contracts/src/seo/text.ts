@@ -142,6 +142,46 @@ export function normalizeIdentifier(value: unknown): string {
 }
 
 /**
+ * The value if it can be a part number, otherwise an empty string.
+ *
+ * Imports have filled the number field with a word from the title ("USED",
+ * "MOTOR", "NO WARRANTY") on several thousand parts. A number has a digit, or
+ * is a maker's hyphenated letter code such as FEBEST's "MZAB-DEMR".
+ */
+export function usablePartNumber(value: unknown): string {
+  const raw = text(value);
+  if (!raw || raw.length > 40) return '';
+  if (normalizeIdentifier(raw).length < 3) return '';
+  if (/\d/.test(raw)) return raw;
+  return /^[A-Za-z]{2,6}-[A-Za-z]{2,6}$/.test(raw) ? raw : '';
+}
+
+const YEAR_SPAN = /^(19|20)\d{2}[-–](19|20)?\d{2}(\d{2})?$/;
+const MEASURE = /^\d+([.,]\d+)?(km|kms|mi|miles|cc|kw|hp|ps|bhp|mm|cm|v|ah|amp|a|w|l|pcs|pc|x|k)$/i;
+
+/**
+ * The part number written in a listing title, for a part whose number field
+ * is empty or unusable: "2007-2014 BMW 335i Rear Right Track Control Arm
+ * 33326766054 OEM Used" gives "33326766054".
+ *
+ * Deliberately narrow, so a year range, an engine size, a mileage or a
+ * chassis code is never read as a number: 7 to 15 letters and digits, at
+ * least 5 of them digits. The first such word wins.
+ */
+export function partNumberInTitle(title: unknown): string {
+  for (const word of text(title).split(/[\s,;()|/]+/)) {
+    const token = word.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '');
+    if (!/^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(token)) continue;
+    if (YEAR_SPAN.test(token) || MEASURE.test(token)) continue;
+    const compact = normalizeIdentifier(token);
+    const digits = compact.replace(/\D/g, '').length;
+    if (compact.length < 7 || compact.length > 15 || digits < 5) continue;
+    return token;
+  }
+  return '';
+}
+
+/**
  * Remove a fragment from a string when it appears as a whole word, used to
  * stop titles reading "Toyota Toyota Corolla" once the brand is prefixed
  * separately. Returns the original when removal would empty the string.

@@ -1,6 +1,6 @@
 # buyer-marketplace
 
-**Last reviewed:** 2026-12-24
+**Last reviewed:** 2026-12-25
 
 Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-marketplace`, Next.js, dev port 3000.
 
@@ -13,6 +13,37 @@ Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-mar
 - `lib/payment-options.ts` — payment provider type and the runtime cash on
   delivery switch (`GET /api/checkout/payment-options`); COD shows only for
   UAE deliveries and skips the hosted payment page ([[CHECKOUT_GUEST_FIRST]])
+
+## 2026-12-25 listing defects a buyer could see
+
+Found on the live site on 2026-12-25; the reasons are in `docs/decisions.md`, same date.
+
+- **Part numbers.** `ownNumber` (`lib/part-view.ts`) shows a stored number only when
+  `usablePartNumber` (`@repo/catalog-contracts`) accepts it: it has a digit, or is a maker's
+  hyphenated letter code ("MZAB-DEMR"). 4,833 live parts held the word "USED" in the number
+  field. When no field is usable, the number written in the title (`partNumberInTitle`) is
+  shown under the plain label "Part number". Reference numbers are filtered the same way.
+- **Names.** `partName` appends the side and position (`partPosition`) when the title does not
+  state one: from the `position` field, else from the part's slug, which was made from the
+  vendor's own description ("track-control-arm-frt-right" gives "front right"). Both sides
+  named means no side; "left hand drive" is not a position. A brand repeated after a dash is
+  dropped.
+- **Vehicles table.** `lib/vehicle-rows.ts` orders the rows: the buyer's active vehicle, then
+  the vehicle the title names, then newest first. Rows are never added or removed. The data
+  itself can still be too wide (one control arm lists 1975 to 2026 models); that is a
+  fitment-data fault this ordering does not correct.
+- **Related parts.** Two candidate pools (`getRelatedCandidates`): a search for the part's
+  number, and the part's category with its main vehicle make. The shared scorer keeps a
+  candidate only for a shared number, or a shared category (or system) plus a shared vehicle.
+  The page shows "Other listings of this part" (same number) above "Related parts". With
+  nothing related, nothing is shown.
+- **Category, brand and vehicle pages** open on `sort=recommended` (`taxonomySort`), offered
+  as "Recommended" in `SortSelect`. See [[api]] for what the order is. An API without it
+  answers newest first, so the storefront can be released before the API.
+- **Brand filter.** `isBrandChoice` keeps part numbers and whole listing titles out of the
+  brand list (`cleanFacets` in `FilterSectionsClient.tsx`).
+
+Tests: `tests/listing-defects.test.ts`, built from the live examples.
 
 ## 2026-12-24 storefront redesign
 

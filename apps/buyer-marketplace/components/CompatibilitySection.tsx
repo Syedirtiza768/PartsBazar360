@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { TableScroller } from "@repo/ui/data-table";
+import { useGarage } from "@/lib/garage-context";
 import { publicLabel } from "@/lib/part-view";
+import { orderVehicleRows } from "@/lib/vehicle-rows";
 import type { CompatibilityRow, CompatibleVehicle } from "@/lib/types";
 
 const FIRST = 8;
@@ -24,14 +26,19 @@ export function CompatibilitySection({ partId, title, rows, compatibleVehicles, 
   const [showAll, setShowAll] = useState(false);
   const confirmed = compatibleVehicles.filter((vehicle) => vehicle.verified);
 
+  const { activeVehicle, ready } = useGarage();
+  // The buyer's vehicle leads once the garage has been read; until then, and
+  // on the server, the order depends on the listing alone.
+  const vehicle = ready ? activeVehicle : null;
+
   const table = useMemo<CompatibilityRow[]>(() => {
-    if (rows.length) return rows;
-    return compatibleVehicles.filter((v) => !v.verified).map((v) => ({
+    const listed = rows.length ? rows : compatibleVehicles.filter((v) => !v.verified).map((v) => ({
       year: v.startYear && v.endYear && v.startYear !== v.endYear ? `${v.startYear}–${v.endYear}` : (v.startYear ?? v.endYear ?? ""),
       make: v.make,
       model: v.model,
     }));
-  }, [rows, compatibleVehicles]);
+    return orderVehicleRows(listed, { vehicle, title });
+  }, [rows, compatibleVehicles, vehicle, title]);
 
   const matches = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);

@@ -94,15 +94,19 @@ const TAXONOMY_FILTER_KEYS = [
   "includeInterchange",
 ] as const;
 
-/** Sort orders a landing page accepts. There is no keyword, so no "best match". */
-const TAXONOMY_SORTS = ["newest", "price_asc", "price_desc"] as const;
+/**
+ * Sort orders a landing page accepts. There is no keyword, so no "best
+ * match"; "recommended" is the API's order for a page with none chosen
+ * (photo first, newest first, and new parts first in wear categories).
+ */
+const TAXONOMY_SORTS = ["recommended", "newest", "price_asc", "price_desc"] as const;
 export type TaxonomySort = (typeof TAXONOMY_SORTS)[number];
 
-/** The sort a landing page should use for a `?sort=` value; newest by default. */
+/** The sort a landing page should use for a `?sort=` value; recommended by default. */
 export function taxonomySort(value: string | undefined): TaxonomySort {
   return (TAXONOMY_SORTS as readonly string[]).includes(value ?? "")
     ? (value as TaxonomySort)
-    : "newest";
+    : "recommended";
 }
 
 export async function getTaxonomyListings(
@@ -149,7 +153,7 @@ export async function getTaxonomyListings(
 
   params.set("page", String(Math.max(1, options.page ?? 1)));
   params.set("pageSize", String(options.pageSize ?? 48));
-  // Newest unless the buyer picked a price order. The unfiltered page-1
+  // Recommended unless the buyer picked an order. The unfiltered page-1
   // request stays byte-identical to the one getTaxonomyListingTotal makes.
   params.set("sort", taxonomySort(options.filters?.sort));
 
