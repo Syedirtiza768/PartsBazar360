@@ -14,6 +14,29 @@ Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-mar
   delivery switch (`GET /api/checkout/payment-options`); COD shows only for
   UAE deliveries and skips the hosted payment page ([[CHECKOUT_GUEST_FIRST]])
 
+## 2026-12-25 vehicles and saved parts follow the account
+
+A signed-in buyer's garage and saved parts are kept on the account as well as on the device.
+The device list is still what every page reads, so nothing changes for a guest or offline.
+
+- `lib/account-sync.ts` holds the rules as pure functions: `planGarageSync` and
+  `planSavedPartsSync`. Something on the device the account has never held is sent to it.
+  Something the account once held and no longer does was removed on another device, so it is
+  removed here and not put back. A vehicle carries the account's id (`serverId`); saved parts
+  use the device key `pb360_watchlist_synced_v1` (the part ids the account last held).
+- `GarageProvider` and `WatchlistProvider` run the join once the buyer is signed in (and on each
+  page load while signed in), then send each add, rename and removal to `/garage` and
+  `/saved-parts`. A failed request is silent: the device list still works and the next page
+  load joins again.
+- A VIN typed in the garage stays on the device and is never sent.
+- The garage, saved-parts, account, sign-in and sign-up pages now say where things are kept.
+- The preview gateway answers `/garage` and `/saved-parts` from memory, per account, and
+  `/__preview/state` shows them. Journey: "an account carries saved parts and vehicles from one
+  device to another". A journey must not call `reset`: journeys run three at a time and share
+  the gateway.
+
+Still on the device only: recently viewed, recent searches, currency, country and the cart.
+
 ## 2026-12-25 certainty on the part page
 
 - **Delivery default.** `resolveShippingCountry` (`lib/shipping-destination.ts`) falls back to

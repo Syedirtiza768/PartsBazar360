@@ -2,6 +2,14 @@
 
 **Last reviewed:** 2026-12-25
 
+## 2026-12-25 — An account keeps a buyer's vehicles and saved parts; the device stays the working copy
+
+**Decision:** A signed-in buyer's garage and saved parts are stored on the account and joined with the device's lists at sign-in. Pages keep reading the device's copy. Removing something on one device removes it on the others at their next visit. A VIN stays on the device.
+
+**Why:** An account gave a buyer one thing, order history, so there was little reason to open one: 17 buyer accounts existed and none had a saved vehicle. A buyer who saves a car and a few parts on a phone expects them on a laptop. Keeping the device as the working copy means a guest, a signed-out buyer and a buyer with no connection all see the same pages, and a failed request cannot empty a list. A VIN identifies a vehicle and its owner, and nothing server-side uses it yet.
+
+**Revisit when:** Sign-in by mobile number is built (the account then matches the checkout identity, and guest orders appear in it). When alerts are built: they need the saved parts and vehicles on the server, which this provides. When the cart should follow the account too.
+
 ## 2026-12-25 — A Gulf device gets its country as the delivery default; no warranty is stated until one is set
 
 **Decision:** With no saved country and no country from the network, a device set to a Gulf time zone (Dubai, Riyadh, Kuwait, Qatar, Bahrain, Muscat) is shown delivery to that country. The guess is not saved. The part page gains a "Before you buy" block: a fit check by chassis number on WhatsApp, the published returns sentence, and the payment methods for that country. It says nothing about warranty.

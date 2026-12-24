@@ -270,6 +270,7 @@ model CanonicalPart {
   fitments       Fitment[]
   supportTickets SupportTicket[]
   uploadRows     SellerUploadRow[]
+  savedBy        SavedPart[]
   primaryBrand   BrandMaster?            @relation(fields: [primaryBrandId], references: [id])
   partNumbers    CatalogPartNumber[]
   media          ProductMedia[]
@@ -715,6 +716,7 @@ model User {
   otpCode             String?
   otpExpiry           DateTime?
   vehicles            UserVehicle[]
+  savedParts          SavedPart[]
   memberships         SellerMembership[]
   customer            Customer?          @relation(fields: [customerId], references: [id])
   createdAt           DateTime           @default(now())
@@ -774,6 +776,21 @@ model UserVehicle {
 
   user          User                 @relation(fields: [userId], references: [id])
   vehicleConfig VehicleConfiguration @relation(fields: [vehicleConfigId], references: [id])
+}
+
+/// A part a signed-in buyer saved. Guests keep the same list on the device;
+/// the storefront merges the two at sign-in.
+model SavedPart {
+  id              String   @id @default(uuid())
+  userId          String
+  canonicalPartId String
+  createdAt       DateTime @default(now())
+
+  user User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  part CanonicalPart @relation(fields: [canonicalPartId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, canonicalPartId])
+  @@index([userId, createdAt])
 }
 
 model Cart {

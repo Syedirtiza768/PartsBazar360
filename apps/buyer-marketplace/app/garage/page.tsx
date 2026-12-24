@@ -7,6 +7,7 @@ import { Input } from "@repo/ui/field";
 import { Skeleton } from "@repo/ui/skeleton";
 import { VehiclePicker } from "@/components/VehiclePicker";
 import { useGarage, vehicleShortLabel, type SavedVehicle } from "@/lib/garage-context";
+import { useAuth } from "@/lib/auth-context";
 import { useToast } from "@/lib/toast-context";
 
 function VehicleRow({ vehicle }: { vehicle: SavedVehicle }) {
@@ -76,13 +77,14 @@ function VehicleRow({ vehicle }: { vehicle: SavedVehicle }) {
 
 export default function GaragePage() {
   const { vehicles, ready } = useGarage();
+  const { isAuthenticated } = useAuth();
   const empty = ready && vehicles.length === 0;
 
   return (
     <div className="mx-auto max-w-wide gutter pb-16 pt-6 lg:pt-10">
       <h1 className="page-title">My garage</h1>
       <p className="mt-2 max-w-[60ch] text-graphite-700">
-        Save a vehicle to see whether a part fits it. Vehicles stay on this device, and you don&apos;t need an account.
+        {isAuthenticated ? "Save a vehicle to see whether a part fits it. Your vehicles are kept on your account, so they are here on any device you sign in on." : "Save a vehicle to see whether a part fits it. You don't need an account: vehicles stay on this device, and follow you to others once you sign in."}
       </p>
       <div className={empty ? "mt-6 max-w-xl" : "mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_26rem] lg:gap-12"}>
         {!ready ? (
