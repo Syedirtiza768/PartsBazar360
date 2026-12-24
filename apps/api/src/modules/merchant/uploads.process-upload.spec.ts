@@ -151,6 +151,30 @@ describe('processUpload: web path (no awaitCompletion)', () => {
   );
 });
 
+const savedMultiplier = process.env.VENDOR_PRICE_MULTIPLIER;
+beforeEach(() => {
+  process.env.VENDOR_PRICE_MULTIPLIER = '1.5'; // a test value
+});
+afterAll(() => {
+  if (savedMultiplier === undefined) delete process.env.VENDOR_PRICE_MULTIPLIER;
+  else process.env.VENDOR_PRICE_MULTIPLIER = savedMultiplier;
+});
+
+describe('processUpload: price multiplier', () => {
+  it('refuses the file before any read or write when the multiplier is not set', async () => {
+    delete process.env.VENDOR_PRICE_MULTIPLIER;
+    const findUnique = jest.fn();
+    const service = Object.create(
+      MerchantUploadsService.prototype,
+    ) as MerchantUploadsService;
+    Object.assign(service, { prisma: { seller: { findUnique } } });
+    await expect(
+      service.processUpload('s1', 'parts.csv', Buffer.from('x'), {}),
+    ).rejects.toThrow(/VENDOR_PRICE_MULTIPLIER/);
+    expect(findUnique).not.toHaveBeenCalled();
+  });
+});
+
 describe('processUpload: awaitCompletion (seeds)', () => {
   it('returns the final job only after the rows finish, and the final read carries no rows', async () => {
     const rows = deferred();

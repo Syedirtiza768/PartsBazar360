@@ -58,6 +58,7 @@ import {
 } from './feed-locks.util';
 import { Prisma } from '@prisma/client';
 import { PricingService } from '../pricing/pricing.service';
+import { isRetiredSellerStore } from '../seed/retired-sellers.util';
 import {
   REALTRACK_MARKETPLACE_SELLERS,
   resolveRealTrackSyncTarget,
@@ -714,6 +715,7 @@ export class IngestionProcessor extends WorkerHost {
   ): Promise<
     | 'imported'
     | 'skipped_wrong_store'
+    | 'skipped_retired_seller'
     | 'skipped_wrong_marketplace'
     | 'skipped_no_seller'
     | 'skipped_inactive_or_zero_stock'
@@ -762,6 +764,15 @@ export class IngestionProcessor extends WorkerHost {
         options?.push === true,
       );
       return 'skipped_inactive_or_zero_stock';
+    }
+
+    // A retired seller gets no new, changed or revived offer. This sits after the
+    // stock check on purpose: a part that sold must still come off sale.
+    if (isRetiredSellerStore(expectedStoreId)) {
+      this.logger.warn(
+        `Skipping listing ${listing.id}: store ${expectedStoreId} is retired`,
+      );
+      return 'skipped_retired_seller';
     }
 
     const stockQty = stockQuantityForImport(listing);

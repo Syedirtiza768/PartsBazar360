@@ -5,6 +5,7 @@ import {
   pushListingId,
   pushStatusKey,
 } from '../ingestion/realtrack-push.contract';
+import { SALVAGE_STORE_ID } from '../seed/marketplace-sellers.config';
 import { BROWSE_REFRESH_PARTS_JOB } from '../search/legacy-browse-refresh.service';
 
 const STORE = 'store-1';
@@ -41,6 +42,8 @@ const listing = (title = 'Front Bumper') => ({
   price: '99',
   currency: 'USD',
   quantityAvailable: 1,
+  condition: 'Used',
+  listingStatus: 'active',
 });
 
 describe('RealtrackPublishService', () => {
@@ -58,6 +61,25 @@ describe('RealtrackPublishService', () => {
       { partIds: ['part-1'] },
       expect.objectContaining({ attempts: 5 }),
     );
+  });
+
+  it('lets a retired seller take parts off sale, but not put them on', async () => {
+    const { service, queue } = build();
+    const result = await service.publish({
+      storeId: SALVAGE_STORE_ID,
+      listings: [
+        { sourceListingId: 'live', listing: listing() },
+        {
+          sourceListingId: 'sold',
+          listing: { ...listing(), listingStatus: 'ended', quantityAvailable: 0 },
+        },
+      ],
+    });
+    expect(result.results).toEqual([
+      expect.objectContaining({ sourceListingId: 'live', status: 'rejected' }),
+      { sourceListingId: 'sold', status: 'queued' },
+    ]);
+    expect(queue.add).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a store that has no mapped seller', async () => {

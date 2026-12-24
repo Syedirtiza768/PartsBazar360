@@ -1,6 +1,14 @@
 # Decision log
 
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-24
+
+## 2026-12-24 — File prices use a private multiplier; a retired seller can only go off sale
+
+**Decision:** Listing price = file price x `VENDOR_PRICE_MULTIPLIER`, applied once. It replaces the margin divisor (`PRICE_MARGIN_DIVISOR`). The multiplier has no default and is never committed. Salvage is a retired seller: nothing can be put on sale for it by push or pull, but its sold and ended listings still come off sale. A push that goes on sale must state its condition and an `active` status.
+
+**Why:** The owner's rule is a markup on the vendor price, and a divisor gives a different number. The repository is public, so the value stays on the server. Failing without a value is safer than selling at the vendor's price. Blocking every Salvage message would have left sold parts live, because Salvage offers are still on sale until they are retired.
+
+**Revisit when:** Vendors need different multipliers, or the last Salvage offer is retired and the remaining writers (admin edits, SalvageOS stock events, CLIs) need the same guard.
 
 ## 2026-12-22 — PIM replaces SalvageOS; orders can go to Omni Core, which ends the eBay listings (off by default)
 

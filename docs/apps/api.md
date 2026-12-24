@@ -1,6 +1,6 @@
 # api
 
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-24
 
 NestJS backend for the whole marketplace. Lives at `apps/api`.
 
@@ -52,9 +52,16 @@ the variable is unset** — the feature is off, never open):
 
 `storeId` must equal a `Seller.storeId`; anything else is a 404, so the shared key cannot write
 into an unmapped seller. Structural problems are rejected up front, per item: no title, no price,
-a currency other than USD (a missing currency is refused too), or no whole-number
-`quantityAvailable` (zero is valid; a missing count is never read as 1). Business eligibility is
-decided by the worker.
+a currency other than USD (a missing currency is refused too), no whole-number
+`quantityAvailable` (zero is valid; a missing count is never read as 1), a `listingStatus` other than
+`active` or `ended`, or no `condition` on a listing that goes on sale. A listing that is ended or has
+zero stock needs no condition, so a missing fact never keeps a sold part on sale. Business eligibility
+is decided by the worker.
+
+**Retired sellers** (`seed/retired-sellers.util.ts`, today Salvage): the endpoint rejects any listing that
+would go on sale, and `processListing` returns `skipped_retired_seller` for one that arrives by pull or
+replay. Sold-out and ended listings still pass, so parts keep coming off sale. Offers already live are
+not touched by this rule. It does not cover admin listing edits, SalvageOS stock events or CLIs.
 
 Flow: the API container cannot run `IngestionProcessor` (`RUN_INGESTION_WORKER=0`), so the endpoint
 validates and enqueues a `push-listing` job on the `ingestion` queue. The worker
@@ -378,6 +385,13 @@ and later fulfillment notifications remain separate lifecycle events.
 
 The `sms` module records bounded, redacted provider diagnostics when an
 SMSGlobal send fails, including the HTTP status and safe response details.
+
+## Seller file prices
+
+A file upload and `POST` reprice set listing price = file price x `VENDOR_PRICE_MULTIPLIER`, in decimal
+arithmetic, rounded once (`pricing/vendor-price.util.ts`). It applies to every seller's file. The value is
+set only in the server environment, because this repository is public. Without it, uploads and reprice
+answer 503 and change nothing. A row with no usable price gets no invented price.
 
 ## Coupon checkout
 

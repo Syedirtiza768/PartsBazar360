@@ -12,9 +12,13 @@ import {
   type PushListingJobData,
   type PushListingStatusRecord,
 } from '../ingestion/realtrack-push.contract';
+import { isRetiredSellerStore } from '../seed/retired-sellers.util';
 import { BROWSE_REFRESH_PARTS_JOB } from '../search/legacy-browse-refresh.service';
 import type { EndListingsDto, PushListingsDto } from './realtrack-publish.dto';
-import { validatePushedListing } from './realtrack-publish.validation';
+import {
+  isGoingOnSale,
+  validatePushedListing,
+} from './realtrack-publish.validation';
 
 export interface PushItemResult {
   sourceListingId: string;
@@ -58,9 +62,15 @@ export class RealtrackPublishService {
     const seller = await this.sellerForStore(dto.storeId);
     const client = await this.ingestionQueue.client;
     const results: PushItemResult[] = [];
+    const retired = isRetiredSellerStore(dto.storeId);
 
     for (const item of dto.listings) {
-      const reason = validatePushedListing(item.listing);
+      // A retired seller may still take a part off sale, never put one on.
+      const reason =
+        validatePushedListing(item.listing) ??
+        (retired && isGoingOnSale(item.listing)
+          ? 'this seller is retired; nothing can be put on sale for it'
+          : null);
       if (reason) {
         results.push({
           sourceListingId: item.sourceListingId,

@@ -70,6 +70,8 @@ services:
       OPENSEARCH_URL: http://opensearch:9200
       PORT: 3001
       CORS_ORIGIN: https://partsbazar360.com
+      # Required for seller file uploads and reprice; no default (see apps/api/.env.example).
+      VENDOR_PRICE_MULTIPLIER: ${VENDOR_PRICE_MULTIPLIER:-}
       REALTRACK_API_URL: ${REALTRACK_API_URL:-https://app.omnicoreholding.com/api}
       REALTRACK_API_EMAIL: ${REALTRACK_API_EMAIL:-}
       REALTRACK_API_PASSWORD: ${REALTRACK_API_PASSWORD:-}
@@ -201,6 +203,8 @@ services:
       # SEO taxonomy caches belong to the request-serving API. Priming from
       # this separate process duplicates full-catalog scans against Postgres.
       SEO_CACHE_PRIME: "0"
+      # Required for seller file uploads and reprice; no default (see apps/api/.env.example).
+      VENDOR_PRICE_MULTIPLIER: ${VENDOR_PRICE_MULTIPLIER:-}
       REALTRACK_API_URL: ${REALTRACK_API_URL:-https://app.omnicoreholding.com/api}
       REALTRACK_API_EMAIL: ${REALTRACK_API_EMAIL:-}
       REALTRACK_API_PASSWORD: ${REALTRACK_API_PASSWORD:-}
