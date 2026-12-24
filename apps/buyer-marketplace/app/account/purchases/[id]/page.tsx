@@ -8,6 +8,7 @@ import { Skeleton } from "@repo/ui/skeleton";
 import { CopyNumber } from "@/components/CopyNumber";
 import { PartImage } from "@/components/PartImage";
 import { BuyAgain } from "@/components/BuyAgain";
+import { OrderDocument } from "@/components/OrderDocument";
 import { cartLineView } from "@/lib/cart-line";
 import { orderDate, paymentLabel, shipmentLabel } from "@/lib/order-status";
 import { partHref } from "@/lib/seo";
@@ -204,7 +205,8 @@ export default function PurchaseDetailsPage() {
               </address>
             </div>
           )}
-          <p className="flex flex-wrap gap-x-6">
+          <OrderDocument orderNumber={order.orderNumber} />
+          <p className="flex flex-wrap gap-x-6 print:hidden">
             <Link href={about("ORDER_ISSUE", "Question about order")} className="text-link inline-flex min-h-touch items-center">Ask about this order</Link>
             <Link href={about("RETURNS", "Return for order")} className="text-link inline-flex min-h-touch items-center">Return a part</Link>
           </p>

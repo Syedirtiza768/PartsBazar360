@@ -53,7 +53,7 @@ const LINK = "flex min-h-touch items-center text-slate-300 transition-colors hov
 
 export function Footer() {
   return (
-    <footer className="mt-auto bg-graphite-950 text-slate-300">
+    <footer className="mt-auto bg-graphite-950 text-slate-300 print:hidden">
       <div className="mx-auto grid max-w-wide gap-x-6 gap-y-10 gutter py-12 lg:grid-cols-12 lg:py-16">
         <div className="lg:col-span-4">
           <Image src="/buyer/brand/pb360-luxury-horizontal-reversed.svg" alt="PartsBazar360" width={179} height={60} unoptimized className="h-12 w-auto" />

@@ -11,6 +11,8 @@ const LINKS = [
   { href: "/garage", label: "Garage" },
   { href: "/watchlist", label: "Saved parts" },
   { href: "/account/alerts", label: "Alerts" },
+  { href: "/account/quotes", label: "Quotes" },
+  { href: "/account/trade", label: "Trade account" },
   { href: "/account/settings", label: "Settings" },
 ];
 
@@ -18,7 +20,7 @@ export function AccountShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "";
   return (
     <div className="mx-auto max-w-wide gutter pb-16 pt-4 lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-12 lg:pt-10">
-      <nav aria-label="Account" className="-mx-4 mb-6 border-b border-slate-300 sm:-mx-6 lg:mx-0 lg:mb-0 lg:border-0">
+      <nav aria-label="Account" className="print:hidden -mx-4 mb-6 border-b border-slate-300 sm:-mx-6 lg:mx-0 lg:mb-0 lg:border-0">
         <ul className="no-scrollbar flex overflow-x-auto px-2 sm:px-4 lg:block lg:p-0">
           {LINKS.map(({ href, label }) => {
             const active = href === "/account" ? /^\/account\/?$/.test(pathname) : pathname.startsWith(href);

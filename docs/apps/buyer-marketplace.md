@@ -14,6 +14,29 @@ Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-mar
   delivery switch (`GET /api/checkout/payment-options`); COD shows only for
   UAE deliveries and skips the hosted payment page ([[CHECKOUT_GUEST_FIRST]])
 
+## 2026-12-25 trade desk: company details, quotes, order document
+
+- **Trade account** (`/account/trade`, `lib/trade.ts`): a signed-in buyer gives the company
+  name and, if they have them, the trade licence and tax registration number. Staff approve it
+  in the admin console. Approval changes no price. The page shows "Being checked", "Approved"
+  or "Not approved" with any note from staff.
+- **Quotes.** `PartsListForm` (the workshop list at `/support/parts-list`) now also keeps the
+  list as a quote when the buyer is signed in (`POST /trade/quotes`), before it sends the
+  team's message, whose subject then names the quote. The form has a "Your reference" field.
+  A guest's list is sent as before, with a line inviting them to sign in next time.
+- `/account/quotes` lists quotes; `/account/quotes/[id]` shows each line as typed, the listing
+  found for it, and today's price and stock read from the live listing (`fetchLivePart`), not
+  the price kept with the quote. "Add N to cart" adds every line in stock, one at a time, and
+  says how many went in. A line with no listing says the team is looking for it.
+- **Order document** (`components/OrderDocument.tsx`, on the order page): the approved
+  company's name, tax number and trade licence, and "Print or save as PDF". The site header,
+  footer and account menu carry `print:hidden`, and `globals.css` takes fixed bars off paper.
+  It is an order summary and says so in print: it states no supplier tax number and no VAT.
+- The preview gateway answers `/trade/account` and `/trade/quotes` (matching among the
+  fixtures). Journeys: "trade desk: a company applies…" and "an order prints as a document…".
+- Local journeys: start `next start` and the gateway as background jobs of the tool, not with
+  `&`; a server started with `&` was stopped mid-run and looked like nine failing journeys.
+
 ## 2026-12-25 alerts, order look-up and buy again
 
 - **"Tell me when one arrives"** (`components/AlertButton.tsx`): on a search that finds nothing

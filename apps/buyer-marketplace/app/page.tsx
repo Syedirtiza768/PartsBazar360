@@ -214,6 +214,7 @@ export default async function Home() {
             <h2 className="section-title">Buying for a workshop?</h2>
             <p className="mt-2 max-w-[48ch] text-graphite-700">Paste your part numbers and quantities. We&apos;ll reply with what is in stock, the price and delivery.</p>
             <Link href="/support/parts-list" className={`${buttonClasses({ variant: "outline" })} mt-5`}>Send a parts list</Link>
+            <p className="mt-3"><Link href="/account/trade" className="text-link inline-flex min-h-touch items-center">Open a trade account</Link></p>
           </div>
         </div>
       </section>

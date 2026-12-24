@@ -721,6 +721,8 @@ model User {
   vehicles            UserVehicle[]
   savedParts          SavedPart[]
   partAlerts          PartAlert[]
+  tradeAccount        TradeAccount?
+  quotes              Quote[]
   memberships         SellerMembership[]
   customer            Customer?          @relation(fields: [customerId], references: [id])
   createdAt           DateTime           @default(now())
@@ -780,6 +782,70 @@ model UserVehicle {
 
   user          User                 @relation(fields: [userId], references: [id])
   vehicleConfig VehicleConfiguration @relation(fields: [vehicleConfigId], references: [id])
+}
+
+/// A workshop or trader's company details on a buyer account. Approved by
+/// staff; an approved account's company name and tax number are printed on
+/// its order documents.
+model TradeAccount {
+  id             String    @id @default(uuid())
+  userId         String    @unique
+  companyName    String
+  tradeLicenceNo String?
+  /// Tax registration number (TRN in the UAE), as the company wrote it.
+  taxNumber      String?
+  contactName    String?
+  city           String?
+  country        String?
+  /// PENDING | APPROVED | REJECTED
+  status         String    @default("PENDING")
+  reviewNote     String?
+  reviewedAt     DateTime?
+  reviewedBy     String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+}
+
+/// A buyer's parts list, kept with what was found for each line when it was
+/// made. Prices and stock are read live when the buyer opens it or orders.
+model Quote {
+  id        String   @id @default(uuid())
+  number    String   @unique
+  userId    String
+  /// The buyer's own reference: a job card, a plate, a purchase order.
+  reference String?
+  vehicle   String?
+  country   String?
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lines QuoteLine[]
+
+  @@index([userId, createdAt])
+}
+
+model QuoteLine {
+  id              String  @id @default(uuid())
+  quoteId         String
+  position        Int
+  /// The part number or name exactly as the buyer wrote it.
+  text            String
+  quantity        Int     @default(1)
+  /// The listing matched when the quote was made; null when none matched.
+  canonicalPartId String?
+  matchedTitle    String?
+  unitPrice       Float?
+  currency        String?
+
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@index([quoteId, position])
 }
 
 /// A buyer's request to be told when a part they could not find is listed.

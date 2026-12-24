@@ -9,6 +9,7 @@ import { FormError } from "@/components/AuthPage";
 import { CountryOptions } from "@/components/CountryOptions";
 import { WhatsAppGlyph } from "@/components/luxury/WhatsAppGlyph";
 import { API_BASE_URL } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { useCurrency } from "@/lib/currency-context";
 import { buyerVisibleOffers, lowestOfferPrice, offerCurrency } from "@/lib/format";
 import { trackJourney } from "@/lib/journey-tracking";
@@ -32,7 +33,10 @@ export function PartsListForm() {
   const { destination, setDestination } = useDestination();
   const [rows, setRows] = useState<PartsListRow[]>(() => [row(), row(), row()]);
   const [matches, setMatches] = useState<Record<string, Match>>({});
-  const [form, setForm] = useState({ vehicle: "", when: WHEN[0]!, name: "", email: "", phone: "", note: "" });
+  const { isAuthenticated, authHeaders, user } = useAuth();
+  const [form, setForm] = useState({ vehicle: "", when: WHEN[0]!, name: "", email: "", phone: "", note: "", reference: "" });
+  /** The quote kept on the buyer's account for this list, when they are signed in. */
+  const [quote, setQuote] = useState<{ id: string; number: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sentCount, setSentCount] = useState<number | null>(null);
@@ -65,6 +69,11 @@ export function PartsListForm() {
       // Storage blocked: the list still works on this page.
     }
   }, [rows, form, sentCount]);
+
+  // A signed-in buyer's email is filled in for them, and stays theirs to change.
+  useEffect(() => {
+    if (user?.email) setForm((current) => (current.email ? current : { ...current, email: user.email! }));
+  }, [user?.email]);
 
   async function check(id: string, value: string) {
     const text = value.trim();
@@ -125,6 +134,19 @@ export function PartsListForm() {
     setSending(true);
     setError(null);
     try {
+      // Signed in: keep the list as a quote first, so the team's message can
+      // name it. If that fails the list is still sent.
+      let kept: { id: string; number: string } | null = null;
+      if (isAuthenticated) {
+        kept = await fetch(`${API_BASE_URL}/trade/quotes`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders() },
+          body: JSON.stringify({
+            lines: request.map(({ text, quantity }) => ({ text, quantity })),
+            reference: form.reference, vehicle: form.vehicle, country: destination, note: form.note,
+          }),
+        }).then((res) => (res.ok ? (res.json() as Promise<{ id: string; number: string }>) : null)).catch(() => null);
+      }
       const response = await fetch(`${API_BASE_URL}/support/tickets`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -132,14 +154,15 @@ export function PartsListForm() {
           customerName: form.name.trim() || undefined,
           customerEmail: form.email.trim(),
           category: "GENERAL",
-          subject: `Parts list: ${filled.length} ${filled.length === 1 ? "part" : "parts"}`,
-          message: partsListMessage({ rows: request, vehicle: form.vehicle, country: destination, when: form.when, phone: form.phone, note: form.note }),
+          subject: `Parts list: ${filled.length} ${filled.length === 1 ? "part" : "parts"}${kept ? ` (quote ${kept.number})` : ""}`,
+          message: partsListMessage({ rows: request, vehicle: form.vehicle, country: destination, when: form.when, phone: form.phone, note: [form.reference.trim() && `Reference: ${form.reference.trim()}`, form.note].filter(Boolean).join("\n") }),
           shippingCountry: destination || undefined,
         }),
       });
       if (!response.ok) throw new Error(String(response.status));
       trackJourney({ event: "quote_request", quote_kind: "parts_list", line_count: filled.length });
       window.sessionStorage.removeItem(DRAFT_KEY);
+      setQuote(kept);
       setSentCount(filled.length);
       window.scrollTo({ top: 0 });
       window.setTimeout(() => heading.current?.focus(), 0);
@@ -158,8 +181,18 @@ export function PartsListForm() {
         <p className="mt-2 text-lg text-graphite-800">
           {sentCount} {sentCount === 1 ? "part" : "parts"}. We&apos;ll email prices and delivery to <span className="break-anywhere font-semibold">{form.email}</span>.
         </p>
+        {quote ? (
+          <p className="mt-3 text-graphite-800">
+            Kept on your account as quote <span className="part-number font-semibold">{quote.number}</span>. Open it to see today&apos;s prices and add what is in stock to your cart.
+          </p>
+        ) : !isAuthenticated ? (
+          <p className="mt-3 text-graphite-800">
+            <Link href="/login?next=/support/parts-list" className="text-link">Sign in</Link> before you send your next list and it is kept as a quote you can order from in one step.
+          </p>
+        ) : null}
         <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2">
-          <Link href="/search" className={buttonClasses()}>Browse parts</Link>
+          {quote && <Link href={`/account/quotes/${quote.id}`} className={buttonClasses()}>Open the quote</Link>}
+          <Link href="/search" className={buttonClasses(quote ? { variant: "outline" } : undefined)}>Browse parts</Link>
           <button type="button" className="text-link min-h-touch" onClick={() => { setRows([row(), row(), row()]); setMatches({}); setSentCount(null); }}>Send another list</button>
         </div>
       </div>
@@ -240,6 +273,7 @@ export function PartsListForm() {
         <Input label="Email" type="email" inputMode="email" autoComplete="email" required value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
         <Input label="Phone (optional)" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
         <Input label="Your name or workshop (optional)" autoComplete="organization" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+        <Input label="Your reference (optional)" hint="A job card, plate or purchase order number." autoComplete="off" maxLength={80} value={form.reference} onChange={(event) => setForm({ ...form, reference: event.target.value })} />
         <div className="sm:col-span-2">
           <Textarea label="Anything else? (optional)" rows={3} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} />
         </div>

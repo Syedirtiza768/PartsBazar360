@@ -243,6 +243,77 @@ const reading = {
     await close(page);
   },
 
+  "trade desk: a company applies, a parts list becomes a quote, and the quote fills the cart": async () => {
+    const email = `trade-${Date.now()}@example.test`;
+    const api = (path, init) => fetch(`http://localhost:4010/api${path}`, { headers: { "content-type": "application/json" }, ...init }).then((r) => r.json());
+    const { accessToken } = await api("/auth/register", { method: "POST", body: JSON.stringify({ name: "Trade", email, password: "preview-pass-1" }) });
+
+    // The company gives its details once, and is told they are being checked.
+    const page = await visit("/contact/", { width: 1280, height: 900 });
+    await page.evaluate((token) => localStorage.setItem("pb360_access_token", token), accessToken);
+    await page.goto(SITE + "/account/trade/", { waitUntil: "load" });
+    await page.getByLabel("Company name").fill("Al Noor Garage LLC");
+    await page.getByLabel(/Tax registration number/).fill("100123456700003");
+    await page.getByRole("button", { name: "Apply for a trade account" }).click();
+    await page.getByText(/Being checked/).waitFor();
+    assert.equal((await state()).tradeAccounts[email].status, "PENDING");
+
+    // A parts list sent while signed in is kept as a quote.
+    await page.goto(SITE + "/support/parts-list/", { waitUntil: "load" });
+    await page.getByLabel("Part 1, number or name").fill("HU816X");
+    await page.getByLabel("Quantity of part 1").fill("2");
+    await page.getByLabel("Part 2, number or name").fill("not a part we list 99zz");
+    await page.getByLabel("Your reference (optional)").fill("Job 4411");
+    // The account's email is filled in once the account has loaded.
+    await page.waitForFunction((address) => document.querySelector('input[type="email"]')?.value === address, email);
+    await page.getByRole("button", { name: /Send 2 parts/ }).click();
+    await page.getByRole("link", { name: "Open the quote" }).click();
+    await page.waitForURL(/\/account\/quotes\//);
+
+    // The quote: what was typed, what is listed today, and one press to the cart.
+    await page.getByRole("button", { name: "Add 1 to cart" }).waitFor();
+    const text = await main(page);
+    assert.match(text, /Job 4411/);
+    assert.match(text, /2 × HU816X/);
+    assert.match(text, /AED.64[.]00/, "two at AED 32");
+    assert.match(text, /Not listed on the site/);
+    assert.match(text, /1 of 2 in stock today/);
+    await page.getByRole("button", { name: "Add 1 to cart" }).click();
+    await page.getByText(/1 added to your cart/).waitFor();
+    const quotes = (await state()).quotes[email];
+    assert.equal(quotes.length, 1);
+    assert.deepEqual(quotes[0].lines.map((line) => Boolean(line.canonicalPartId)), [true, false]);
+    // The team's message names the quote.
+    assert.ok((await state()).tickets.some((ticket) => String(ticket.subject).includes(quotes[0].number)));
+
+    // It is listed in the account.
+    await page.goto(SITE + "/account/quotes/", { waitUntil: "load" });
+    await page.getByRole("link", { name: quotes[0].number }).waitFor();
+    await close(page);
+  },
+
+  "an order prints as a document, with company details once the trade account is approved": async () => {
+    const order = {
+      id: "preview-doc-order", orderNumber: "PB-PREVIEW-2", createdAt: "2026-11-01T10:00:00.000Z", status: "PAID", paymentStatus: "SUCCEEDED",
+      totalAmount: 32, currency: "AED", sellerOrders: [{ id: "so-1", subTotal: 32, shippingTotal: 0 }],
+      items: [{ id: "line-1", quantity: 1, sellerOffer: { id: "fixture-offer-fits", price: 32, currency: "AED", condition: "NEW", canonicalPart: { id: "00000000-0000-4000-8000-000000000004", slug: null, title: "Preview fixture oil filter HU816X", manufacturerPartNumber: "HU816X", oeNumbers: [], imageUrls: [] } } }],
+      shippingAddress: { name: "Preview", email: "", line1: "1 Street", city: "Dubai", country: "UAE" }, vehicle: null,
+    };
+    const page = await visit("/account/purchases/preview-doc-order/", { width: 1280, height: 900, storage: { pb360_purchase_history_v1: [order] } });
+    await page.getByRole("heading", { name: "Order document" }).waitFor();
+    const text = await main(page);
+    assert.match(text, /Open a trade account/);
+    assert.doesNotMatch(text, /tax invoice/i, "no tax invoice is claimed on screen");
+    await page.getByRole("button", { name: "Print or save as PDF" }).waitFor();
+    // On paper: the order and the seller's line, without the site's menus and buttons.
+    await page.emulateMedia({ media: "print" });
+    assert.equal(await page.getByRole("button", { name: "Print or save as PDF" }).isVisible(), false);
+    assert.equal(await page.getByRole("navigation", { name: "Account" }).isVisible(), false);
+    assert.equal(await page.getByText(/order summary, not a tax invoice/).isVisible(), true);
+    assert.equal(await page.getByText("PB-PREVIEW-2").first().isVisible(), true);
+    await close(page);
+  },
+
   "an account carries saved parts and vehicles from one device to another": async () => {
     // Its own account, and no reset: other journeys run beside this one and share the gateway.
     const email = `sync-${Date.now()}@example.test`;

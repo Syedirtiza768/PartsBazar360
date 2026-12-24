@@ -2,6 +2,14 @@
 
 **Last reviewed:** 2026-12-25
 
+## 2026-12-25 — The trade desk lives in the storefront, keeps quotes as records, and promises no trade price or tax invoice
+
+**Decision:** Workshops and traders use the same storefront and sign-in. A trade account holds company details that staff approve. A parts list sent while signed in is kept as a quote that shows today's prices and adds what is in stock to the cart. The order page prints as a document with the company's name and tax number. There are no trade prices, quantity breaks, credit terms or held prices, and the printed document is an order summary, not a tax invoice.
+
+**Why:** The workshop portal is an empty page and a second sign-in would split one customer in two. A workshop's list used to become one free-text support message that could not be reopened or ordered from. Trade pricing is the owner's decision and has not been made; a quote that held a price would be a price promise. A tax invoice has legal content (the supplier's tax number, the VAT amount and whether prices include it) that the business has not supplied, so printing the words would be a false document.
+
+**Revisit when:** The owner sets trade prices or quantity breaks (they attach to an approved `TradeAccount`). When the supplier tax number and VAT treatment are supplied (then the document can become a tax invoice, and the company details should be captured on the order at checkout, not read from the account afterwards). When staff should answer a quote inside it instead of by email.
+
 ## 2026-12-25 — Alerts are exact, few and off until switched on; orders are looked up by proving the phone
 
 **Decision:** A buyer can ask to be told when a part they could not find is listed. Only an exact match on a listing created since then counts. One message a day per alert, three in all, then the alert ends. The job that sends them is off until `PART_ALERTS_ENABLED=true`. A guest finds past orders by signing in with the mobile number they ordered with; there is no look-up by order number.

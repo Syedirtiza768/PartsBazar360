@@ -30,13 +30,13 @@ export function BuyAgain({ partId, name, number }: { partId?: string | null; nam
   const find = `/search?q=${encodeURIComponent(number || name)}`;
 
   if (!offer) {
-    return <p className="mt-1.5"><Link href={find} className="text-link inline-flex min-h-touch items-center">Find this part again</Link></p>;
+    return <p className="mt-1.5 print:hidden"><Link href={find} className="text-link inline-flex min-h-touch items-center">Find this part again</Link></p>;
   }
   if (state === "added") {
-    return <p role="status" className="mt-1.5">Added to your cart. <Link href="/cart" className="text-link">Go to cart</Link></p>;
+    return <p role="status" className="mt-1.5 print:hidden">Added to your cart. <Link href="/cart" className="text-link">Go to cart</Link></p>;
   }
   return (
-    <p className="mt-1.5">
+    <p className="mt-1.5 print:hidden">
       <button
         type="button"
         className="text-link min-h-touch disabled:text-graphite-600"
