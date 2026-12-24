@@ -14,6 +14,31 @@ Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-mar
   delivery switch (`GET /api/checkout/payment-options`); COD shows only for
   UAE deliveries and skips the hosted payment page ([[CHECKOUT_GUEST_FIRST]])
 
+## 2026-12-25 certainty on the part page
+
+- **Delivery default.** `resolveShippingCountry` (`lib/shipping-destination.ts`) falls back to
+  `destinationForTimeZone`: a device set to one of the six Gulf time zones gets that country as
+  the delivery default, so it sees the delivery price and time without choosing. `/api/geo`
+  answers no country in production (no network in front of the site reports one). The guess is
+  shown and not saved; other time zones still ask.
+- **Origin in one sentence.** `describeOffer` returns `meaning` ("Made for the vehicle maker
+  and taken off a vehicle.", "Made by Lemforder, not by the vehicle maker."), printed under the
+  condition line in `BuyBox`. Null when the origin is unknown or the listing contradicts itself.
+- **Before you buy.** `BuyerProtection` replaces the returns line in `BuyBox`: a WhatsApp fit
+  check (`fitCheckMessage` in `lib/protection.ts` names the part and leaves the chassis number
+  for the buyer to type), the returns sentence (`RETURNS_SENTENCE`, one source for every page),
+  and how to pay for the chosen country (card; Tamara in the UAE and Saudi Arabia; cash on
+  delivery when the admin switch is on and the country is the UAE).
+- **Warranty** is not stated. `WARRANTY_BY_CONDITION` in `lib/protection.ts` is null for new and
+  used until the owner sets terms and the policy page carries them.
+- **Other listings of the part.** `SamePartSummary` streams a line under the price panel
+  ("2 other listings of this part, from AED 220.31") that links to the list further down. It and
+  the list share one request-cached selection (`relatedParts` in `RelatedPartsSection.tsx`).
+
+Not built, and why: a delivered price on result cards (one quote request per card); a grading
+standard for used parts (the catalogue carries no grade); Tabby (no merchant account). Tests:
+`tests/certainty.test.ts`.
+
 ## 2026-12-25 listing defects a buyer could see
 
 Found on the live site on 2026-12-25; the reasons are in `docs/decisions.md`, same date.

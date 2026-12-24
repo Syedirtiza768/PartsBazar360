@@ -78,11 +78,17 @@ export interface OfferView {
   origin: string | null;
   /** Both, ready to print: "Used, good · Genuine". May be empty. */
   summary: string;
+  /** What the origin means, in one sentence. Null when the origin is not known. */
+  meaning: string | null;
   /** Labels for the part's own brand and number. */
   identity: ReturnType<typeof partIdentityLabels>;
   /** The listing contradicts itself on condition: do not sell it until checked. */
   conflict: string | null;
 }
+
+/** "LEMFORDER" reads as "Lemforder"; "BMW" and "SKF" keep their capitals. */
+const displayBrand = (brand: string) =>
+  brand.length > 4 && brand === brand.toUpperCase() ? brand.charAt(0) + brand.slice(1).toLowerCase() : brand;
 
 const SAYS_USED = /\b(good used|used|pre-?owned|second[- ]hand|salvage)\b/i;
 const SAYS_NEW = /\b(brand[- ]new|new (aftermarket|genuine|oem))\b/i;
@@ -106,6 +112,14 @@ export function describeOffer(part: PartLike | null | undefined, offer: OfferLik
     : identity.kind === "aftermarket" ? "Aftermarket"
     : null;
 
+  const maker = isMeaningfulBrand(p.brand) ? publicLabel(meaningfulBrand(p.brand)) : null;
+  const meaning =
+    identity.kind === "genuine" ? "Sold under the vehicle maker's own brand."
+    : identity.kind === "original" ? "Made for the vehicle maker and taken off a vehicle."
+    : identity.kind === "aftermarket"
+      ? `Made by ${maker ? displayBrand(maker) : "a parts brand"}, not by the vehicle maker.`
+      : null;
+
   const title = p.title ?? "";
   const conflict =
     condition === "New" && SAYS_USED.test(title)
@@ -119,6 +133,7 @@ export function describeOffer(part: PartLike | null | undefined, offer: OfferLik
     isUsed,
     origin,
     summary: conflict ? "Condition being checked" : [condition, origin].filter(Boolean).join(" · "),
+    meaning: conflict ? null : meaning,
     identity,
     conflict,
   };

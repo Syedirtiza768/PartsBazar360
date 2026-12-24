@@ -13,11 +13,13 @@ import { ViewItemTracker } from "./ViewItemTracker";
  * is: what it is, photos, price and action, details. On a desktop the photos
  * and details take the left column and the rest the right one.
  */
-export function PartDetailLive({ part, imageAlt, isUsed, heading, children }: {
+export function PartDetailLive({ part, imageAlt, isUsed, heading, aside, children }: {
   part: Part;
   imageAlt?: string;
   isUsed: boolean;
   heading: string;
+  /** Shown under the price panel: other listings of the same part. */
+  aside?: ReactNode;
   children?: ReactNode;
 }) {
   const { shipping, images } = useEnrichmentReconcile(part);
@@ -39,6 +41,7 @@ export function PartDetailLive({ part, imageAlt, isUsed, heading, children }: {
         </div>
         <section aria-label="Price and delivery" className="min-w-0 self-start lg:col-span-5 lg:col-start-8 lg:row-span-2 lg:row-start-2">
           <BuyBox part={livePart} actionRef={actionRef} />
+          {aside}
         </section>
         <div className="min-w-0 pt-5 lg:col-span-7 lg:col-start-1 lg:row-start-3">{children}</div>
       </div>
