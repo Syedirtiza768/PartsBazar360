@@ -582,6 +582,14 @@ export class CheckoutIdentityService {
     if (existing?.passwordHash) {
       return { created: false, accountExists: true };
     }
+    // An account that already exists is only given a password by someone who
+    // proved the number with a code. With the code switched off, anyone can
+    // type a number: letting them set its account's password would hand them
+    // the account. That buyer signs in by code instead.
+    const proven = await this.sessionPhoneProven(checkoutSessionId);
+    if (existing && !proven) {
+      return { created: false, accountExists: true };
+    }
 
     const customer = session.customer!;
     const user = existing
@@ -591,6 +599,7 @@ export class CheckoutIdentityService {
             passwordHash: this.auth.hashPassword(password),
             phone: customer.phoneNormalized,
             phoneVerified: true,
+            phoneProvenAt: new Date(),
             role: existing.role === 'ADMIN' ? 'ADMIN' : 'BUYER',
           },
         })
@@ -599,6 +608,8 @@ export class CheckoutIdentityService {
             customerId: customer.id,
             phone: customer.phoneNormalized,
             phoneVerified: true,
+            // Null when the number was only typed: see PhoneSignInService.
+            phoneProvenAt: proven ? new Date() : null,
             name: customer.name,
             role: 'BUYER',
             passwordHash: this.auth.hashPassword(password),
@@ -696,6 +707,15 @@ export class CheckoutIdentityService {
     );
   }
 
+  /** Whether this checkout's number was confirmed by a matched code. */
+  private async sessionPhoneProven(checkoutSessionId: string) {
+    const verified = await this.prisma.checkoutEvent.findFirst({
+      where: { checkoutSessionId, name: 'otp_verified' },
+      select: { id: true },
+    });
+    return Boolean(verified);
+  }
+
   private isOtpBypassed() {
     return process.env[CHECKOUT_OTP_BYPASS_ENV] === '1';
   }
@@ -751,6 +771,13 @@ export class CheckoutIdentityService {
         await tx.user.update({
           where: { id: existingUser.id },
           data: { customerId: resolved.id, phoneVerified: true },
+        });
+      }
+      // A matched code (not the bypass) proves the number for its account.
+      if (existingUser && challengeId) {
+        await tx.user.update({
+          where: { id: existingUser.id },
+          data: { phoneProvenAt: now },
         });
       }
       if (existingUser?.customerId && existingUser.customerId !== resolved.id) {

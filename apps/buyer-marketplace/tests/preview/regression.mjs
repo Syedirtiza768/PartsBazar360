@@ -141,6 +141,41 @@ const reading = {
     assert.doesNotMatch(await main(none), /Fits your/);
     await close(none);
   },
+  "sign in with a mobile number and a code, no password": async () => {
+    const page = await visit("/login/?next=/account/");
+    const text = await main(page);
+    assert.match(text, /Mobile number/);
+    assert.doesNotMatch(text, /Password/, "the code is the first way in");
+    // Not a number: said plainly, and nothing is sent.
+    await page.getByLabel("Mobile number").fill("12");
+    await page.getByRole("button", { name: "Text me a code" }).click();
+    await page.getByText(/valid mobile number/).waitFor();
+
+    const number = `0501${String(Date.now()).slice(-6)}`;
+    await page.getByLabel("Mobile number").fill(number);
+    await page.getByRole("button", { name: "Text me a code" }).click();
+    await page.getByLabel("Digit 1 of 6").waitFor();
+    assert.doesNotMatch(await main(page), new RegExp(number), "the full number is not echoed back");
+
+    // A wrong code keeps the buyer on the page; the right one signs them in.
+    await page.getByLabel("Digit 1 of 6").click();
+    await page.keyboard.type("000000", { delay: 40 });
+    await page.getByText(/code is incorrect/).first().waitFor();
+    await page.getByLabel("Digit 1 of 6").click();
+    await page.keyboard.type("123456", { delay: 40 });
+    await page.waitForURL(/\/account\/$/);
+    await page.waitForTimeout(600);
+    assert.match(await main(page), new RegExp(number.slice(-4)));
+    assert.match(await page.evaluate(() => localStorage.getItem("pb360_access_token")), /^preview-token:/);
+
+    // A password is still there for those who have one.
+    await page.evaluate(() => localStorage.removeItem("pb360_access_token"));
+    await page.goto(SITE + "/login/", { waitUntil: "load" });
+    await page.getByRole("button", { name: "Sign in with email and password instead" }).click();
+    assert.match(await main(page), /Password/);
+    await close(page);
+  },
+
   "an account carries saved parts and vehicles from one device to another": async () => {
     // Its own account, and no reset: other journeys run beside this one and share the gateway.
     const email = `sync-${Date.now()}@example.test`;

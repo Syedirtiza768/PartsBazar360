@@ -6,6 +6,7 @@ import { FormEvent, Suspense, useEffect, useState } from "react";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/field";
 import { AuthPage, FormError } from "@/components/AuthPage";
+import { PhoneSignIn } from "@/components/PhoneSignIn";
 import { useAuth } from "@/lib/auth-context";
 import { safeNextPath } from "@/lib/next-path";
 
@@ -15,6 +16,8 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const next = safeNextPath(searchParams.get("next"));
 
+  // A texted code is the first way in; a password is there for those who have one.
+  const [method, setMethod] = useState<"code" | "password">("code");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +47,14 @@ function LoginForm() {
       intro="Your orders, vehicles and saved parts, on any device. You can check out without an account."
       footer={<>New here? <Link href={`/signup${next !== "/account" ? `?next=${encodeURIComponent(next)}` : ""}`} className="text-link">Create an account</Link></>}
     >
+      {method === "code" ? (
+        <>
+          <PhoneSignIn onSignedIn={() => router.replace(next)} />
+          <p className="mt-6 border-t border-slate-200 pt-4">
+            <button type="button" className="text-link min-h-touch" onClick={() => setMethod("password")}>Sign in with email and password instead</button>
+          </p>
+        </>
+      ) : (
       <form onSubmit={onSubmit} className="space-y-4">
         <Input
           label="Email or mobile number"
@@ -60,8 +71,12 @@ function LoginForm() {
         <Input label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         <FormError>{error}</FormError>
         <Button type="submit" size="lg" fullWidth loading={submitting}>Sign in</Button>
-        <p><Link href="/forgot-password" className="text-link inline-flex min-h-touch items-center">Forgot your password?</Link></p>
+        <p className="flex flex-wrap gap-x-5">
+          <Link href="/forgot-password" className="text-link inline-flex min-h-touch items-center">Forgot your password?</Link>
+          <button type="button" className="text-link min-h-touch" onClick={() => { setMethod("code"); setError(null); }}>Sign in with a texted code</button>
+        </p>
       </form>
+      )}
     </AuthPage>
   );
 }

@@ -2,6 +2,16 @@
 
 **Last reviewed:** 2026-12-25
 
+## 2026-12-25 — A texted code signs a buyer in, and proving a number outranks a password set without proof
+
+**Decision:** A buyer signs in with a mobile number and a texted code, with no password. The account is the one that number's checkouts file orders under. Sign-in by code is never bypassed, opens buyer accounts only, and reveals nothing about a number before the code matches. When an account's password was set without the number being proved, the first sign-in by code retires that password. A checkout that did not match a code can no longer set a password on an existing account.
+
+**Why:** Buying is guest-first and identity is the phone, so a password account was a second, unrelated identity: an email sign-up showed no orders at all. The checkout's code has been switched off in production (`CHECKOUT_OTP_BYPASS`), and in that state anyone can type any number and, after paying, set a password on the account for it. Once accounts also hold vehicles, saved parts and every order for a number, that is a way into someone else's account. The person who can receive a text on the number is its holder; a password typed by someone who could not is not evidence.
+
+**Accepted consequence:** A buyer who honestly made an account while the code was off loses that password at their first sign-in by code. They are signed in at that moment and can keep signing in by code. Orders placed with a number are shown to whoever proves that number, including orders someone else placed using it; those orders already send their texts to that number.
+
+**Revisit when:** The checkout code is switched back on (then new accounts are proved at checkout and the retirement rule stops firing). When a signed-in buyer can set or change a password from the account page. When sign-in by WhatsApp code is wanted instead of SMS.
+
 ## 2026-12-25 — An account keeps a buyer's vehicles and saved parts; the device stays the working copy
 
 **Decision:** A signed-in buyer's garage and saved parts are stored on the account and joined with the device's lists at sign-in. Pages keep reading the device's copy. Removing something on one device removes it on the others at their next visit. A VIN stays on the device.

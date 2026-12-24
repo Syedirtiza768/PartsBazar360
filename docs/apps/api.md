@@ -117,6 +117,37 @@ shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
 
+## 2026-12-25 sign-in by mobile number and code
+
+`POST /auth/phone/request { phone }` texts a six-digit code and answers
+`{ challengeId, maskedPhone, expiresInSeconds, resendAfterSeconds }`. It says nothing about
+whether the number has an account and creates no account. `POST /auth/phone/verify
+{ challengeId, code }` answers the same `{ user, accessToken }` as the password login.
+Service: `auth/phone-sign-in.service.ts`; table `SignInChallenge` (migration
+`20261225110000_phone_sign_in`).
+
+- Limits match the checkout code: 5 minutes to use it, 45 seconds between sends, 5 sends per
+  number and 20 per network address in 15 minutes, 5 wrong tries. Only a hash of the code is
+  stored; the address and device are stored hashed.
+- **No bypass.** `CHECKOUT_OTP_BYPASS` does not apply here. If the text cannot be sent the
+  answer is 503 and nobody is signed in.
+- The account opened is the buyer account carrying the number, else the one linked to the
+  number's checkout `Customer`, else a new one linked to it. That link is what makes guest
+  orders appear (`listCustomerOrders` reads by `customerId`).
+- **Buyers only.** A staff or seller account carrying the number is refused.
+- **`User.phoneProvenAt`** records that the number was proved by a matched code. The migration
+  fills it for accounts whose customer has a checkout with an `otp_verified` event. An account
+  made while the checkout code was switched off has it null; the first sign-in by code retires
+  that account's password (`passwordHash = null`), because whoever set it never showed they
+  hold the number.
+- `CheckoutIdentityService.createAccount` no longer sets a password on an account that already
+  exists unless that checkout matched a code. With the code switched off it answers
+  `accountExists` and changes nothing.
+
+Needs the SMS provider working in the environment. The older `sendPhoneOtp` / `verifyPhoneOtp`
+methods on `AuthService` are still unrouted and should not be wired up: they create an account
+at send time and keep the code in clear.
+
 ## 2026-12-25 what a buyer account remembers
 
 `modules/garage` now serves both lists a signed-in buyer keeps (JWT, role `BUYER`):

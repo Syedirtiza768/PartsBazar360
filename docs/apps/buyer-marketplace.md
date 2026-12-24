@@ -14,6 +14,20 @@ Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-mar
   delivery switch (`GET /api/checkout/payment-options`); COD shows only for
   UAE deliveries and skips the hosted payment page ([[CHECKOUT_GUEST_FIRST]])
 
+## 2026-12-25 sign in with a mobile number and a code
+
+`/login` opens on `PhoneSignIn` (`components/PhoneSignIn.tsx`): a mobile number, "Text me a
+code", then the six-digit code (`OtpCodeInput`, the same as checkout). No password. Email and
+password stay one press away for buyers who have them. `useAuth` gained `requestPhoneCode` and
+`verifyPhoneCode`. The number is sent as typed and the API reads it (UAE by default, any
+country with its code). After the code is sent the page shows the masked number only.
+
+A buyer who checked out as a guest and then signs in with the same number finds those orders
+in the account: the API links the account to the checkout customer for that number.
+
+The preview gateway answers `/auth/phone/request` and `/auth/phone/verify` (the code is always
+`123456`, nothing is texted). Journey: "sign in with a mobile number and a code, no password".
+
 ## 2026-12-25 vehicles and saved parts follow the account
 
 A signed-in buyer's garage and saved parts are kept on the account as well as on the device.

@@ -465,6 +465,21 @@ async function answerLocally(req, res, path, url) {
       return fail(res, 401, "That email and password do not match.");
     return send(res, 201, { user: user.view, accessToken: `preview-token:${user.view.email}` });
   }
+  // Sign in by mobile number: nothing is texted, the code is always PREVIEW_CODE.
+  if (path === "/auth/phone/request" && method === "POST") {
+    const phone = String(body.phone ?? "").replace(/[^\d+]/g, "");
+    if (phone.replace(/\D/g, "").length < 7) return fail(res, 400, "Enter a valid mobile number");
+    return send(res, 201, { sent: true, challengeId: `preview-challenge:${phone}`, maskedPhone: `${phone.slice(0, 4)} *** ${phone.slice(-4)}`, expiresInSeconds: 300, resendAfterSeconds: 45 });
+  }
+  if (path === "/auth/phone/verify" && method === "POST") {
+    const phone = String(body.challengeId ?? "").split("preview-challenge:")[1];
+    if (!phone) return fail(res, 400, "Request a new code");
+    if (body.code !== PREVIEW_CODE) return fail(res, 400, "That code is incorrect. Try again.");
+    const view = users.get(phone)?.view ?? previewUser(null, phone);
+    view.email = null;
+    view.phone = phone;
+    return send(res, 201, { user: view, accessToken: `preview-token:${phone}` });
+  }
   if (path === "/auth/register" && method === "POST") {
     if (users.has(body.email)) return fail(res, 409, "An account with this email already exists.");
     const view = previewUser(body.name, body.email, body.password);
