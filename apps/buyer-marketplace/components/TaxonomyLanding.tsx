@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { buttonClasses } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty-state";
 import { SearchIcon } from "@repo/ui/icons";
 import {
@@ -12,15 +13,14 @@ import {
 } from "@repo/catalog-contracts";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { Pagination } from "@/components/Pagination";
-import { ProductCard } from "@/components/ProductCard";
 import { FilterDrawer } from "@/components/FilterDrawer";
-import { QuickFilterRow } from "@/components/FilterSectionsClient";
 import {
   ActiveFilterChips,
   buildHref,
   countActiveFilters,
   type SearchParamsShape,
 } from "@/components/FilterSidebar";
+import { ListingLayout, ListToolbar, ResultList } from "@/components/ListingLayout";
 import { SeoLinkCloud } from "@/components/SeoLinkCloud";
 import { SortSelect } from "@/components/SortSelect";
 import { VehicleScopeLink } from "@/components/VehicleScopeLink";
@@ -29,7 +29,6 @@ import {
   ConditionListingSync,
 } from "@/components/ConditionControl";
 import { taxonomySeo } from "@/lib/seo";
-import s from "@/components/atelier/atelier.module.css";
 import type { FacetsResponse } from "@/lib/types";
 import {
   getSiblingLinks,
@@ -41,16 +40,6 @@ import {
 } from "@/lib/taxonomy";
 
 const PAGE_SIZE = TAXONOMY_PAGE_SIZE;
-/** The tracked label above a landing heading (Atelier). */
-const KIND_LABELS: Record<string, string> = {
-  make: "Marque",
-  model: "Model",
-  modelYear: "Model year",
-  brand: "Manufacturer",
-  category: "Category",
-  categoryGroup: "Vehicle system",
-};
-
 function taxonomyScopeParams(node: TaxonomyNode): SearchParamsShape {
   switch (node.kind) {
     case "category":
@@ -198,155 +187,88 @@ export async function TaxonomyLanding({
   const taxonomyBasePath = taxonomyPath({ ...input, page: 1 });
   const hasFacets = Object.values(facets).some((values) => values.length > 0);
 
-  return (
-    <div className={`${s.root} mx-auto max-w-wide gutter pb-[var(--lx-s3)] pt-[var(--lx-s1)]`}>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(seo.structuredData) }}
-      />
+  const filtered = countActiveFilters(rawFilterParams) > 0;
 
+  return (
+    <div className="mx-auto max-w-wide gutter pb-12 pt-0 sm:pt-2 lg:pt-4">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(seo.structuredData) }} />
       <Breadcrumbs
         crumbs={seo.breadcrumbs.map((crumb, index) => ({
           ...(index < seo.breadcrumbs.length - 1 ? { href: crumb.path } : {}),
           label: crumb.name,
         }))}
       />
+      {/* Keeps this page and the header's All / New / Used choice in step. The
+          condition is a query parameter; the canonical URL does not change. */}
+      <ConditionListingSync path={taxonomyBasePath} params={rawFilterParams} applicable />
 
-      {/* Editorial header on the golden section: heading and copy (φ) beside
-          the listing count (1). */}
-      <header className={`mt-[var(--lx-s2)] ${s.golden} items-end border-b border-stone-300 pb-[var(--lx-s2)]`}>
-        <div className="min-w-0">
-          <p className={s.label}>{KIND_LABELS[node.kind] ?? "Parts"}</p>
-          <h1 className={`${s.heading} mt-[var(--lx-s0)]`}>{seo.h1}</h1>
-          {/* The description is real page copy, not just a meta tag: it is the
-              unique text that distinguishes this landing page from its siblings
-              and keeps it from being a thin, templated duplicate. */}
-          <p className={`${s.body} mt-[var(--lx-s0)] text-graphite-700`}>{seo.description}</p>
-        </div>
-        <p className="min-w-0 text-sm text-graphite-600 lg:text-right">
-          <span className={`${s.figure} block`}>{results.total.toLocaleString()}</span>
-          <span className="mt-2 block">
-            {filteredToNothing ? (
-              "listings match your filters"
-            ) : (
-              <>
-                {results.total === 1 ? "listing" : "listings"} · showing{" "}
-                {rangeStart.toLocaleString()}–{rangeEnd.toLocaleString()}
-              </>
-            )}
-          </span>
+      <header className="sm:mt-2">
+        <h1 className="page-title">{seo.h1}{page > 1 ? `, page ${page}` : ""}</h1>
+        <p className="mt-1 text-graphite-700" role="status">
+          {totalPages > 1
+            ? `${rangeStart.toLocaleString()} to ${rangeEnd.toLocaleString()} of ${results.total.toLocaleString()} parts`
+            : `${results.total.toLocaleString()} ${results.total === 1 ? "part" : "parts"}`}
+          {filtered ? " with your filters" : ""}
         </p>
       </header>
 
-      {hasFacets && (
-        <div className="mt-[var(--lx-s1)] space-y-3">
-          <div className="sticky top-[7.75rem] z-30 -mx-2 flex min-h-14 items-center justify-between gap-3 border-b border-stone-300 bg-canvas/95 px-2 py-2 backdrop-blur supports-[backdrop-filter]:bg-canvas/85 md:top-[6.5rem]">
-            <p className="hidden min-w-0 truncate text-[11px] font-medium uppercase tracking-[0.16em] text-graphite-600 sm:block">
-              Refine these listings
-            </p>
-            <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
-              <FilterDrawer
-                activeCount={countActiveFilters(rawFilterParams)}
-                facets={facets}
-                params={filterParams}
-                resultCount={results.total}
-                path={taxonomyBasePath}
-              />
-              {/* No keyword on a landing page, so no "Best match". The sort
-                  is a query parameter; the canonical URL does not change. */}
-              <SortSelect current={sort} path={taxonomyBasePath} keyword={false} />
-            </div>
-          </div>
-          <div className="hidden lg:block">
-            <QuickFilterRow
+      <ListingLayout facets={hasFacets ? facets : null} params={filterParams} resultCount={results.total} path={taxonomyBasePath}>
+        {/* Only for a buyer with a saved vehicle. The link goes to /search,
+            so this page's canonical URL never gains a vehicle. */}
+        <div className="mb-1 empty:hidden lg:mb-2"><VehicleScopeLink params={filterParams} /></div>
+        {hasFacets && (
+          <ListToolbar>
+            <FilterDrawer
+              activeCount={countActiveFilters(rawFilterParams)}
               facets={facets}
               params={filterParams}
               resultCount={results.total}
               path={taxonomyBasePath}
             />
-          </div>
+            {/* No keyword here, so no "Best match". */}
+            <SortSelect current={sort} path={taxonomyBasePath} keyword={false} />
+          </ListToolbar>
+        )}
+        <div className="mb-3 mt-1 space-y-2 empty:hidden lg:mb-4">
           <ActiveFilterChips params={rawFilterParams} path={taxonomyBasePath} />
         </div>
-      )}
 
-      {/* Renders only for a buyer with a saved vehicle. The link goes to
-          /search, so this page's canonical URL never gains a vehicle parameter. */}
-      <VehicleScopeLink params={filterParams} className="mt-[var(--lx-s1)]" />
-
-      {/* Keeps this page and the header's All / New / Used choice in step. The
-          condition is a query parameter; the canonical URL does not change. */}
-      <ConditionListingSync
-        path={taxonomyBasePath}
-        params={rawFilterParams}
-        applicable
-        className="mt-[var(--lx-s1)]"
-      />
-
-      <section aria-label="Listings" className="pt-[var(--lx-s1)]">
-        {filteredToNothing ? (
+        {results.items.length === 0 ? (
           <>
-            {/* This URL was a 404 before; keep it out of the index. */}
+            {/* An empty filtered page stays out of the index. */}
             <meta name="robots" content="noindex, follow" />
             {rawFilterParams.condition && (
               <AllConditionsLink
                 countParams={filterParams}
-                href={buildHref(
-                  rawFilterParams,
-                  { condition: undefined },
-                  taxonomyBasePath,
-                )}
+                href={buildHref(rawFilterParams, { condition: undefined }, taxonomyBasePath)}
                 condition={rawFilterParams.condition}
                 className="mb-4"
               />
             )}
-            <EmptyState
-              variant="page"
-              icon={<SearchIcon />}
-              title="No listings match these filters"
-              description={`Nothing in ${seo.h1} matches every filter you chose. Remove one above, or clear them all.`}
-            >
-              <Link href={taxonomyBasePath}>Clear filters</Link>
-              <Link href="/search">Browse all parts</Link>
+            <EmptyState heading="h2" variant="page" icon={<SearchIcon />} title="No parts match these filters" description="Remove one, or clear them all.">
+              <Link href={taxonomyBasePath} className={buttonClasses()}>Clear filters</Link>
+              <Link href="/search" className={buttonClasses({ variant: "outline" })}>Browse all parts</Link>
             </EmptyState>
           </>
-        ) : results.items.length === 0 ? (
-          <EmptyState
-            variant="page"
-            icon={<SearchIcon />}
-            title="No listings on this page"
-            description="Inventory changes daily. Browse the full catalog for current stock."
-          >
-            <Link href="/search">Browse all parts</Link>
-          </EmptyState>
         ) : (
           <>
-            <div className="grid grid-cols-1 gap-px border border-stone-300 bg-stone-300 xs:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 3xl:grid-cols-5">
-              {results.items.map((part) => (
-                <ProductCard key={part.id} part={part} />
-              ))}
-            </div>
-
-            {/* Real anchors, server-rendered: this is how a crawler reaches
-                deep inventory. Pages past 1 are noindex but still followed,
-                so the listings on them are discoverable. */}
+            <ResultList items={results.items} />
+            {/* Real anchors, server-rendered: how a crawler reaches deep pages. */}
             <Pagination
               page={page}
               totalPages={totalPages}
-              hrefFor={(target) =>
-                buildHref(
-                  rawFilterParams,
-                  {},
-                  taxonomyPath({ ...input, page: target }),
-                )
-              }
+              hrefFor={(target) => buildHref(rawFilterParams, {}, taxonomyPath({ ...input, page: target }))}
             />
           </>
         )}
-      </section>
+      </ListingLayout>
 
+      {/* Page copy, not only a meta tag: the text that sets this page apart. */}
+      {page === 1 && <p className="mt-12 max-w-[68ch] text-graphite-700">{seo.description}</p>}
       <SeoLinkCloud
-        heading={`Other ${node.kind === "brand" ? "brands" : node.kind === "make" || node.kind === "model" ? "vehicles" : "categories"}`}
+        heading={`Other ${node.kind === "brand" ? "brands" : node.kind === "make" || node.kind === "model" ? "vehicles" : "parts"}`}
         links={siblingLinks}
+        className="mt-8"
       />
     </div>
   );

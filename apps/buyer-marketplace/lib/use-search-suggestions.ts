@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { API_BASE_URL } from "./api";
+import { publicLabel } from "./part-view";
 
 export interface SuggestPart {
   id: string;
@@ -20,136 +21,63 @@ export interface SuggestResponse {
   categoryGroups: string[];
   brands: string[];
   makes: string[];
-  sourceTags: string[];
 }
 
-interface CacheEntry {
-  data: SuggestResponse;
-  ts: number;
-}
+export type SuggestStatus = "idle" | "loading" | "ready" | "error";
 
 const CACHE_TTL = 60_000;
 const CACHE_MAX = 50;
-const DEBOUNCE_MS = 200;
+const DEBOUNCE_MS = 180;
+const cache = new Map<string, { data: SuggestResponse; ts: number }>();
 
-const cache = new Map<string, CacheEntry>();
+const names = (list: unknown): string[] =>
+  Array.isArray(list) ? list.filter((name): name is string => publicLabel(name) !== null) : [];
 
-function cacheGet(key: string): SuggestResponse | null {
-  const entry = cache.get(key);
-  if (!entry) return null;
-  if (Date.now() - entry.ts > CACHE_TTL) {
-    cache.delete(key);
-    return null;
-  }
-  return entry.data;
-}
-
-function cacheSet(key: string, data: SuggestResponse) {
-  if (cache.size >= CACHE_MAX) {
-    const oldest = cache.keys().next().value;
-    if (oldest) cache.delete(oldest);
-  }
-  cache.set(key, { data, ts: Date.now() });
-}
-
-export function useSearchSuggestions() {
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SuggestResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(-1);
-  const abortRef = useRef<AbortController | null>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const fetchSuggestions = useCallback(async (q: string) => {
-    const trimmed = q.trim();
-    if (trimmed.length < 2) {
-      setResults(null);
-      setLoading(false);
-      return;
-    }
-
-    const cached = cacheGet(trimmed);
-    if (cached) {
-      setResults(cached);
-      setLoading(false);
-      return;
-    }
-
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setLoading(true);
-
-    try {
-      const res = await fetch(
-        `${API_BASE_URL}/search/suggest?q=${encodeURIComponent(trimmed)}`,
-        { signal: controller.signal },
-      );
-      if (!res.ok) return;
-      const data: SuggestResponse = await res.json();
-      cacheSet(trimmed, data);
-      if (!controller.signal.aborted) {
-        setResults(data);
-        setLoading(false);
-      }
-    } catch (err: any) {
-      if (err?.name !== "AbortError") setLoading(false);
-    }
-  }, []);
-
-  const updateQuery = useCallback(
-    (value: string) => {
-      setQuery(value);
-      setActiveIndex(-1);
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      if (value.trim().length < 2) {
-        setResults(null);
-        setLoading(false);
-        return;
-      }
-      setLoading(true);
-      debounceRef.current = setTimeout(() => fetchSuggestions(value), DEBOUNCE_MS);
-    },
-    [fetchSuggestions],
-  );
+/**
+ * Suggestions for what is typed. A slower, earlier answer can never replace a
+ * later one, and a failed request ends as "error" rather than loading for ever.
+ */
+export function useSearchSuggestions(query: string, enabled: boolean) {
+  const text = query.trim();
+  const [answer, setAnswer] = useState<{ text: string; data: SuggestResponse | null } | null>(null);
 
   useEffect(() => {
+    if (!enabled || text.length < 2) return;
+    const cached = cache.get(text);
+    if (cached && Date.now() - cached.ts < CACHE_TTL) {
+      setAnswer({ text, data: cached.data });
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/search/suggest?q=${encodeURIComponent(text)}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(String(res.status));
+        const body = await res.json();
+        const data: SuggestResponse = {
+          parts: Array.isArray(body.parts) ? body.parts : [],
+          categories: names(body.categories),
+          categoryGroups: names(body.categoryGroups),
+          brands: names(body.brands),
+          makes: names(body.makes),
+        };
+        if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
+        cache.set(text, { data, ts: Date.now() });
+        if (!controller.signal.aborted) setAnswer({ text, data });
+      } catch {
+        if (!controller.signal.aborted) setAnswer({ text, data: null });
+      }
+    }, DEBOUNCE_MS);
     return () => {
-      abortRef.current?.abort();
-      if (debounceRef.current) clearTimeout(debounceRef.current);
+      controller.abort();
+      window.clearTimeout(timer);
     };
-  }, []);
+  }, [text, enabled]);
 
-  const totalItems =
-    (results?.parts.length ?? 0) +
-    (results?.categories.length ?? 0) +
-    (results?.categoryGroups.length ?? 0) +
-    (results?.brands.length ?? 0) +
-    (results?.makes.length ?? 0) +
-    (results?.sourceTags.length ?? 0);
-
-  const moveUp = useCallback(() => {
-    setActiveIndex((prev) => (prev <= 0 ? totalItems - 1 : prev - 1));
-  }, [totalItems]);
-
-  const moveDown = useCallback(() => {
-    setActiveIndex((prev) => (prev >= totalItems - 1 ? 0 : prev + 1));
-  }, [totalItems]);
-
-  const reset = useCallback(() => {
-    setActiveIndex(-1);
-  }, []);
-
-  return {
-    query,
-    setQuery: updateQuery,
-    results,
-    loading,
-    activeIndex,
-    setActiveIndex,
-    moveUp,
-    moveDown,
-    reset,
-    totalItems,
-  };
+  const current = answer?.text === text;
+  const status: SuggestStatus =
+    !enabled || text.length < 2 ? "idle" : !current ? "loading" : answer?.data ? "ready" : "error";
+  return { status, results: status === "ready" ? answer!.data : null };
 }

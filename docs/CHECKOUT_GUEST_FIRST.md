@@ -1,6 +1,6 @@
 # Guest-first checkout
 
-**Last reviewed:** 2026-12-06
+**Last reviewed:** 2026-12-24
 
 PartsBazar360 checkout treats a verified phone as a commerce identity, not as
 an account login. Buying never requires a password.
@@ -30,6 +30,19 @@ restored from an earlier draft. At checkout, the shipping-address country is
 the authoritative destination; changing it invalidates the previous quote and
 automatically refreshes the new one before review and payment. This keeps an
 estimate for one country from being used for an address in another country.
+
+### Screens since 2026-12-24
+
+1. **Checkout, step 1 of 2.** Mobile number and code, then address, then how to pay, on one page.
+   The total with delivery is at the top on a phone and at the side on a desktop. A UAE address has
+   no state or postal code field; the city field is labelled "City or emirate".
+2. **Check your order, step 2 of 2.** Address, payment, each part, a tick box where the fit is not
+   confirmed, an optional discount code, and one button that states the amount and the method.
+   On a phone that button stays at the bottom of the screen.
+
+A price, stock or delivery change found by the server is named next to the part it affects, and
+payment stays blocked until the buyer has seen it. A last unit that sold says so and links to the
+cart. The first error on a form receives focus. Nothing typed is lost when a request fails.
 
 ## Identity and authorization boundary
 

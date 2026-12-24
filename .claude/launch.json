@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "buyer-preview-gateway",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "preview:gateway", "--workspace=buyer-marketplace"],
+      "port": 4010
+    },
+    {
       "name": "buyer-marketplace",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev", "--workspace=buyer-marketplace"],

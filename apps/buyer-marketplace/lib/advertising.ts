@@ -1,5 +1,7 @@
 "use client";
 
+import { randomId } from "@/lib/uuid";
+
 export type AdvertisingItem = {
   partId?: string;
   offerId?: string;
@@ -508,5 +510,5 @@ export function trackAdvertisingClick(
   contact?: "whatsapp" | "phone",
 ) {
   if (!hasConsent(consent)) return;
-  trackAdvertising({ name, id: crypto.randomUUID(), contact });
+  trackAdvertising({ name, id: randomId(), contact });
 }

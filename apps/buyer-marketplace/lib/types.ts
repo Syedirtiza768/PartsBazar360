@@ -12,6 +12,10 @@ export interface Offer {
   partType?: string;
   moq?: number;
   inStock?: boolean;
+  /** Days until the seller hands the part to the carrier. */
+  leadTimeDays?: number | null;
+  /** Not sent by the buyer API today; shown when it is. */
+  sellerName?: string | null;
 }
 
 export interface PartNumberRecord {

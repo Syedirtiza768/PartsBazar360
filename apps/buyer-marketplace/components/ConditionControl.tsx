@@ -48,9 +48,9 @@ export function ConditionControl({ className }: { className?: string }) {
             aria-pressed={active}
             onClick={() => choose(option.value)}
             className={cn(
-              "relative flex min-h-11 min-w-11 items-center justify-center px-2.5 text-[11px] font-medium uppercase tracking-[0.12em] transition-colors sm:px-3",
+              "relative flex min-h-11 min-w-11 items-center justify-center px-2.5 text-sm font-medium transition-colors sm:px-3",
               active
-                ? "text-graphite-950 after:absolute after:inset-x-2.5 after:bottom-2 after:h-px after:bg-graphite-950 sm:after:inset-x-3"
+                ? "font-semibold text-graphite-950 after:absolute after:inset-x-2.5 after:bottom-1.5 after:h-0.5 after:bg-brand-600 sm:after:inset-x-3"
                 : "text-graphite-600 hover:text-graphite-950",
             )}
           >
@@ -214,11 +214,11 @@ export function AllConditionsLink({
   return (
     <div
       className={cn(
-        "flex flex-col gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
+        "flex flex-wrap items-center gap-x-4 border-s-4 border-brand-600 bg-white px-4 py-2",
         className,
       )}
     >
-      <p className="text-sm text-graphite-700">
+      <p className="text-graphite-800">
         Nothing here is listed as {chosen.join(" or ")}.{" "}
         {count.toLocaleString()} {count === 1 ? "part is" : "parts are"} listed
         in other conditions.
@@ -226,7 +226,7 @@ export function AllConditionsLink({
       <Link
         href={href}
         rel="nofollow"
-        className="text-sm font-semibold text-brand-600 transition-colors hover:text-brand-700"
+        className="text-link inline-flex min-h-touch items-center"
       >
         Show all conditions
       </Link>

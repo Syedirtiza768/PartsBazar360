@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ClockIcon } from "@repo/ui/icons";
+import { partName } from "@/lib/part-view";
 import { partHref } from "@/lib/seo";
 import { PartImage } from "./PartImage";
 import { Price } from "./Price";
@@ -113,34 +113,22 @@ export function RecentlyViewed({ excludeId }: { excludeId?: string }) {
 
   return (
     <section ref={sectionRef} aria-labelledby="recently-viewed-heading">
-      <h2
-        id="recently-viewed-heading"
-        className="flex items-center gap-2 text-lg font-semibold text-slate-900"
-      >
-        <ClockIcon className="h-5 w-5 text-slate-400" />
-        Recently viewed
-      </h2>
-      <div className="scroll-rail -mx-1 mt-4 gap-3 px-1 pb-2">
+      <h2 id="recently-viewed-heading" className="section-title">Recently viewed</h2>
+      <ul className="scroll-rail mt-3 items-stretch gap-3 pb-2">
         {items.map((item) => (
-          <Link
-            key={item.id}
-            href={partHref(item)}
-            className="w-36 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card transition-all duration-150 hover:-translate-y-0.5 hover:shadow-card-hover sm:w-40"
-          >
-            <div className="relative aspect-square border-b border-slate-100 bg-slate-50">
-              <PartImage src={item.image} alt={item.title} className="object-contain p-2" imageSize={300} />
-            </div>
-            <div className="p-2.5">
-              <p className="line-clamp-2 text-xs font-medium leading-snug text-slate-700">
-                {item.title}
-              </p>
-              {item.price != null && (
-                <Price amount={item.price} currency={item.currency} size="sm" className="mt-1.5" />
-              )}
-            </div>
-          </Link>
+          <li key={item.id} className="w-40 shrink-0">
+            <Link href={partHref(item)} className="group flex h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-400">
+              <span className="relative block aspect-[4/3] bg-canvas-raised">
+                <PartImage src={item.image} alt="" className="object-contain p-2 mix-blend-multiply" imageSize={300} />
+              </span>
+              <span className="flex flex-1 flex-col p-3">
+                <span className="line-clamp-2 break-words text-sm font-medium text-graphite-950 group-hover:text-brand-700" dir="auto">{partName(item)}</span>
+                {item.price != null && <Price amount={item.price} currency={item.currency} size="sm" className="mt-auto pt-1.5" />}
+              </span>
+            </Link>
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
   );
 }

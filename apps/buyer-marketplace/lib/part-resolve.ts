@@ -10,6 +10,7 @@
  */
 
 import { INTERNAL_API_URL } from "@/lib/api";
+import { CatalogueDownError, fetchCatalogue } from "@/lib/catalogue-down";
 import type { Part } from "@/lib/types";
 
 export interface ResolvedPart {
@@ -46,48 +47,37 @@ function legacyFallback(segment: string): ResolvedPart | null {
 export async function resolvePartSegment(
   segment: string,
 ): Promise<ResolvedPart | null> {
-  try {
-    const res = await fetch(
-      `${INTERNAL_API_URL}/seo/resolve/${encodeURIComponent(segment)}`,
-      {
-        // Slug→id mapping is effectively immutable, so it caches well; the
-        // tag lets a slug regeneration purge just this entry.
-        next: { revalidate: 3600, tags: [`seo:resolve:${segment}`] },
-        signal: AbortSignal.timeout(8_000),
-      },
-    );
+  const res = await fetch(
+    `${INTERNAL_API_URL}/seo/resolve/${encodeURIComponent(segment)}`,
+    {
+      // Slug→id mapping is effectively immutable, so it caches well; the
+      // tag lets a slug regeneration purge just this entry.
+      next: { revalidate: 3600, tags: [`seo:resolve:${segment}`] },
+      signal: AbortSignal.timeout(8_000),
+    },
+  ).catch(() => null);
 
-    if (res.ok) return (await res.json()) as ResolvedPart;
+  if (res?.ok) return (await res.json()) as ResolvedPart;
 
-    // Both "no such part" and "no such route" are 404s. Nest's route-missing
-    // body says `Cannot GET /seo/resolve/…`; a genuine miss does not. Only
-    // the former warrants the compatibility fallback — a real 404 must stay
-    // a 404, or unknown URLs would start rendering pages.
-    if (res.status === 404) {
-      const body = await res.text().catch(() => "");
-      return /Cannot (GET|find)/i.test(body) ? legacyFallback(segment) : null;
-    }
-
-    // 5xx / gateway error: the API is unhealthy rather than authoritative.
-    return legacyFallback(segment);
-  } catch {
-    // Network failure or timeout — same reasoning as above.
-    return legacyFallback(segment);
+  // Both "no such part" and "no such route" are 404s. Nest's route-missing
+  // body says `Cannot GET /seo/resolve/…`; a genuine miss does not. Only
+  // the former warrants the compatibility fallback — a real 404 must stay
+  // a 404, or unknown URLs would start rendering pages.
+  if (res?.status === 404) {
+    const body = await res.text().catch(() => "");
+    return /Cannot (GET|find)/i.test(body) ? legacyFallback(segment) : null;
   }
+
+  // Error or timeout: the API is unhealthy, so its silence proves nothing.
+  throw new CatalogueDownError("resolve");
 }
 
 /** Load a part by id for rendering. */
 export async function getPartById(id: string): Promise<Part | null> {
-  try {
-    const res = await fetch(`${INTERNAL_API_URL}/search/parts/${id}`, {
-      next: { revalidate: 45, tags: [`part:${id}`] },
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as Part;
-  } catch {
-    return null;
-  }
+  return fetchCatalogue<Part>(`${INTERNAL_API_URL}/search/parts/${id}`, {
+    next: { revalidate: 45, tags: [`part:${id}`] },
+    signal: AbortSignal.timeout(20_000),
+  });
 }
 
 /**

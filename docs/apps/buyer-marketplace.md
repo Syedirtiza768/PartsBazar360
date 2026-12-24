@@ -1,6 +1,6 @@
 # buyer-marketplace
 
-**Last reviewed:** 2026-12-12
+**Last reviewed:** 2026-12-24
 
 Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-marketplace`, Next.js, dev port 3000.
 
@@ -13,6 +13,88 @@ Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-mar
 - `lib/payment-options.ts` — payment provider type and the runtime cash on
   delivery switch (`GET /api/checkout/payment-options`); COD shows only for
   UAE deliveries and skips the hosted payment page ([[CHECKOUT_GUEST_FIRST]])
+
+## 2026-12-24 storefront redesign
+
+This section is current. Where an older dated section below disagrees on look, wording or component
+names, this one wins. Tokens, photo sources and copy rules: [[../DESIGN_SYSTEM]], "Buyer storefront"
+and "Buyer photography".
+
+**One reading of a part.** `lib/part-view.ts` turns an API part into what a card, product page, cart
+line, saved part and checkout line show: name, number and its label, condition, origin. A missing
+value is left out. Placeholder values ("General", "Unclassified", "undefined", raw ids) never reach
+the page. A number is called an OE number only when the listing's part type supports it; the same
+rule now applies to the `<h1>` built in `packages/catalog-contracts/src/seo/metadata.ts`.
+
+**What can be bought.** `lib/purchase-action-policy.ts` decides which buttons a product page shows.
+Buying is blocked by: no stock, a listing whose title and condition contradict each other, no
+delivery to the country, a freight quote, or a vehicle the part does not fit. An unknown fit does
+not block; the page asks the buyer to match the number. Prices are printed as the API sends them.
+
+**Fit** (`lib/fitment.ts`): "fits" needs an approved source and a chosen vehicle. Everything else
+reads "Match the number on your part".
+
+**Vehicle.** `VehiclePickerSheet` opens from any page. The vehicle, currency, saved parts and
+condition live on the device. Their hooks return the server's values until React has matched the
+page (`lib/use-hydrated.ts`); without that, late parts of a page fail to match and are redrawn.
+
+**Phone first.** Below 1024 px the bottom of the screen always holds the next step, and only one bar.
+`MobileTabBar` (Home, Browse, Garage, Saved, WhatsApp) is on every page except a part, a cart with
+parts in it, and checkout. There `StickyBuyBar`, the cart total, or the order button take its place.
+`lib/page-kind.ts` decides. `MobileTabBar` also renders the space that keeps the end of a page clear of
+the bar. The logo row scrolls away and the search field stays; on listings `ListToolbar` (filters, sort)
+stays under it. The floating `WhatsAppButton` is desktop only. Sizes and rules:
+[[../RESPONSIVE_SYSTEM]], "Buyer storefront on a phone".
+
+**Search.** `SearchBox` is the one search field. `lib/search-draft.ts` keeps what was typed.
+`SearchFailureTracker` reports a search with no result.
+
+**Outages.** `lib/catalogue-down.ts` separates "no such page" (404) from "the API did not answer"
+(500 and `app/error.tsx`). Before, a short outage returned 404 for real parts and categories.
+
+**Private details.** A VIN, phone number or address goes to the support form through
+`lib/private-handoff.ts` (session storage), never through a URL. `lib/journey-tracking.ts` sends the
+separate events for a failed search, a fit question and a quote request, without those details.
+
+**Workshops.** `/support/parts-list` takes up to 50 rows, or a pasted list, and sends one support
+ticket. It sits under `/support` because nginx only passes known root paths.
+
+**Checkout** is two steps, details then review: see [[../CHECKOUT_GUEST_FIRST]].
+
+**Returns** say 14 days everywhere, as the published policy does. The old cart note said 30.
+
+**/luxury** uses the shared components. The "Up to 70% below" claim is no longer printed because
+nothing in the catalogue supports it. WhatsApp is in the bottom bar on phones and a floating button on desktops there too.
+
+**Removed:** `HeroSearch`, `CategoryIcon`, `SourcePill`, `ConditionBadge`, `PaymentBadgeRow`,
+`components/atelier/`, three `components/luxury/` parts and `lib/sanitize-html.ts` (descriptions are
+now plain text, `lib/description-text.ts`).
+
+### Local preview and tests
+
+| Command (in `apps/buyer-marketplace`) | What it does |
+|---|---|
+| `npm run preview:gateway` | Port 4010. Reads the public catalogue; answers cart, checkout, SMS, payment, support and advertising itself, so nothing reaches the live shop. Marked test parts only. |
+| `npm run dev`, or `npm run build` then `npm start` | The site on port 3000, at `/buyer/` |
+| `npm test` | Offer, fit, parts-list and private-detail rules |
+| `npm run test:preview` | The buyer journeys in a real browser. Needs both programs above. |
+
+`.env.local` (not committed) must point the API and image addresses at port 4010 and set
+`NEXT_PUBLIC_LOCAL_PREVIEW=1`, which leaves the tag manager and ad pixels out of the page.
+
+### What the API does not provide yet
+
+| Missing | What the page does meanwhile | Smallest change |
+|---|---|---|
+| Seller name on an offer | Offers are told apart by condition, price and dispatch time | A public display name, if the owner wants it shown |
+| Brand and maker number on a cart line | Read from the title and part type | Add both to the cart part |
+| A sold part's page | A part with no stock returns 404 | Return the part with `sold: true` |
+| Returns, messages, saved-part sync, guest order lookup | The support form or WhatsApp | One endpoint each |
+| A multi-line parts list | One support message holding every row | A quote request with rows and an idempotency key |
+| Photo identification | WhatsApp | An upload on the support ticket |
+
+Search also finds fewer listings for a number typed with spaces or dashes when the number is only in
+the title (17118743664: 3 listings plain, 2 with separators).
 
 ## Ecommerce dataLayer contract
 
@@ -37,10 +119,8 @@ should also use `transaction_id` as its idempotency key.
   the shared staged filter drawer and quick-filter row. The taxonomy node remains pinned in
   the browse query, refinements stay on the current taxonomy URL, and pagination preserves
   those query parameters instead of sending buyers to /search.
-- Floating WhatsApp chat button for buyer support. On viewports below `lg`, it
-  sits above the cart/PDP sticky action bar and the device safe area so both
-  actions remain visible and tappable; it returns to the bottom corner on
-  desktop.
+- WhatsApp chat: a floating button on desktops, a tab or an icon in the bottom bar below `lg`
+  ("Phone first" above).
 - Branded favicon — `app/icon.svg`, `app/favicon.ico` and `app/apple-icon.png` use
   the Hex P symbol on petrol (see [[../brand/partsbazar360-logo]]). The header and
   mobile drawer show the horizontal lockup from `public/brand/`, referenced with the
@@ -208,7 +288,7 @@ Audit and plan: `docs/audits/SEARCH_NAV_AUDIT_AND_PLAN_2026-12-10.md`.
   part number: 5211960481"). A number-only query with no listing gets its own empty state instead
   of "related parts".
 
-## 2026-12-08 Atelier storefront redesign
+## 2026-12-08 Atelier storefront redesign (replaced 2026-12-24)
 
 The storefront moved to the "Atelier" design language and a golden-ratio proportion system:
 see [[../brand/luxury-landing-design-system]] for tokens, maths and what was verified. Buyer-only
@@ -219,7 +299,7 @@ footer and `TaxonomyLanding`). `ProductCard` shows provenance as one tracked tex
 The homepage feed over-fetches 24 newest listings and leads with genuine parts that have a real
 photo.
 
-## 2026-12-08 /luxury TikTok campaign landing page
+## 2026-12-08 /luxury TikTok campaign landing page (layout replaced 2026-12-24)
 
 `app/luxury/page.tsx` is the landing page for the TikTok luxury-brands campaign
 (Mini, Cadillac, Maserati, Bentley, Audi, plus Land Rover and Jaguar as
@@ -343,8 +423,8 @@ before release.
 - Search and PDP image payloads exclude legacy `/api/search/parts/:id/catalog-image/:index`
   paths. Those paths have no deployed serving route and must not become the card's primary
   image; validated absolute media URLs are used instead.
-- **PDP description rendering** (`sanitize-html.ts`) decodes HTML entities before injecting into
-  `dangerouslySetInnerHTML` so encoded tags render as formatted text rather than raw source.
+- **PDP description rendering** (`lib/description-text.ts`) turns a seller's HTML into plain
+  paragraphs. No seller markup is injected into the page.
 - **Verified product SEO view model** (`lib/product-seo.ts`) is the single derivation point for
   PDP titles, summaries, image alt text, technical specifications, canonical URLs, robots,
   BreadcrumbList/Product JSON-LD, and marketplace offer data. Product pages without a usable

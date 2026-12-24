@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { Button, buttonClasses } from "@repo/ui/button";
-import { Input } from "@repo/ui/field";
-import { CheckCircleIcon, ReceiptIcon } from "@repo/ui/icons";
+import { Checkbox, Input } from "@repo/ui/field";
+import { CheckCircleIcon } from "@repo/ui/icons";
+import { CopyNumber } from "@/components/CopyNumber";
 import { formatPrice } from "@/lib/format";
 import {
   getStoredOrder,
@@ -40,8 +41,9 @@ function SuccessContent() {
   const [accountMessage, setAccountMessage] = useState<string | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [paymentState, setPaymentState] = useState<
-    "checking" | "paid" | "failed"
+    "checking" | "slow" | "paid" | "failed"
   >("checking");
+  const [round, setRound] = useState(0);
   const { authHeaders, createCheckoutAccount } = useAuth();
 
   useEffect(() => {
@@ -60,6 +62,7 @@ function SuccessContent() {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let attempts = 0;
+    setPaymentState((state) => (state === "slow" ? "checking" : state));
 
     const checkPayment = async () => {
       attempts += 1;
@@ -118,6 +121,9 @@ function SuccessContent() {
       }
       if (!cancelled && attempts < 15) {
         timer = setTimeout(() => void checkPayment(), 2000);
+      } else if (!cancelled) {
+        // Say so, rather than leaving "confirming" on screen for ever.
+        setPaymentState((state) => (state === "checking" ? "slow" : state));
       }
     };
 
@@ -126,7 +132,7 @@ function SuccessContent() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [authHeaders, checkoutSessionId, isCod, orderId]);
+  }, [authHeaders, checkoutSessionId, isCod, orderId, round]);
 
   useEffect(() => {
     if (
@@ -144,7 +150,7 @@ function SuccessContent() {
     const token = loadCheckoutToken(checkoutSessionId);
     if (!token) {
       setAccountError(
-        "This secure checkout session has expired. Your order is still complete.",
+        "This page has been open too long to create an account here. Your order is safe.",
       );
       return;
     }
@@ -159,8 +165,8 @@ function SuccessContent() {
       setAccountStatus("created");
       setAccountMessage(
         user
-          ? "Your account is ready and you are signed in."
-          : "This order is already linked to your existing account.",
+          ? "Your account is ready, and you're signed in."
+          : "This order is in your account already.",
       );
     } catch (error) {
       setAccountError(
@@ -172,182 +178,109 @@ function SuccessContent() {
   };
 
   const breakdown = order ? orderMoneyBreakdown(order) : null;
+  const total = order ? formatPrice(order.totalAmount, order.currency) : null;
+  const number = params.get("displayOrderNumber") || order?.orderNumber || null;
+
+  // The address of this page is not proof of payment: only the order record is.
+  const copy = !orderId
+    ? { title: "We can't see an order here", text: "Open the link from your confirmation message, or look in your orders." }
+    : paymentState === "paid"
+      ? isCod
+        ? { title: "Order confirmed", text: `Pay ${total ?? "the total"} in cash when it arrives. We call or message you before delivery.` }
+        : { title: "Order confirmed", text: `Your payment went through${total ? `: ${total}` : ""}. We'll message you when it ships.` }
+      : paymentState === "failed"
+        ? { title: isCod ? "The order didn't go through" : "The payment didn't go through", text: "Nothing is ordered yet. Your cart and address are still saved." }
+        : paymentState === "slow"
+          ? { title: "Not confirmed yet", text: isCod ? "This is taking longer than usual. Please don't order again. Check once more, or ask us." : `${provider} hasn't confirmed the payment yet. Please don't pay again. Check once more, or ask us.` }
+          : { title: isCod ? "Confirming your order…" : "Confirming your payment…", text: "This usually takes a few seconds." };
 
   return (
-    <div className="mx-auto max-w-2xl gutter py-12 sm:py-16">
-      <div className="text-center">
-        <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-          <CheckCircleIcon className="h-8 w-8" />
-        </span>
-        <h1 className="mt-5 text-balance text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-          {paymentState === "paid"
-            ? "Order confirmed"
-            : isCod
-              ? "Confirming your order"
-              : "Payment submitted"}
+    <div className="mx-auto max-w-2xl gutter pb-16 pt-8 lg:pt-14">
+      <div role="status">
+        <h1 className="page-title flex items-center gap-3">
+          {orderId && paymentState === "paid" && <CheckCircleIcon className="h-9 w-9 shrink-0 text-emerald-700" />}
+          {copy.title}
         </h1>
-        <p className="mt-2 text-graphite-600">
-          {isCod && paymentState === "paid"
-            ? `Pay ${order ? formatPrice(order.totalAmount, order.currency) : "the total"} in cash when your parts are delivered. We will contact you to arrange delivery.`
-            : isCod && paymentState === "failed"
-              ? "We could not confirm this order. Your cart and checkout details are still saved."
-              : isCod
-                ? "We are confirming your order now; this usually takes only a moment."
-                : paymentState === "paid"
-                  ? `${provider} confirmed your payment. Sellers can now prepare your order.`
-                  : paymentState === "failed"
-                    ? `${provider} could not confirm this payment. Your cart and checkout details are still saved.`
-                    : `${provider} handled your payment securely. We are confirming it now; this usually takes only a moment.`}
-        </p>
-        {paymentState === "checking" && (
-          <p className="mt-2 text-sm font-medium text-brand-700" role="status">
-            {isCod ? "Confirming order…" : "Confirming payment…"}
-          </p>
-        )}
+        <p className="mt-2 text-lg text-graphite-800">{copy.text}</p>
       </div>
 
-      {orderId && (
-        <div className="mt-8 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card">
-          <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-3.5">
-            <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-              <ReceiptIcon className="h-4 w-4 text-slate-400" />
-              Order reference
-            </p>
+      {number && (
+        <dl className="panel mt-6 divide-y divide-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 px-4 py-3 sm:px-5">
+            <dt>Order number</dt>
+            <dd><CopyNumber value={number} className="font-semibold" /></dd>
           </div>
-          <p className="part-number px-5 py-4 text-sm text-slate-900">
-            {params.get("displayOrderNumber") || order?.orderNumber || orderId}
-          </p>
           {breakdown && order && (
-            <dl className="space-y-2 border-t border-slate-100 px-5 py-4 text-sm">
-              <div className="flex justify-between gap-3">
-                <dt className="text-graphite-600">Items</dt>
-                <dd className="price text-sm">
-                  {formatPrice(breakdown.itemsSubtotal, order.currency)}
-                </dd>
+            <>
+              <div className="flex justify-between gap-4 px-4 py-3 sm:px-5"><dt>Parts</dt><dd className="price">{formatPrice(breakdown.itemsSubtotal, order.currency)}</dd></div>
+              <div className="flex justify-between gap-4 px-4 py-3 sm:px-5"><dt>Delivery</dt><dd className="price">{formatPrice(breakdown.shippingTotal, order.currency)}</dd></div>
+              <div className="flex justify-between gap-4 px-4 py-3 text-lg font-semibold sm:px-5">
+                <dt>{isCod ? "To pay in cash" : paymentState === "paid" ? "Paid" : "Order total"}</dt>
+                <dd className="price">{total}</dd>
               </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-graphite-600">Shipping</dt>
-                <dd className="price text-sm">
-                  {formatPrice(breakdown.shippingTotal, order.currency)}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-3 border-t border-slate-100 pt-2 text-base">
-                <dt className="font-semibold text-slate-900">Total paid</dt>
-                <dd className="price">
-                  {formatPrice(breakdown.totalAmount, order.currency)}
-                </dd>
-              </div>
-            </dl>
+            </>
           )}
-        </div>
+        </dl>
       )}
 
-      {paymentState === "paid" &&
-        accountStatus === "eligible" &&
-        !accountMessage && (
-          <section className="mt-8 rounded-xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-            <h2 className="text-lg font-bold text-slate-950">
-              Want faster checkout next time?
-            </h2>
-            <p className="mt-1 text-sm text-graphite-600">
-              Create an account to view all your orders, track deliveries, and
-              save time. Your order is already complete.
-            </p>
-            <form onSubmit={createAccount} className="mt-5 space-y-4">
-              <div className="relative">
-                <Input
-                  label="Create password"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="new-password"
-                  minLength={8}
-                  required
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  hint="Use at least 8 characters"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((shown) => !shown)}
-                  className="absolute right-3 top-9 text-xs font-semibold text-brand-700"
-                >
-                  {showPassword ? "Hide" : "Show"}
-                </button>
-              </div>
-              {accountError && (
-                <p className="text-sm font-medium text-red-600" role="alert">
-                  {accountError}
-                </p>
-              )}
-              <Button
-                type="submit"
-                size="lg"
-                fullWidth
-                loading={accountSubmitting}
-              >
-                Create my account
-              </Button>
+      <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+        {!orderId ? (
+          <Link href="/account/purchases" className={buttonClasses({ size: "lg" })}>Your orders</Link>
+        ) : paymentState === "failed" ? (
+          <Link href="/checkout" className={buttonClasses({ size: "lg" })}>Try again</Link>
+        ) : paymentState === "slow" ? (
+          <Button size="lg" onClick={() => setRound((value) => value + 1)}>Check again</Button>
+        ) : (
+          <Link href={`/account/purchases/${encodeURIComponent(orderId)}`} className={buttonClasses({ size: "lg" })}>See your order</Link>
+        )}
+        <Link href={paymentState === "paid" ? "/search" : "/support?category=PAYMENT"} className="text-link inline-flex min-h-touch items-center">
+          {paymentState === "paid" ? "Find another part" : "Ask us"}
+        </Link>
+      </div>
+
+      {paymentState === "paid" && accountStatus === "eligible" && !accountMessage && (
+        <section aria-labelledby="account" className="mt-10 border-t border-slate-300 pt-6">
+          <h2 id="account" className="section-title">Keep this order in an account</h2>
+          <p className="mt-1 text-graphite-700">Choose a password to see your orders on any device. It&apos;s optional.</p>
+          <form onSubmit={createAccount} className="mt-4 max-w-md space-y-4">
+            <Input
+              label="Password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="new-password"
+              minLength={8}
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              hint="At least 8 characters"
+              error={accountError ?? undefined}
+            />
+            <Checkbox label="Show password" checked={showPassword} onChange={(event) => setShowPassword(event.target.checked)} />
+            <div className="flex flex-wrap items-center gap-x-6">
+              <Button type="submit" loading={accountSubmitting}>Create account</Button>
               <button
                 type="button"
                 onClick={() => {
                   setAccountStatus("skipped");
-                  void trackCheckoutEvent(
-                    "account_creation_skipped",
-                    checkoutSessionId ?? undefined,
-                  );
+                  void trackCheckoutEvent("account_creation_skipped", checkoutSessionId ?? undefined);
                 }}
-                className="block w-full text-center text-sm font-semibold text-graphite-600"
+                className="text-link min-h-touch"
               >
-                Maybe later
+                No thanks
               </button>
-            </form>
-          </section>
-        )}
-
-      {paymentState === "paid" && accountStatus === "existing" && (
-        <p className="mt-8 rounded-xl bg-emerald-50 px-4 py-3 text-center text-sm font-medium text-emerald-800">
-          This order has been added to your purchase history. Sign in whenever
-          you want to view it.
-        </p>
+            </div>
+          </form>
+        </section>
       )}
-
-      {accountMessage && (
-        <p className="mt-8 rounded-xl bg-emerald-50 px-4 py-3 text-center text-sm font-medium text-emerald-800">
-          {accountMessage}
-        </p>
+      {(accountMessage || (paymentState === "paid" && accountStatus === "existing")) && (
+        <p role="status" className="mt-8 font-medium text-emerald-800">{accountMessage ?? "This order is in your account. Sign in to see it."}</p>
       )}
-
-      <div className="mt-8 flex flex-wrap justify-center gap-3">
-        {paymentState === "failed" ? (
-          <Link href="/checkout" className={buttonClasses()}>
-            Try payment again
-          </Link>
-        ) : (
-          <Link href="/search" className={buttonClasses()}>
-            Continue shopping
-          </Link>
-        )}
-        {orderId && (
-          <Link
-            href={`/account/purchases/${encodeURIComponent(orderId)}`}
-            className={buttonClasses({ variant: "outline" })}
-          >
-            View purchase
-          </Link>
-        )}
-      </div>
     </div>
   );
 }
 
 export default function CheckoutSuccessPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="gutter py-16 text-center text-sm text-graphite-600">
-          Loading…
-        </div>
-      }
-    >
+    <Suspense fallback={<p className="gutter py-16">Opening your order…</p>}>
       <SuccessContent />
     </Suspense>
   );

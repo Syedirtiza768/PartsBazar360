@@ -80,7 +80,7 @@ export function OtpCodeInput({
                 refs.current[index + 1]?.focus();
             }}
             className={cn(
-              "aspect-square w-full min-w-0 rounded-lg border bg-white text-center text-xl font-bold text-slate-950 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500",
+              "aspect-square w-full min-w-0 rounded-lg border bg-white text-center text-xl font-semibold text-slate-950 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500",
               error ? "border-red-400" : "border-slate-300",
             )}
           />

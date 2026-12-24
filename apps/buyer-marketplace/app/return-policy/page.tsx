@@ -20,7 +20,7 @@ function Section({
 }) {
   return (
     <section>
-      <h2 className="font-display text-lg font-black uppercase tracking-tight text-slate-950">
+      <h2 className="text-xl font-semibold text-graphite-950">
         {number}. {title}
       </h2>
       <div className="mt-3 space-y-3">{children}</div>
@@ -30,22 +30,19 @@ function Section({
 
 export default function ReturnPolicyPage() {
   return (
-    <div className="mx-auto max-w-3xl gutter py-8 sm:py-12">
+    <div className="mx-auto max-w-3xl gutter pb-16 pt-6 lg:pt-10">
       <header>
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-600">
-          Buyer policies
-        </p>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+        <h1 className="page-title">
           Return Policy
         </h1>
-        <p className="mt-2 text-sm text-graphite-600">
+        <p className="mt-2 text-graphite-700">
           Effective date: August 2026 &middot; Operated by Superior New &amp; Used Auto
           Spare Parts LLC
         </p>
       </header>
-      <div className="mt-8 space-y-9 text-sm leading-relaxed text-graphite-700">
-        <section className="rounded-xl border-2 border-brand-200 bg-brand-50 p-5 sm:p-6">
-          <h2 className="font-display text-lg font-black uppercase tracking-tight text-slate-950">
+      <div className="mt-8 max-w-[68ch] space-y-8 break-words text-graphite-800">
+        <section className="panel p-4 sm:p-6">
+          <h2 className="text-xl font-semibold text-graphite-950">
             14-day return window
           </h2>
           <p className="mt-3 text-graphite-800">
@@ -93,7 +90,7 @@ export default function ReturnPolicyPage() {
             Open a request from our{" "}
             <Link
               href="/support?category=RETURNS"
-              className="font-semibold text-brand-600 hover:text-brand-700"
+              className="text-link"
             >
               Returns &amp; refunds support page
             </Link>
@@ -117,14 +114,14 @@ export default function ReturnPolicyPage() {
             Contact{" "}
             <a
               href="mailto:info@partsbazar360.com"
-              className="font-semibold text-brand-600 hover:text-brand-700"
+              className="text-link"
             >
               info@partsbazar360.com
             </a>{" "}
             or use our{" "}
             <Link
               href="/contact"
-              className="font-semibold text-brand-600 hover:text-brand-700"
+              className="text-link"
             >
               Contact Us
             </Link>{" "}

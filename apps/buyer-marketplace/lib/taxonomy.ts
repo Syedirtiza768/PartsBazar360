@@ -9,6 +9,7 @@
  * change and no deploy.
  */
 
+import { fetchCatalogue } from "@/lib/catalogue-down";
 import { INTERNAL_API_URL } from "@/lib/api";
 import type { BrowseResponse } from "@/lib/types";
 import type { SearchParamsShape } from "@/lib/filter-params";
@@ -63,19 +64,13 @@ export async function resolveTaxonomyNode(
   const params = new URLSearchParams({ kind, slug });
   if (parentSlug) params.set("parent", parentSlug);
 
-  try {
-    const res = await fetch(
-      `${INTERNAL_API_URL}/seo/taxonomy/resolve?${params}`,
-      {
-        next: { revalidate: 900, tags: ["seo:taxonomy"] },
-        signal: AbortSignal.timeout(10_000),
-      },
-    );
-    if (!res.ok) return null;
-    return (await res.json()) as TaxonomyNode;
-  } catch {
-    return null;
-  }
+  return fetchCatalogue<TaxonomyNode>(
+    `${INTERNAL_API_URL}/seo/taxonomy/resolve?${params}`,
+    {
+      next: { revalidate: 900, tags: ["seo:taxonomy"] },
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
 }
 
 /**
@@ -158,16 +153,10 @@ export async function getTaxonomyListings(
   // request stays byte-identical to the one getTaxonomyListingTotal makes.
   params.set("sort", taxonomySort(options.filters?.sort));
 
-  try {
-    const res = await fetch(`${INTERNAL_API_URL}/search/parts?${params}`, {
-      next: { revalidate: 300, tags: ["seo:taxonomy"] },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as BrowseResponse;
-  } catch {
-    return null;
-  }
+  return fetchCatalogue<BrowseResponse>(`${INTERNAL_API_URL}/search/parts?${params}`, {
+    next: { revalidate: 300, tags: ["seo:taxonomy"] },
+    signal: AbortSignal.timeout(12_000),
+  });
 }
 
 /** Listings per taxonomy page. Shared so the total lookup below reuses the page-1 fetch. */
@@ -192,7 +181,7 @@ export async function getTaxonomyListingTotal(
   const results = await getTaxonomyListings(node, {
     page: 1,
     pageSize: TAXONOMY_PAGE_SIZE,
-  });
+  }).catch(() => null);
   return results ? results.total : null;
 }
 

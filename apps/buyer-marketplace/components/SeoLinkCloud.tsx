@@ -32,16 +32,12 @@ export function SeoLinkCloud({
   if (!unique.length) return null;
 
   return (
-    <nav aria-label={heading} className={className ?? "mt-14"}>
-      <h2 className="text-lg font-bold tracking-tight text-slate-900">{heading}</h2>
-      <ul className="mt-3 flex flex-wrap gap-2">
+    <nav aria-label={heading} className={className ?? "mt-12"}>
+      <h2 className="section-title">{heading}</h2>
+      <ul className="mt-1 flex flex-wrap gap-x-6">
         {unique.map((link) => (
           <li key={link.path}>
-            <Link
-              href={link.path}
-              data-seo-relation={link.relation}
-              className="inline-flex min-h-9 items-center rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 transition-colors hover:border-brand-300 hover:text-brand-700"
-            >
+            <Link href={link.path} data-seo-relation={link.relation} className="text-link inline-flex min-h-touch min-w-6 items-center">
               {link.label}
             </Link>
           </li>

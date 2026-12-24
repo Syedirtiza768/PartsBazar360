@@ -85,7 +85,8 @@ export function ActiveFilterChips({
   if (priceLabel) {
     chips.push({ field: "price", value: "", label: priceLabel });
   }
-  if (chips.length === 0) return null;
+  // The search field already shows the words; a lone chip would repeat them.
+  if (chips.length === 0 || (chips.length === 1 && chips[0]?.field === "q")) return null;
   const visibleChips = chips.slice(0, 5);
   const overflowChips = chips.slice(5);
 
@@ -128,16 +129,16 @@ export function ActiveFilterChips({
           key={`${chip.field}:${chip.value}`}
           href={chipHref(chip)}
           rel="nofollow"
-          className="inline-flex min-h-9 max-w-full shrink-0 items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 py-1 pl-3 pr-2 text-xs font-semibold text-brand-800 transition-colors hover:border-brand-300 hover:bg-brand-100"
+          className="inline-flex min-h-11 max-w-full shrink-0 items-center gap-2 rounded-lg border border-slate-300 bg-white ps-3 pe-2.5 text-sm font-medium text-graphite-950 hover:border-graphite-600 lg:min-h-9"
         >
           <span className="min-w-0 truncate">{chip.label}</span>
           <XIcon className="h-3.5 w-3.5 shrink-0" />
-          <span className="sr-only">Remove filter {chip.label}</span>
+          <span className="sr-only">Remove</span>
         </Link>
       ))}
       {overflowChips.length > 0 && (
         <details className="relative shrink-0">
-          <summary className="inline-flex min-h-9 cursor-pointer list-none items-center rounded-full border border-slate-300 bg-white px-3 text-xs font-semibold text-graphite-700 shadow-sm hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
+          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium lg:min-h-9 [&::-webkit-details-marker]:hidden">
             +{overflowChips.length} more
           </summary>
           <div className="absolute left-0 top-11 z-40 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-overlay">
@@ -146,7 +147,7 @@ export function ActiveFilterChips({
                 key={`${chip.field}:${chip.value}`}
                 href={chipHref(chip)}
                 rel="nofollow"
-                className="inline-flex min-h-9 items-center justify-between gap-2 rounded-lg border border-brand-100 bg-brand-50 px-3 text-xs font-semibold text-brand-800 hover:bg-brand-100"
+                className="inline-flex min-h-11 items-center justify-between gap-2 rounded-lg border border-slate-300 px-3 text-sm font-medium hover:border-graphite-600"
               >
                 <span className="min-w-0 truncate">{chip.label}</span>
                 <XIcon className="h-3.5 w-3.5 shrink-0" />
@@ -159,7 +160,7 @@ export function ActiveFilterChips({
         <Link
           href={params.q ? clearFiltersHref(params, path) : path}
           rel="nofollow"
-          className="inline-flex min-h-9 shrink-0 items-center px-1 text-xs font-medium text-graphite-600 underline-offset-2 hover:text-graphite-950 hover:underline"
+          className="text-link inline-flex min-h-11 shrink-0 items-center px-1 text-sm lg:min-h-9"
         >
           {params.q ? "Clear filters" : "Clear all"}
         </Link>

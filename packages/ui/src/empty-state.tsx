@@ -10,6 +10,8 @@ export interface EmptyStateProps {
   className?: string;
   /** "page" for full empty pages, "panel" for embedded areas. */
   variant?: "page" | "panel";
+  /** Heading level of the title, so it can follow the page heading. */
+  heading?: "h2" | "h3";
 }
 
 export function EmptyState({
@@ -19,6 +21,7 @@ export function EmptyState({
   children,
   className,
   variant = "panel",
+  heading: Heading = "h3",
 }: EmptyStateProps) {
   return (
     <div
@@ -33,7 +36,7 @@ export function EmptyState({
           {icon}
         </div>
       )}
-      <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+      <Heading className="text-base font-semibold text-slate-900">{title}</Heading>
       {description && <p className="mt-1.5 max-w-md text-sm text-slate-500">{description}</p>}
       {children && <div className="mt-5 flex flex-wrap items-center justify-center gap-3">{children}</div>}
     </div>

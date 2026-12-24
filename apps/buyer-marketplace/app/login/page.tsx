@@ -5,13 +5,15 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/field";
+import { AuthPage, FormError } from "@/components/AuthPage";
 import { useAuth } from "@/lib/auth-context";
+import { safeNextPath } from "@/lib/next-path";
 
 function LoginForm() {
   const { login, isAuthenticated, ready } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") || "/account";
+  const next = safeNextPath(searchParams.get("next"));
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -30,32 +32,22 @@ function LoginForm() {
       await login(identifier.trim(), password);
       router.replace(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign in failed");
+      setError(err instanceof Error ? err.message : "We couldn't sign you in. Try again.");
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="mx-auto max-w-md gutter py-10 sm:py-16">
-      <p className="eyebrow">Buyer account</p>
-      <h1 className="mt-2 font-display text-display-sm font-black tracking-tight text-graphite-950">
-        Sign in
-      </h1>
-      <p className="mt-2 text-sm text-graphite-600">
-        View your orders and account. You never need to sign in just to check
-        out.
-      </p>
-
-      <form
-        onSubmit={onSubmit}
-        className="mt-7 space-y-4 border-2 border-graphite-950 bg-white p-4 sm:mt-8 sm:p-6"
-      >
+    <AuthPage
+      title="Sign in"
+      intro="See your orders on any device. You can check out without an account."
+      footer={<>New here? <Link href={`/signup${next !== "/account" ? `?next=${encodeURIComponent(next)}` : ""}`} className="text-link">Create an account</Link></>}
+    >
+      <form onSubmit={onSubmit} className="space-y-4">
         <Input
           label="Email or mobile number"
           type="text"
-          // Keeps the on-screen keyboard on the e-mail layout and stops iOS
-          // capitalising / autocorrecting the local part into a word.
           inputMode="text"
           autoComplete="username"
           autoCapitalize="none"
@@ -65,53 +57,19 @@ function LoginForm() {
           value={identifier}
           onChange={(e) => setIdentifier(e.target.value)}
         />
-        <Input
-          label="Password"
-          type="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-        <div className="text-right">
-          <Link
-            href="/forgot-password"
-            className="text-sm font-medium text-brand-700 underline-offset-2 hover:text-brand-800 hover:underline"
-          >
-            Forgot password?
-          </Link>
-        </div>
-        {error && (
-          <p className="text-sm font-medium text-red-600" role="alert">
-            {error}
-          </p>
-        )}
-        <Button type="submit" size="lg" fullWidth loading={submitting}>
-          Sign in
-        </Button>
+        <Input label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        <FormError>{error}</FormError>
+        <Button type="submit" size="lg" fullWidth loading={submitting}>Sign in</Button>
+        <p><Link href="/forgot-password" className="text-link inline-flex min-h-touch items-center">Forgot your password?</Link></p>
       </form>
-
-      <p className="mt-6 text-center text-sm text-graphite-600">
-        New here?{" "}
-        <Link
-          href={`/signup${next !== "/account" ? `?next=${encodeURIComponent(next)}` : ""}`}
-          className="font-semibold text-brand-700 underline-offset-2 hover:text-brand-800 hover:underline"
-        >
-          Create a buyer account
-        </Link>
-      </p>
-    </div>
+    </AuthPage>
   );
 }
 
 export default function LoginPage() {
   return (
     <Suspense
-      fallback={
-        <div className="mx-auto max-w-md px-4 py-16 text-sm text-graphite-600">
-          Loading…
-        </div>
-      }
+      fallback={<p className="gutter py-16">Opening…</p>}
     >
       <LoginForm />
     </Suspense>

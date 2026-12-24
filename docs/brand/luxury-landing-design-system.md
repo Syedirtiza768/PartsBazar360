@@ -1,6 +1,9 @@
 # "Atelier" — storefront design system (luxury landing + site-wide)
 
-**Last reviewed:** 2026-12-08
+**Last reviewed:** 2026-12-24
+
+> **Replaced on 2026-12-24.** The storefront and /luxury now follow [[../DESIGN_SYSTEM]], "Buyer
+> storefront". `components/atelier/` and its styles are deleted. Kept as history.
 
 Design language for the buyer storefront. It started on the TikTok luxury-brands landing page
 (`apps/buyer-marketplace/app/luxury`) and was rolled out across the storefront the same day.

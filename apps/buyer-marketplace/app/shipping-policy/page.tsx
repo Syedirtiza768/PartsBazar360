@@ -8,60 +8,37 @@ export const metadata: Metadata = {
   alternates: { canonical: absoluteUrl("/shipping-policy/") },
   title: "Shipping Policy | PartsBazar360",
   description:
-    "Shipping policy with the 2:00 PM GST cutoff, database-backed handling time, carriers, and international delivery terms.",
+    "Shipping policy with the order cutoff, handling time, carriers, and international delivery terms.",
 };
 
 export default async function ShippingPolicyPage() {
   const policy = await getShippingPolicy();
   return (
-    <div className="mx-auto max-w-3xl gutter py-8 sm:py-12">
+    <div className="mx-auto max-w-3xl gutter pb-16 pt-6 lg:pt-10">
       <header>
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-600">
-          Buyer policies
-        </p>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+        <h1 className="page-title">
           Shipping Policy
         </h1>
-        <p className="mt-2 text-sm text-graphite-600">
+        <p className="mt-2 text-graphite-700">
           Shipping information for PartsBazar360 marketplace orders.
         </p>
       </header>
-      <section className="mt-8 grid gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border-2 border-slate-950 bg-white p-5">
-          <p className="text-xs font-bold uppercase tracking-wider text-graphite-500">
-            Order cutoff
-          </p>
-          <p className="mt-2 text-xl font-black text-slate-950">
-            {policy.cutoffTime}
-          </p>
-          <p className="mt-1 text-xs text-graphite-600">{policy.timezone}</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-card">
-          <p className="text-xs font-bold uppercase tracking-wider text-graphite-500">
-            Handling time
-          </p>
-          <p className="mt-2 text-xl font-black text-slate-950">
-            {policy.handling.label}
-          </p>
-          <p className="mt-1 text-xs text-graphite-600">
-            From {policy.handling.source}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-card">
-          <p className="text-xs font-bold uppercase tracking-wider text-graphite-500">
-            Fulfillment days
-          </p>
-          <p className="mt-2 text-xl font-black text-slate-950">
-            {policy.fulfillmentDays}
-          </p>
-          <p className="mt-1 text-xs text-graphite-600">
-            Working days, excluding public holidays
-          </p>
-        </div>
-      </section>
-      <div className="mt-8 space-y-9 text-sm leading-relaxed text-graphite-700">
+      <dl className="panel mt-6 divide-y divide-slate-200 sm:grid sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        {[
+          ["Order before", policy.cutoffTime, policy.timezone],
+          ["We hand it over in", policy.handling.label, "Then the carrier's delivery time"],
+          ["We send orders", policy.fulfillmentDays, "Not on public holidays"],
+        ].map(([label, value, note]) => (
+          <div key={label} className="p-4 sm:p-5">
+            <dt className="text-sm">{label}</dt>
+            <dd className="mt-0.5 text-lg font-semibold text-graphite-950">{value}</dd>
+            <dd className="text-sm text-graphite-700">{note}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="mt-8 max-w-[68ch] space-y-8 break-words text-graphite-800">
         <section>
-          <h2 className="font-display text-lg font-black uppercase tracking-tight text-slate-950">
+          <h2 className="text-xl font-semibold text-graphite-950">
             1. Processing and handling
           </h2>
           <p className="mt-3">
@@ -71,13 +48,12 @@ export default async function ShippingPolicyPage() {
             holiday may begin processing on the next available fulfillment day.
           </p>
           <p className="mt-3">
-            The handling time shown above is the database-backed dispatch
-            estimate. It covers seller preparation and handover to the carrier;
+            The handling time shown above is an estimate. It covers seller preparation and handover to the carrier;
             it is separate from transit time.
           </p>
         </section>
         <section>
-          <h2 className="font-display text-lg font-black tracking-tight text-slate-950">
+          <h2 className="text-xl font-semibold text-graphite-950">
             2. Delivery coverage and carriers
           </h2>
           <p className="mt-3">
@@ -89,7 +65,7 @@ export default async function ShippingPolicyPage() {
           <p className="mt-3">{policy.delivery.note}</p>
         </section>
         <section>
-          <h2 className="font-display text-lg font-black tracking-tight text-slate-950">
+          <h2 className="text-xl font-semibold text-graphite-950">
             3. International orders and destination charges
           </h2>
           <p className="mt-3">
@@ -99,7 +75,7 @@ export default async function ShippingPolicyPage() {
           </p>
         </section>
         <section>
-          <h2 className="font-display text-lg font-black tracking-tight text-slate-950">
+          <h2 className="text-xl font-semibold text-graphite-950">
             4. Delivery issues
           </h2>
           <p className="mt-3">
@@ -110,21 +86,21 @@ export default async function ShippingPolicyPage() {
           </p>
         </section>
         <section>
-          <h2 className="font-display text-lg font-black tracking-tight text-slate-950">
+          <h2 className="text-xl font-semibold text-graphite-950">
             5. Related terms
           </h2>
           <p className="mt-3">
             Shipping does not change the{" "}
             <Link
               href="/return-policy"
-              className="font-semibold text-brand-600 hover:text-brand-700"
+              className="text-link"
             >
               Return Policy
             </Link>
             . For order questions, use{" "}
             <Link
               href="/support"
-              className="font-semibold text-brand-600 hover:text-brand-700"
+              className="text-link"
             >
               Customer Support
             </Link>

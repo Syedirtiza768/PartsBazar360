@@ -27,39 +27,18 @@ export default async function BlogPostPage({ params }: Props) {
     ? new Intl.DateTimeFormat("en", { dateStyle: "long" }).format(
         new Date(post.publishedAt),
       )
-    : "PartsBazar360";
+    : null;
   return (
-    <article className="mx-auto max-w-3xl gutter py-8 sm:py-12">
-      <Link
-        href="/blog"
-        className="text-sm font-semibold text-brand-600 hover:text-brand-700"
-      >
-        &lt;- All buyer guides
-      </Link>
-      <header className="mt-6">
-        <p className="text-xs font-semibold uppercase tracking-wider text-graphite-500">
-          {date}
-        </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">
-          {post.title}
-        </h1>
-        {post.excerpt && (
-          <p className="mt-4 text-lg leading-relaxed text-graphite-600">
-            {post.excerpt}
-          </p>
-        )}
-      </header>
+    <article className="mx-auto max-w-3xl gutter pb-16 pt-4 lg:pt-8">
+      <p><Link href="/blog" className="text-link inline-flex min-h-touch items-center">All guides</Link></p>
+      <h1 className="text-display-lg mt-2">{post.title}</h1>
+      {post.excerpt && <p className="mt-3 text-lg text-graphite-800">{post.excerpt}</p>}
+      {date && <p className="mt-2 text-sm text-graphite-600">{date}</p>}
       {post.coverImageUrl && (
         /* eslint-disable-next-line @next/next/no-img-element */
-        <img
-          src={post.coverImageUrl}
-          alt=""
-          className="mt-8 max-h-[28rem] w-full rounded-xl object-cover"
-        />
+        <img src={post.coverImageUrl} alt="" className="mt-6 max-h-[26rem] w-full rounded-xl object-cover" />
       )}
-      <div className="mt-8 border-t border-slate-200 pt-8">
-        <BlogBody content={post.content} />
-      </div>
+      <div className="mt-6 max-w-[68ch] break-words"><BlogBody content={post.content} /></div>
     </article>
   );
 }

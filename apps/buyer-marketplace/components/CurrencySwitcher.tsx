@@ -54,13 +54,13 @@ export function CurrencySwitcher({
         className={cn(
           "inline-flex items-center gap-1 font-semibold transition-colors",
           compact
-            ? "text-[11px] text-white hover:text-brand-200"
+            ? "text-xs text-white hover:text-brand-200"
             : "min-h-touch rounded-md border border-stone-300 bg-white px-2.5 text-sm text-graphite-800 hover:border-slate-400",
         )}
       >
         <span aria-hidden="true">¤</span>
         <span>{currency}</span>
-        <span className="text-[10px] opacity-70" aria-hidden="true">
+        <span className="text-xs opacity-70" aria-hidden="true">
           ▾
         </span>
         <span className="sr-only">Change display currency</span>
@@ -72,12 +72,12 @@ export function CurrencySwitcher({
           role="listbox"
           aria-label="Display currency"
           className={cn(
-            "absolute z-dropdown mt-1 min-w-[12rem] overflow-hidden border-2 border-graphite-950 bg-white shadow-overlay",
+            "absolute z-dropdown mt-1 min-w-[12rem] overflow-hidden border border-slate-200 bg-white shadow-overlay",
             compact ? "right-0" : "left-0",
           )}
         >
           {detectedCountry && (
-            <p className="border-b border-stone-200 px-3 py-2 text-[11px] text-graphite-600">
+            <p className="border-b border-stone-200 px-3 py-2 text-xs text-graphite-600">
               Suggested from location: {detectedCountry}
             </p>
           )}
@@ -97,7 +97,7 @@ export function CurrencySwitcher({
               {code === currency ? <span aria-hidden="true">✓</span> : null}
             </button>
           ))}
-          <p className="border-t border-stone-200 px-3 py-2 text-[11px] leading-snug text-graphite-600">
+          <p className="border-t border-stone-200 px-3 py-2 text-xs leading-snug text-graphite-600">
             Browse and pay in this currency. Stripe settles to AED for PartsBazar360.
           </p>
         </div>

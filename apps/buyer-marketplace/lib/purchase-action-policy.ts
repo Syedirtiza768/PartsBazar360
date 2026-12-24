@@ -6,7 +6,9 @@ export type PurchaseShippingStatus =
   | "AVAILABLE"
   | "UNAVAILABLE"
   | "FREIGHT_QUOTE"
-  | "REVIEW";
+  | "REVIEW"
+  /** The price request failed. Checkout asks again, so this never blocks. */
+  | "QUOTE_FAILED";
 
 export type PurchaseActionPolicy = {
   canPurchase: boolean;
@@ -36,6 +38,9 @@ type BlockingShippingStatus = Extract<
  * and asks the buyer to acknowledge unconfirmed fitment before payment.
  */
 export function selectPurchaseActionPolicy(input: {
+  /** The chosen offer is sold, or its listing contradicts itself. */
+  offerProblem?: "SOLD_OUT" | "CONFLICT" | null;
+  askHref: string;
   fitment: FitmentState | null;
   hasSelectedVehicle: boolean;
   hasExactIdentifier: boolean;
@@ -44,15 +49,28 @@ export function selectPurchaseActionPolicy(input: {
   alternativesHref: string;
   freightQuoteHref: string;
 }): PurchaseActionPolicy {
+  if (input.offerProblem) {
+    const sold = input.offerProblem === "SOLD_OUT";
+    return {
+      canPurchase: false,
+      requiresFitmentAcknowledgment: false,
+      addLabel: sold ? "Find another one" : "Ask us to check this listing",
+      buyLabel: sold ? "Find another one" : "Ask us to check this listing",
+      blockedLabel: sold ? "Find another one" : "Ask us to check this listing",
+      blockedHref: sold ? input.alternativesHref : input.askHref,
+      buyHref: null,
+      note: null,
+    };
+  }
   if (
     input.shipping === "UNAVAILABLE" ||
     input.shipping === "FREIGHT_QUOTE" ||
     input.shipping === "REVIEW"
   ) {
     const copy: Record<BlockingShippingStatus, string> = {
-      UNAVAILABLE: "Delivery is unavailable",
-      FREIGHT_QUOTE: "Request a freight quote",
-      REVIEW: "Request a shipping review",
+      UNAVAILABLE: "No delivery to this country",
+      FREIGHT_QUOTE: "Get a delivery quote",
+      REVIEW: "Get a delivery quote",
     };
     const quoteable = input.shipping !== "UNAVAILABLE";
     return {
@@ -60,7 +78,7 @@ export function selectPurchaseActionPolicy(input: {
       requiresFitmentAcknowledgment: false,
       addLabel: copy[input.shipping],
       buyLabel: copy[input.shipping],
-      blockedLabel: quoteable ? copy[input.shipping] : null,
+      blockedLabel: copy[input.shipping],
       blockedHref: quoteable ? input.freightQuoteHref : null,
       buyHref: null,
       note: null,
@@ -80,9 +98,9 @@ export function selectPurchaseActionPolicy(input: {
     return {
       canPurchase: false,
       requiresFitmentAcknowledgment: false,
-      addLabel: "Find compatible alternatives",
-      buyLabel: "Find compatible alternatives",
-      blockedLabel: "This part conflicts with your selected vehicle.",
+      addLabel: "Find one that fits",
+      buyLabel: "Find one that fits",
+      blockedLabel: "Find one that fits",
       blockedHref: input.alternativesHref,
       buyHref: null,
       note: null,
@@ -97,17 +115,15 @@ export function selectPurchaseActionPolicy(input: {
     return {
       ...buyable,
       requiresFitmentAcknowledgment: true,
-      note: "Checking compatibility with your vehicle…",
+      note: null,
     };
   }
 
   return {
     ...buyable,
     requiresFitmentAcknowledgment: true,
-    note: input.hasSelectedVehicle
-      ? "Fitment for your vehicle isn't confirmed. You'll confirm it at checkout."
-      : input.hasExactIdentifier
-        ? "Match the part number to your old part, or select your vehicle to check fitment."
-        : "Select your vehicle to check fitment before you buy.",
+    note: input.hasSelectedVehicle || input.hasExactIdentifier
+      ? null
+      : "This listing has no part number. Ask us to check it before you order.",
   };
 }

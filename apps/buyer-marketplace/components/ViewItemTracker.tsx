@@ -1,5 +1,6 @@
 "use client";
 
+import { randomId } from "@/lib/uuid";
 import { useEffect, useRef } from "react";
 import { buyerVisibleOffers } from "@/lib/format";
 import { useCurrency } from "@/lib/currency-context";
@@ -18,7 +19,7 @@ export function ViewItemTracker({ part }: { part: Part }) {
     advertisedPart.current = part.id;
     const price = ecommerceMoney(Number(offer.price));
     trackAdvertising({
-      name: "ViewContent", id: crypto.randomUUID(),
+      name: "ViewContent", id: randomId(),
       currency: offer.currency.toUpperCase(), value: price,
       items: [{ partId: part.id, offerId: offer.id, name: part.title, price, quantity: 1 }],
     });

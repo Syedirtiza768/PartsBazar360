@@ -77,7 +77,7 @@ export function SearchNumberSuggestions({
   if (suggestions.length === 0) return null;
   return (
     <div className="flex w-full flex-col items-center gap-2">
-      <p className="text-xs font-semibold uppercase tracking-wide text-graphite-600">
+      <p className="text-sm text-graphite-700">
         Listed numbers that start with {typed}
       </p>
       <ul className="flex flex-wrap items-center justify-center gap-2">
@@ -115,7 +115,7 @@ export function SearchReadAsFilter({
   params: SearchParamsShape;
 }) {
   return (
-    <p className="text-xs text-graphite-600">
+    <p className="text-sm text-graphite-700">
       Read “{words}” as the{" "}
       <span className="font-semibold text-slate-900">
         {conditionLabel(condition)}
@@ -128,7 +128,7 @@ export function SearchReadAsFilter({
           synonyms: "off",
         })}
         rel="nofollow"
-        className="font-semibold text-brand-600 hover:text-brand-700"
+        className="text-link"
       >
         Search for “{typed}” as typed
       </Link>
@@ -156,16 +156,15 @@ export function SearchReadAsVehicle({
 }) {
   const first = bestMatch ? "come first" : "come first under Best match";
   return (
-    <p className="text-xs text-graphite-600">
+    <p className="text-sm text-graphite-700">
       Read “{reading.words.join(" ")}” as{" "}
       <span className="font-semibold text-slate-900">{reading.label}</span>.
-      These are parts listed for it, by title or compatibility data; check the
-      listing before ordering.
+      These listings name it. Check the number before you order.
       {reading.yearIsPreference && reading.year
-        ? ` Listings with ${reading.year} in the title or compatibility data ${first}; the rest are for other years of the model.`
+        ? ` Listings for ${reading.year} ${first}; the rest are for other years.`
         : ""}
       {reading.preferredWords?.length
-        ? ` Listings that say ${quoteList(reading.preferredWords)} ${first}; the word is not required. Use the Genuine / Aftermarket filter to narrow by origin.`
+        ? ` Listings that say ${quoteList(reading.preferredWords)} ${first}; the word is not required. Use the Genuine or aftermarket filter to narrow it.`
         : ""}
       {asTyped && (
         <>
@@ -173,7 +172,7 @@ export function SearchReadAsVehicle({
           <Link
             href={buildHref(params, { q: reading.typed, synonyms: "off" })}
             rel="nofollow"
-            className="font-semibold text-brand-600 hover:text-brand-700"
+            className="text-link"
           >
             Search for “{reading.typed}” as typed
           </Link>
@@ -201,19 +200,19 @@ export function SearchReadAsBrand({
   const first = bestMatch ? "come first" : "come first under Best match";
   const several = reading.brands.length > 1;
   return (
-    <p className="text-xs text-graphite-600">
+    <p className="text-sm text-graphite-700">
       Read “{reading.words.join(" ")}” as the {several ? "brands" : "brand"}{" "}
       <span className="font-semibold text-slate-900">{reading.label}</span>.{" "}
       {several
         ? "These are parts listed under one of them, or naming one in the title."
         : "These are parts listed under it, or naming it in the title."}
       {reading.preferredWords?.length
-        ? ` Listings that say ${quoteList(reading.preferredWords)} ${first}; the word is not required. Use the Genuine / Aftermarket filter to narrow by origin.`
+        ? ` Listings that say ${quoteList(reading.preferredWords)} ${first}; the word is not required. Use the Genuine or aftermarket filter to narrow it.`
         : ""}{" "}
       <Link
         href={buildHref(params, { q: reading.typed, synonyms: "off" })}
         rel="nofollow"
-        className="font-semibold text-brand-600 hover:text-brand-700"
+        className="text-link"
       >
         Search for “{reading.typed}” as typed
       </Link>
@@ -241,7 +240,7 @@ export function SearchNoBrandMatch({
   const wider = reading.wider ?? [];
   const forVehicle = vehicleLabel ? ` for ${vehicleLabel}` : "";
   return (
-    <EmptyState
+    <EmptyState heading="h2"
       variant="page"
       icon={<SearchIcon />}
       title={
@@ -249,7 +248,7 @@ export function SearchNoBrandMatch({
           ? `No “${reading.part}” listed under ${reading.label}${forVehicle}`
           : `No ${reading.label} parts listed${forVehicle}`
       }
-      description="We looked at each listing's brand and title. This is what is listed more widely:"
+      description="No listing has that brand with that part. We do have:"
     >
       {wider.map((option, index) => (
         <Link
@@ -264,7 +263,7 @@ export function SearchNoBrandMatch({
         </Link>
       ))}
       <Link href={sourceHref} className={buttonClasses({ variant: "outline" })}>
-        Ask us to source it from {reading.label}
+        Ask us to find it from {reading.label}
       </Link>
     </EmptyState>
   );
@@ -286,11 +285,11 @@ export function SearchNoVehicleMatch({
 }) {
   const wider = reading.wider ?? [];
   return (
-    <EmptyState
+    <EmptyState heading="h2"
       variant="page"
       icon={<CarIcon />}
       title={`No “${reading.text}” listed for ${reading.label}`}
-      description="We looked in listing titles and compatibility data for this vehicle. The same part is listed more widely:"
+      description="No listing names this vehicle with that part. We do have:"
     >
       {wider.map((option, index) => (
         <Link
@@ -307,7 +306,7 @@ export function SearchNoVehicleMatch({
         </Link>
       ))}
       <Link href={sourceHref} className={buttonClasses({ variant: "outline" })}>
-        Ask us to source it for {reading.label}
+        Ask us to find it for {reading.label}
       </Link>
     </EmptyState>
   );
@@ -330,12 +329,12 @@ export function SearchAlsoSearched({
 }) {
   if (off) {
     return (
-      <p className="text-xs text-graphite-600">
+      <p className="text-sm text-graphite-700">
         Showing only listings that use your exact words.{" "}
         <Link
           href={buildHref(params, { synonyms: undefined })}
           rel="nofollow"
-          className="font-semibold text-brand-600 hover:text-brand-700"
+          className="text-link"
         >
           Include other names for the same part
         </Link>
@@ -344,7 +343,7 @@ export function SearchAlsoSearched({
   }
   if (synonyms.length === 0) return null;
   return (
-    <p className="text-xs text-graphite-600">
+    <p className="text-sm text-graphite-700">
       Also searched:{" "}
       {synonyms.map((entry, index) => (
         <span key={entry.term}>
@@ -359,7 +358,7 @@ export function SearchAlsoSearched({
       <Link
         href={buildHref(params, { synonyms: "off" })}
         rel="nofollow"
-        className="font-semibold text-brand-600 hover:text-brand-700"
+        className="text-link"
       >
         Use my exact words only
       </Link>
@@ -392,7 +391,7 @@ export function SearchNoMatch({
   // the reason, and saying "the words never appear together" would be wrong.
   const reason =
     withoutVehicle > 0
-      ? "No part with a compatibility entry for your vehicle matches. Many listings carry no fitment data, so the full catalog may still hold it."
+      ? "No listing that names your vehicle matches. Many listings don't name vehicles, so look in all parts too."
       : withoutFilters > 0
         ? "Nothing matches inside your current filters."
         : unknownTerms.length
@@ -404,11 +403,11 @@ export function SearchNoMatch({
     withoutVehicle > 0 || withoutFilters > 0
       ? ""
       : alternatives.length > 0
-        ? " Try one of the closest searches below, or ask us to source the part."
-        : " Check the spelling, try a part number, or ask us to source the part.";
+        ? " Try a closer search, or ask us to find it."
+        : " Check the spelling, try the number on the part, or ask us to find it.";
 
   return (
-    <EmptyState
+    <EmptyState heading="h2"
       variant="page"
       icon={inVehicleMode ? <CarIcon /> : <SearchIcon />}
       title={`No listing matches “${typed}”`}
@@ -444,7 +443,7 @@ export function SearchNoMatch({
       )}
       {alternatives.length > 0 && (
         <div className="flex w-full flex-col items-center gap-2">
-          <p className="text-xs font-semibold uppercase tracking-wide text-graphite-600">
+          <p className="text-sm text-graphite-700">
             Closest searches
           </p>
           <ul className="flex flex-wrap items-center justify-center gap-2">
@@ -463,13 +462,13 @@ export function SearchNoMatch({
         </div>
       )}
       <Link
-        href={`/support?category=GENERAL&subject=${encodeURIComponent(`Source request: ${typed}`)}`}
+        href={`/support?category=GENERAL&subject=${encodeURIComponent(`Please find: ${typed}`)}`}
         className={buttonClasses({ variant: "outline" })}
       >
-        Ask us to source “{typed}”
+        Ask us to find “{typed}”
       </Link>
       <Link href="/search" className={buttonClasses({ variant: "outline" })}>
-        Clear search &amp; filters
+        Browse all parts
       </Link>
     </EmptyState>
   );

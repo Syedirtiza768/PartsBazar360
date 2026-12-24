@@ -12,14 +12,6 @@
 export const WHATSAPP_NUMBER = "971588443114";
 export const WHATSAPP_DISPLAY = "+971 58 844 3114";
 
-/**
- * Saving claim carried over from the ad creatives ("Up to 30%–70% off"), so
- * the page still matches the ad. Shown once, as a quiet hero fact rather than
- * a banner, and stated against new dealer prices so it says what it is
- * relative to. One constant so marketing can soften it without a code hunt.
- */
-export const SAVING_FACT = { value: "Up to 70%", label: "below new dealer prices" };
-
 export interface LuxuryModel {
   /** Text on the chip. */
   label: string;
@@ -189,9 +181,6 @@ export const LUXURY_BRANDS: LuxuryBrand[] = [
   },
 ];
 
-/** Hero still when no `?brand=` is given: the Bentley burl-walnut dash. */
-export const HERO_PART_ID = "cde83d55-470b-4d25-8075-17585f59160b";
-
 /**
  * "The collection" spread, first one shown large. Chosen so no photo repeats
  * the hero or a marque-index lead (each brand's first `showcase` id). Ids must
@@ -205,69 +194,21 @@ export const COLLECTION_PART_IDS = [
   "41796722-4977-4cd6-a37f-d468306d9586", // MINI wheel cap
 ];
 
-/**
- * Full-bleed photographs: real cars in our Sharjah yard, taken from our own
- * listings. Stored as URLs (not part ids) because they are atmosphere, not
- * products, and must not vanish when the listing sells.
- */
-export const CINEMA = {
-  interior: {
-    src: "https://i.ebayimg.com/00/s/MTYwMFg5MDA=/z/TrcAAeSweJZp4hQD/$_57.JPG?set_id=8800005007",
-    alt: "Red hide rear cabin of a Bentley Flying Spur, centre armrest with chrome trim",
-  },
-  yard: {
-    src: "https://i.ebayimg.com/00/s/MTI4MFgxMjgw/z/BbUAAeSwXSNqCYUf/$_57.JPG?set_id=2",
-    alt: "A Jaguar XF at sunset in the PartsBazar360 yard in Sharjah",
-  },
-} as const;
-
-/**
- * eBay serves the same photo at several sizes. Stored listing URLs are often
- * the 400px `$_1` variant, which is soft at hero sizes; `$_57` / `s-l1600`
- * is the 1600px original.
- */
-export function largePhoto(url: string | undefined) {
-  if (!url) return url;
-  return url
-    .replace(/\$_\d+\.(jpe?g|png|webp)/i, (_m, ext: string) => `$_57.${ext}`)
-    .replace(/\/s-l\d+\.(jpe?g|png|webp)$/i, (_m, ext: string) => `/s-l1600.${ext}`);
-}
-
-/**
- * A listing title reads like a search index ("2016-2022 Bentley Continental
- * GT Leather Steering Wheel w/Controls 36A"). For captions keep the part,
- * drop the year range, the make and trailing boilerplate.
- */
-export function captionTitle(title: string, make: string) {
-  return title
-    .replace(/^\s*\d{4}(\s*-\s*\d{4})?\s+/, "")
-    .replace(new RegExp(`^${make.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+`, "i"), "")
-    .replace(/\s+OEM\s+Used\s*$/i, "")
-    .trim();
-}
-
-
-/**
- * The part grid from the ad creatives. `query` is what /search receives;
- * `icon` names an icon in @repo/ui/icons (resolved in the client component so
- * this file stays importable from server code).
- */
+/** Part searches offered for the make an ad named. */
 export const LUXURY_PART_CATEGORIES = [
-  { label: "Headlights", query: "headlight", icon: "light" },
-  { label: "Tail lights", query: "tail light", icon: "light" },
-  { label: "Bumpers", query: "bumper", icon: "body" },
-  { label: "Bonnets", query: "hood", icon: "body" },
-  { label: "Doors", query: "door", icon: "body" },
-  { label: "Mirrors", query: "mirror", icon: "mirror" },
-  { label: "Grilles", query: "grille", icon: "grille" },
-  { label: "Engines", query: "engine", icon: "engine" },
-  { label: "Gearboxes", query: "transmission", icon: "gearbox" },
-  { label: "Suspension", query: "suspension", icon: "suspension" },
-  { label: "Wheels", query: "wheel", icon: "wheel" },
-  { label: "Seats & interior", query: "seat", icon: "seat" },
+  { label: "Headlights", query: "headlight" },
+  { label: "Tail lights", query: "tail light" },
+  { label: "Bumpers", query: "bumper" },
+  { label: "Bonnets", query: "hood" },
+  { label: "Doors", query: "door" },
+  { label: "Mirrors", query: "mirror" },
+  { label: "Grilles", query: "grille" },
+  { label: "Engines", query: "engine" },
+  { label: "Gearboxes", query: "transmission" },
+  { label: "Suspension", query: "suspension" },
+  { label: "Wheels", query: "wheel" },
+  { label: "Seats & interior", query: "seat" },
 ] as const;
-
-export type LuxuryPartIcon = (typeof LUXURY_PART_CATEGORIES)[number]["icon"];
 
 /** Shown on the search link so buyers land on the brand's parts, not all makes. */
 export function luxurySearchHref(makeName: string, query: string) {
@@ -280,7 +221,6 @@ export interface LuxuryEnquiry {
   model?: string;
   year?: string;
   part?: string;
-  vin?: string;
 }
 
 /**
@@ -294,7 +234,6 @@ export function luxuryWhatsAppHref(enquiry: LuxuryEnquiry = {}) {
   const model = clean(enquiry.model);
   const year = clean(enquiry.year);
   const part = clean(enquiry.part);
-  const vin = clean(enquiry.vin).toUpperCase();
 
   const car = [year, brand, model].filter(Boolean).join(" ");
   const lines = [
@@ -306,7 +245,6 @@ export function luxuryWhatsAppHref(enquiry: LuxuryEnquiry = {}) {
           ? `Hi PartsBazar360, I need a part for my ${car}.`
           : "Hi PartsBazar360, I'm looking for a luxury car part.",
   ];
-  if (vin) lines.push(`VIN: ${vin}`);
   lines.push("I'll send a photo of the part here.");
   lines.push("(via TikTok · luxury parts page)");
 

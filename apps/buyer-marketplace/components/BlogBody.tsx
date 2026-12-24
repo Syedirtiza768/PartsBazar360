@@ -11,7 +11,7 @@ function renderInline(line: string) {
       <a
         key={link.start}
         href={link.href}
-        className="font-medium text-brand-700 underline underline-offset-2 hover:text-brand-900"
+        className="text-link"
       >
         {link.label}
       </a>,
@@ -28,24 +28,24 @@ function renderLine(line: string, index: number) {
     return <div key={index} className="h-3" aria-hidden="true" />;
   if (line.startsWith("### "))
     return (
-      <h3 key={index} className="mt-6 text-lg font-bold text-slate-950">
+      <h3 key={index} className="mt-6 text-lg font-semibold text-slate-950">
         {renderInline(line.slice(4))}
       </h3>
     );
   if (line.startsWith("## "))
     return (
-      <h2 key={index} className="mt-8 text-xl font-bold text-slate-950">
+      <h2 key={index} className="mt-8 text-xl font-semibold text-slate-950">
         {renderInline(line.slice(3))}
       </h2>
     );
   if (/^[-*] /.test(line))
     return (
-      <li key={index} className="ml-5 list-disc pl-1">
+      <li key={index} className="ms-5 list-disc ps-1">
         {renderInline(line.slice(2))}
       </li>
     );
   return (
-    <p key={index} className="leading-7 text-graphite-700">
+    <p key={index} className="text-graphite-800">
       {renderInline(line)}
     </p>
   );

@@ -1,18 +1,17 @@
 "use client";
 
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Button, buttonClasses } from "@repo/ui/button";
 import { Input, Select, Textarea } from "@repo/ui/field";
 import { Skeleton } from "@repo/ui/skeleton";
-import {
-  CheckCircleIcon,
-  MessageIcon,
-  ShieldCheckIcon,
-  ClockIcon,
-  TagIcon,
-} from "@repo/ui/icons";
+import { FormError } from "@/components/AuthPage";
+import { CountryOptions } from "@/components/CountryOptions";
+import { trackJourney } from "@/lib/journey-tracking";
+import { WHATSAPP_NUMBER } from "@/lib/luxury-campaign";
+import { takeSupportHandoff } from "@/lib/private-handoff";
+import { resolveShippingCountry } from "@/lib/shipping-destination";
 import { API_BASE_URL } from "@/lib/api";
 import { setAdvertisingCustomer, trackAdvertising, type AdvertisingEvent, type AdvertisingItem } from "@/lib/advertising";
 
@@ -25,13 +24,21 @@ interface TicketResult {
 }
 
 const CATEGORIES = [
-  { value: "FITMENT", label: "Fitment / compatibility check" },
-  { value: "ORDER_ISSUE", label: "Order issue" },
-  { value: "PAYMENT", label: "Payment" },
-  { value: "RETURNS", label: "Returns & refunds" },
-  { value: "FREIGHT_QUOTE", label: "Freight / shipping quote" },
-  { value: "GENERAL", label: "General question" },
+  { value: "FITMENT", label: "Does a part fit my vehicle?" },
+  { value: "GENERAL", label: "A question about a part" },
+  { value: "FREIGHT_QUOTE", label: "A delivery quote" },
+  { value: "ORDER_ISSUE", label: "An order" },
+  { value: "PAYMENT", label: "A payment" },
+  { value: "RETURNS", label: "A return" },
 ];
+
+const HEADINGS: Record<string, string> = {
+  FITMENT: "Check that a part fits",
+  FREIGHT_QUOTE: "Get a delivery quote",
+  ORDER_ISSUE: "Help with an order",
+  PAYMENT: "Help with a payment",
+  RETURNS: "Return a part",
+};
 
 function SupportForm() {
   const searchParams = useSearchParams();
@@ -43,14 +50,20 @@ function SupportForm() {
     customerEmail: "",
     orderId: searchParams.get("orderId") || "",
     canonicalPartId: searchParams.get("partId") || "",
-    category: searchParams.get("category") || "FITMENT",
+    category: CATEGORIES.some((entry) => entry.value === searchParams.get("category")) ? searchParams.get("category")! : "FITMENT",
     subject: searchParams.get("subject") || "",
     message: "",
     shippingCountry: "",
-    estimatedWeightKg: "",
   });
+  const [city, setCity] = useState("");
+  const sending = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
 
-  const hasContext = Boolean(form.orderId || form.canonicalPartId);
+  // What the buyer typed elsewhere arrives through this device, not the URL.
+  useEffect(() => {
+    const message = takeSupportHandoff();
+    setForm((current) => ({ ...current, ...(message ? { message } : {}), shippingCountry: current.shippingCountry || resolveShippingCountry() }));
+  }, []);
 
   const updateField =
     (field: keyof typeof form) =>
@@ -60,6 +73,8 @@ function SupportForm() {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (sending.current) return;
+    sending.current = true;
     setSubmitting(true);
     setError(null);
 
@@ -69,21 +84,21 @@ function SupportForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
+          subject: form.subject.trim() || CATEGORIES.find((entry) => entry.value === form.category)!.label,
+          message: city.trim() && form.category === "FREIGHT_QUOTE" ? `${form.message}\n\nCity: ${city.trim()}` : form.message,
+          shippingCountry: form.category === "FREIGHT_QUOTE" ? form.shippingCountry || undefined : undefined,
           source: searchParams.get("source") === "ask-part" ? "ask-part" : undefined,
           orderId: form.orderId || undefined,
           canonicalPartId: form.canonicalPartId || undefined,
-          estimatedWeightKg: form.estimatedWeightKg.trim()
-            ? Number(form.estimatedWeightKg)
-            : undefined,
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.message || "Could not create support ticket.");
+      if (!res.ok) throw new Error(data.message || "Your message wasn't sent. It's still here, so try again in a moment.");
       const ticket = data as TicketResult;
       setAdvertisingCustomer({
         email: form.customerEmail,
         name: form.customerName,
-        country: form.shippingCountry,
+        country: form.category === "FREIGHT_QUOTE" ? form.shippingCountry : undefined,
       });
       if (ticket.advertising) trackAdvertising(ticket.advertising, { once: true });
       if (ticket.advertisingContact) {
@@ -92,206 +107,93 @@ function SupportForm() {
           name: "Contact", id, contact: "seller_message", items: item ? [item] : undefined,
         });
       }
+      if (form.category === "FITMENT") trackJourney({ event: "fitment_question", from: form.canonicalPartId ? "listing" : "general" });
+      if (form.category === "FREIGHT_QUOTE") trackJourney({ event: "quote_request", quote_kind: "delivery" });
       setResult(ticket);
+      window.setTimeout(() => heading.current?.focus(), 0);
       setForm((prev) => ({ ...prev, message: "" }));
       window.scrollTo({ top: 0 });
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Could not create support ticket.");
+      setError(err instanceof Error ? err.message : "Your message wasn't sent. It's still here, so try again in a moment.");
     } finally {
+      sending.current = false;
       setSubmitting(false);
     }
   };
 
   if (result) {
     return (
-      <div className="mx-auto max-w-2xl gutter py-12 sm:py-16">
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-6 text-center sm:p-8">
-          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-            <CheckCircleIcon className="h-7 w-7" />
-          </span>
-          <h1 className="mt-4 text-xl font-bold text-slate-900 sm:text-2xl">Ticket opened</h1>
-          <p className="mt-2 text-sm leading-relaxed text-slate-600">
-            Ticket <span className="part-number font-semibold text-slate-900">{result.id}</span> is{" "}
-            {result.status.toLowerCase()} with {result.priority.toLowerCase()} priority. Our team
-            replies by email — usually within one business day.
-          </p>
-          <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <button type="button" onClick={() => setResult(null)} className={buttonClasses({ variant: "outline" })}>
-              Open another ticket
-            </button>
-            <Link href="/search" className={buttonClasses()}>
-              Back to the marketplace
-            </Link>
-          </div>
+      <div className="mx-auto max-w-2xl gutter pb-16 pt-8 lg:pt-14">
+        <h1 ref={heading} tabIndex={-1} className="page-title outline-none">We have your message</h1>
+        <p className="mt-2 text-lg text-graphite-800">We&apos;ll reply by email to <span className="break-anywhere font-semibold">{form.customerEmail}</span>.</p>
+        <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2">
+          <Link href="/search" className={buttonClasses()}>Browse parts</Link>
+          <button type="button" onClick={() => setResult(null)} className="text-link min-h-touch">Send another message</button>
         </div>
       </div>
     );
   }
 
+  const needsOrder = ["ORDER_ISSUE", "PAYMENT", "RETURNS"].includes(form.category);
+  // An order opened from its own page is known by an internal id: show its number, never the id.
+  const linkedOrder = searchParams.get("orderId");
+  const linkedSubject = searchParams.get("subject");
+
   return (
-    <div className="mx-auto max-w-5xl gutter py-8 sm:py-12">
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-10">
-        <div>
-          <header>
-            <h1 className="text-balance text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-              Get help from a human
-            </h1>
-            <p className="mt-2 max-w-xl text-sm leading-relaxed text-graphite-600 sm:text-base">
-              Compatibility checks, order issues, returns — describe it once and we route it to the
-              right seller or fulfilment owner.
-            </p>
-          </header>
+    <div className="mx-auto max-w-2xl gutter pb-16 pt-6 lg:pt-10">
+      <h1 className="page-title">{HEADINGS[form.category] ?? "How can we help?"}</h1>
+      <p className="mt-2 text-graphite-700">
+        We reply by email. For a quick question or a photo, <a href={`https://wa.me/${WHATSAPP_NUMBER}`} target="_blank" rel="noopener noreferrer" data-pb-ad="whatsapp" className="text-link">message us on WhatsApp</a>.
+      </p>
 
-          {hasContext && (
-            <div className="mt-5 flex items-start gap-3 rounded-xl border border-brand-100 bg-brand-50 px-4 py-3">
-              <TagIcon className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
-              <p className="text-sm text-brand-900">
-                This ticket is linked to{" "}
-                {form.orderId && (
-                  <>
-                    order <span className="part-number font-semibold">{form.orderId}</span>
-                  </>
-                )}
-                {form.orderId && form.canonicalPartId && " and "}
-                {form.canonicalPartId && (
-                  <>
-                    part <span className="part-number font-semibold">{form.canonicalPartId}</span>
-                  </>
-                )}
-                {" — "}we&apos;ll have the full context.
-              </p>
-            </div>
-          )}
+      <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <Select label="What is it about?" value={form.category} onChange={updateField("category")}>
+          {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+        </Select>
 
-          <form onSubmit={handleSubmit} className="mt-6 space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Input
-                label="Full name"
-                autoComplete="name"
-                required
-                value={form.customerName}
-                onChange={updateField("customerName")}
-              />
-              <Input
-                label="Email address"
-                type="email"
-                autoComplete="email"
-                required
-                value={form.customerEmail}
-                onChange={updateField("customerEmail")}
-              />
-            </div>
+        {linkedSubject ? (
+          <p className="break-words rounded-lg bg-canvas-sunk px-4 py-3" dir="auto">{form.subject}</p>
+        ) : null}
 
-            <Select label="What is this about?" value={form.category} onChange={updateField("category")}>
-              {CATEGORIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
+        {needsOrder && !linkedOrder && (
+          <Input label="Order number (optional)" hint="It's in your confirmation message" autoComplete="off" value={form.orderId} onChange={updateField("orderId")} />
+        )}
+
+        {form.category === "FREIGHT_QUOTE" && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Select label="Deliver to" value={form.shippingCountry} onChange={updateField("shippingCountry")}>
+              <option value="">Choose country</option>
+              <CountryOptions />
             </Select>
+            <Input label="City (optional)" autoComplete="address-level2" value={city} onChange={(event) => setCity(event.target.value)} />
+          </div>
+        )}
 
-            {form.category === "FREIGHT_QUOTE" && (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Input
-                  label="Shipping country"
-                  placeholder="e.g. United Arab Emirates"
-                  value={form.shippingCountry}
-                  onChange={updateField("shippingCountry")}
-                />
-                <Input
-                  label="Estimated total weight (kg)"
-                  type="number"
-                  min={0}
-                  step="0.1"
-                  inputMode="decimal"
-                  placeholder="e.g. 35"
-                  value={form.estimatedWeightKg}
-                  onChange={updateField("estimatedWeightKg")}
-                />
-              </div>
-            )}
+        <Textarea
+          label="Your message"
+          required
+          rows={6}
+          hint={form.category === "FITMENT" ? "Give the vehicle's make, model, year and engine, or its VIN. Add any number on your old part." : form.category === "RETURNS" ? "Tell us which part, and why it's going back." : undefined}
+          value={form.message}
+          onChange={updateField("message")}
+        />
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Input
-                label="Order number"
-                hint="Optional — from your confirmation email"
-                value={form.orderId}
-                onChange={updateField("orderId")}
-              />
-              <Input
-                label="Part ID"
-                hint="Optional — filled automatically from a listing"
-                value={form.canonicalPartId}
-                onChange={updateField("canonicalPartId")}
-              />
-            </div>
-
-            <Input label="Subject" required value={form.subject} onChange={updateField("subject")} />
-
-            <Textarea
-              label="How can we help?"
-              required
-              rows={6}
-              hint="For fitment checks: include year, make, model, trim, engine — or the VIN."
-              value={form.message}
-              onChange={updateField("message")}
-            />
-
-            {error && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700" role="alert">
-                {error}
-              </div>
-            )}
-
-            <Button type="submit" size="lg" fullWidth loading={submitting}>
-              Open support ticket
-            </Button>
-          </form>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input label="Email" type="email" inputMode="email" autoComplete="email" required value={form.customerEmail} onChange={updateField("customerEmail")} />
+          <Input label="Name" autoComplete="name" required value={form.customerName} onChange={updateField("customerName")} />
         </div>
 
-        <aside className="space-y-4 lg:pt-20" aria-label="What to expect">
-          {[
-            {
-              icon: <ShieldCheckIcon className="h-5 w-5 text-emerald-500" />,
-              title: "Fitment verification",
-              desc: "Send your vehicle details and the part — we check OE numbers and compatibility evidence before you commit.",
-            },
-            {
-              icon: <ClockIcon className="h-5 w-5 text-slate-400" />,
-              title: "Response time",
-              desc: "Most tickets get a first reply within one business day.",
-            },
-            {
-              icon: <MessageIcon className="h-5 w-5 text-slate-400" />,
-              title: "One thread",
-              desc: "We coordinate with sellers on your behalf, so you never chase multiple parties.",
-            },
-          ].map((item) => (
-            <div key={item.title} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4">
-              <span className="mt-0.5 shrink-0">{item.icon}</span>
-              <div>
-                <p className="text-sm font-semibold text-slate-900">{item.title}</p>
-                <p className="mt-1 text-[13px] leading-relaxed text-graphite-600">{item.desc}</p>
-              </div>
-            </div>
-          ))}
-        </aside>
-      </div>
+        <FormError>{error}</FormError>
+        <Button type="submit" size="lg" loading={submitting} className="w-full sm:w-auto sm:min-w-48">Send</Button>
+      </form>
+      <p className="mt-8 border-t border-slate-300 pt-4">Several parts at once? <Link href="/support/parts-list" className="text-link">Send a parts list</Link></p>
     </div>
   );
 }
 
 export default function SupportPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="mx-auto max-w-5xl gutter py-8 sm:py-12" aria-busy="true">
-          <Skeleton className="h-8 w-64" />
-          <Skeleton className="mt-3 h-4 w-96 max-w-full" />
-          <Skeleton className="mt-6 h-[480px] w-full max-w-2xl rounded-xl" />
-        </div>
-      }
-    >
+    <Suspense fallback={<div aria-busy="true" className="mx-auto max-w-2xl gutter py-10"><Skeleton className="h-9 w-64" /><Skeleton className="mt-6 h-96 w-full rounded-xl" /></div>}>
       <SupportForm />
     </Suspense>
   );

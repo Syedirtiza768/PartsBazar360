@@ -7,37 +7,20 @@ import { buttonClasses } from "@repo/ui/button";
 
 function CancelContent() {
   const params = useSearchParams();
-  const orderId = params.get("orderId");
-  const displayOrderNumber = params.get("displayOrderNumber") || orderId;
+  const displayOrderNumber = params.get("displayOrderNumber");
   const provider = params.get("provider") === "tamara" ? "Tamara" : "Stripe";
   const failed = params.get("reason") === "failed";
 
   return (
-    <div className="mx-auto max-w-lg gutter py-12 text-center sm:py-16">
-      <h1 className="text-balance text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-        Payment {failed ? "couldn’t be completed" : "cancelled"}
-      </h1>
-      <p className="mt-2 text-sm text-graphite-600">
-        {failed
-          ? `${provider} could not complete this payment.`
-          : `You left ${provider} before paying.`}{" "}
-        Your cart, verified phone, and delivery details are still saved
-        {orderId ? (
-          <>
-            {" "}
-            (order <span className="part-number text-slate-800">{displayOrderNumber}</span>
-            )
-          </>
-        ) : null}
-        . You can retry payment without entering them again.
+    <div className="mx-auto max-w-2xl gutter pb-16 pt-8 lg:pt-14">
+      <h1 className="page-title">{failed ? "The payment didn't go through" : "You haven't paid yet"}</h1>
+      <p className="mt-2 text-lg text-graphite-800">
+        {failed ? `${provider} couldn't take the payment.` : `You left ${provider} before paying.`} Your cart and address are still saved.
       </p>
-      <div className="mt-8 flex flex-wrap justify-center gap-3">
-        <Link href="/checkout" className={buttonClasses()}>
-          Try payment again
-        </Link>
-        <Link href="/search" className={buttonClasses({ variant: "outline" })}>
-          Browse parts
-        </Link>
+      {displayOrderNumber && <p className="mt-3">Order number <span className="part-number ltr-isolate break-anywhere font-semibold">{displayOrderNumber}</span></p>}
+      <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <Link href="/checkout" className={buttonClasses({ size: "lg" })}>Back to checkout</Link>
+        <Link href="/support?category=PAYMENT" className="text-link inline-flex min-h-touch items-center">Ask us</Link>
       </div>
     </div>
   );
@@ -47,9 +30,7 @@ export default function CheckoutCancelPage() {
   return (
     <Suspense
       fallback={
-        <div className="gutter py-16 text-center text-sm text-graphite-600">
-          Loading…
-        </div>
+        <p className="gutter py-16">Opening…</p>
       }
     >
       <CancelContent />

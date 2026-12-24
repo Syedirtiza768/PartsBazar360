@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@repo/ui/button";
 import { Select } from "@repo/ui/field";
-import { CarIcon, ShieldCheckIcon } from "@repo/ui/icons";
 import { cn } from "@repo/ui/cn";
 import { API_BASE_URL } from "@/lib/api";
 import { useGarage, type SavedVehicle } from "@/lib/garage-context";
@@ -82,11 +81,15 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T[]> {
  * Make dropdown while `/vehicles/makes` loads.
  */
 export function VehiclePicker({
-  variant = "panel",
+  bare = false,
+  goToResults = true,
   onDone,
   initialMakes,
 }: {
-  variant?: "hero" | "panel";
+  /** Without its own frame and heading, for use inside a sheet. */
+  bare?: boolean;
+  /** Offer "Show parts for this vehicle" as the main action. */
+  goToResults?: boolean;
   onDone?: (vehicle: SavedVehicle) => void;
   initialMakes?: VehicleMakeOption[];
 }) {
@@ -163,13 +166,13 @@ export function VehiclePicker({
   }, [initialMakes, loadField, setFieldLoading]);
 
   useEffect(() => {
+    const requests = aborts.current;
     loadMakes();
-    return () => {
-      aborts.current.makes?.abort();
-    };
+    return () => requests.makes?.abort();
   }, [loadMakes]);
 
   useEffect(() => {
+    const requests = aborts.current;
     setModels([]);
     setYears([]);
     setConfigs([]);
@@ -180,34 +183,36 @@ export function VehiclePicker({
       prev === "models" || prev === "years" || prev === "configs" ? null : prev,
     );
     setLoading((prev) => ({ ...prev, models: false, years: false, configs: false }));
-    aborts.current.models?.abort();
-    aborts.current.years?.abort();
-    aborts.current.configs?.abort();
+    requests.models?.abort();
+    requests.years?.abort();
+    requests.configs?.abort();
     if (!makeId) return;
     void loadField<Model>("models", `/vehicles/makes/${makeId}/models`, setModels);
-    return () => aborts.current.models?.abort();
+    return () => requests.models?.abort();
   }, [makeId, loadField]);
 
   useEffect(() => {
+    const requests = aborts.current;
     setYears([]);
     setConfigs([]);
     setYear("");
     setConfigId("");
     setErrorField((prev) => (prev === "years" || prev === "configs" ? null : prev));
     setLoading((prev) => ({ ...prev, years: false, configs: false }));
-    aborts.current.years?.abort();
-    aborts.current.configs?.abort();
+    requests.years?.abort();
+    requests.configs?.abort();
     if (!modelId) return;
     void loadField<YearOption>("years", `/vehicles/models/${modelId}/years`, setYears);
-    return () => aborts.current.years?.abort();
+    return () => requests.years?.abort();
   }, [modelId, loadField]);
 
   useEffect(() => {
+    const requests = aborts.current;
     setConfigs([]);
     setConfigId("");
     setErrorField((prev) => (prev === "configs" ? null : prev));
     setLoading((prev) => ({ ...prev, configs: false }));
-    aborts.current.configs?.abort();
+    requests.configs?.abort();
     // modelId is read from the ref: changing the model clears the year first,
     // so this effect only needs to follow the year.
     if (!year || !modelIdRef.current) return;
@@ -221,7 +226,7 @@ export function VehiclePicker({
         if (only) setConfigId(only.id);
       },
     );
-    return () => aborts.current.configs?.abort();
+    return () => requests.configs?.abort();
   }, [year, loadField]);
 
   const handleRetry = () => {
@@ -296,8 +301,8 @@ export function VehiclePicker({
     if (!vehicle) return;
     const saved = addVehicle(vehicle);
     push({
-      title: "Vehicle saved to your garage",
-      description: `${vehicle.makeName} ${vehicle.modelName} is now your active vehicle.`,
+      title: `${vehicle.makeName} ${vehicle.modelName} saved`,
+      description: "Parts are now checked against it.",
       tone: "success",
     });
     onDone?.(saved);
@@ -331,64 +336,21 @@ export function VehiclePicker({
         ? "No engines available"
         : "Select engine…";
 
-  const stepDone = "border-emerald-300 bg-emerald-50 text-emerald-700";
-  const stepActive = "border-brand-300 bg-brand-50 text-brand-700";
-  const stepIdle = "border-slate-200 bg-slate-50 text-graphite-600";
-  const stepLoading = "border-brand-200 bg-brand-50/60 text-brand-600 animate-pulse";
-
-  const steps = [
-    { n: 1, done: !!makeId, active: !makeId, loading: makesLoading },
-    { n: 2, done: !!modelId, active: !!makeId && !modelId, loading: modelsLoading },
-    { n: 3, done: !!year, active: !!modelId && !year, loading: yearsLoading },
-    { n: 4, done: !!configId, active: !!year && !configId, loading: configsLoading },
-  ];
-
   return (
     <section
-      aria-label="Select your vehicle"
+      aria-label="Choose your vehicle"
       aria-busy={makesLoading || modelsLoading || yearsLoading || configsLoading}
-      className={cn(
-        "border bg-white",
-        variant === "hero"
-          ? "border-slate-950 p-4 sm:p-5"
-          : "border-stone-300 p-5 shadow-card sm:p-6",
-      )}
+      className={cn(!bare && "panel p-4 sm:p-6")}
     >
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 font-display text-lg font-black uppercase text-slate-950">
-          <span className="flex h-9 w-9 items-center justify-center bg-signal-500 text-graphite-950">
-            <CarIcon className="h-5 w-5" />
-          </span>
-          Select your vehicle
-        </h2>
-        <div className="flex items-center gap-1" aria-hidden="true">
-          {steps.map((s) => (
-            <span
-              key={s.n}
-              className={cn(
-                "flex h-6 w-6 items-center justify-center border text-[11px] font-bold transition-colors",
-                s.done
-                  ? stepDone
-                  : s.loading
-                    ? stepLoading
-                    : s.active
-                      ? stepActive
-                      : stepIdle,
-              )}
-            >
-              {s.done ? "✓" : s.n}
-            </span>
-          ))}
-        </div>
-      </div>
+      {!bare && <h2 className="section-title">Choose your vehicle</h2>}
 
-      <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+      <div className={cn("grid grid-cols-1 gap-4 sm:grid-cols-2", !bare && "mt-4")}>
         <Select
           label="Make"
           value={makeId}
           onChange={(e) => setMakeId(e.target.value)}
           disabled={makesLoading || makes.length === 0}
-          hint={makesLoading ? "Loading makes…" : undefined}
+
         >
           <option value="">{makePlaceholder}</option>
           {makes.map((m) => (
@@ -403,13 +365,6 @@ export function VehiclePicker({
           value={modelId}
           onChange={(e) => setModelId(e.target.value)}
           disabled={!makeId || modelsLoading}
-          hint={
-            !makeId
-              ? "Choose a make first"
-              : modelsLoading
-                ? "Loading models…"
-                : undefined
-          }
         >
           <option value="">{modelPlaceholder}</option>
           {models.map((m) => (
@@ -424,13 +379,6 @@ export function VehiclePicker({
           value={year}
           onChange={(e) => setYear(e.target.value)}
           disabled={!modelId || yearsLoading}
-          hint={
-            !modelId
-              ? "Choose a model first"
-              : yearsLoading
-                ? "Loading years…"
-                : undefined
-          }
         >
           <option value="">{yearPlaceholder}</option>
           {years.map((y) => (
@@ -441,18 +389,12 @@ export function VehiclePicker({
         </Select>
 
         <Select
-          label="Engine / trim"
+          label="Engine or trim"
           value={configId}
           onChange={(e) => setConfigId(e.target.value)}
           disabled={!year || configsLoading}
           hint={
-            !year
-              ? "Choose a year first"
-              : configsLoading
-                ? "Loading engines…"
-                : configs.length > 1
-                  ? "More than one catalog entry covers this year. Pick the one that matches your vehicle."
-                  : undefined
+configs.length > 1 ? "Pick the one that matches your vehicle." : undefined
           }
         >
           <option value="">{configPlaceholder}</option>
@@ -469,30 +411,36 @@ export function VehiclePicker({
           className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
           role="alert"
         >
-          <p>Couldn&apos;t load vehicle data. Check your connection and try again.</p>
+          <p>The vehicle list didn&apos;t load.</p>
           <button
             type="button"
             onClick={handleRetry}
             className="shrink-0 font-semibold underline underline-offset-2 hover:text-red-900"
           >
-            Retry
+            Try again
           </button>
         </div>
       )}
 
-      <div className="mt-5 space-y-2.5">
-        <Button size="lg" fullWidth disabled={!complete} onClick={handleShop}>
-          Shop parts for this vehicle
-        </Button>
-        <Button variant="outline" fullWidth disabled={!complete} onClick={handleSaveOnly}>
-          Save to My Garage
+      <div className="mt-6 space-y-2.5">
+        {goToResults && (
+          <Button size="lg" fullWidth disabled={!complete} onClick={handleShop}>
+            Show parts for this vehicle
+          </Button>
+        )}
+        <Button
+          size="lg"
+          variant={goToResults ? "outline" : "primary"}
+          fullWidth
+          disabled={!complete}
+          onClick={handleSaveOnly}
+        >
+          {goToResults ? "Save vehicle only" : "Use this vehicle"}
         </Button>
       </div>
 
-      <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-graphite-600">
-        <ShieldCheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
-        Your vehicle is remembered on this device. Listings with compatibility data for it are
-        marked; most listings carry none, so confirm fit before ordering.
+      <p className="mt-4 text-sm text-graphite-600">
+        Saved on this device only. Many listings have no vehicle information, so match the part number too.
       </p>
     </section>
   );

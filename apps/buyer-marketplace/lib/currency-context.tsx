@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useHydrated } from "./use-hydrated";
 import {
   SETTLEMENT_CURRENCY,
   currencyForCountry,
@@ -135,8 +136,18 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
   return <CurrencyContext.Provider value={value}>{children}</CurrencyContext.Provider>;
 }
 
+/** What the server prints: no saved currency is known there. */
+const onServer = {
+  currency: SETTLEMENT_CURRENCY as DisplayCurrency,
+  ready: false,
+  convert: (amount: number, from?: string | null) => convertAmount(amount, from, SETTLEMENT_CURRENCY),
+  format: (amount: number | null | undefined, from?: string | null) =>
+    formatPrice(amount == null || Number.isNaN(amount) ? amount : convertAmount(amount, from, SETTLEMENT_CURRENCY), SETTLEMENT_CURRENCY),
+};
+
 export function useCurrency() {
+  const hydrated = useHydrated();
   const ctx = useContext(CurrencyContext);
   if (!ctx) throw new Error("useCurrency must be used within a CurrencyProvider");
-  return ctx;
+  return hydrated ? ctx : { ...ctx, ...onServer };
 }

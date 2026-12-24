@@ -1,15 +1,23 @@
 import Link from "next/link";
-import { ChevronRightIcon } from "@repo/ui/icons";
+import { ChevronLeftIcon, ChevronRightIcon } from "@repo/ui/icons";
 
 export interface Crumb {
   href?: string;
   label: string;
 }
 
+/** The full trail, or on a phone one link back to the level above. */
 export function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
+  const parent = crumbs.slice(0, -1).filter((crumb) => crumb.href).at(-1);
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
-      <ol className="scroll-rail items-center gap-1.5 text-sm text-graphite-600">
+      {parent?.href && (
+        <Link href={parent.href} className="-ms-1 inline-flex min-h-touch max-w-full items-center gap-1 text-sm font-medium text-graphite-700 hover:text-brand-700 sm:hidden">
+          <ChevronLeftIcon className="h-4 w-4 shrink-0 rtl:rotate-180" />
+          <span className="truncate">{parent.label}</span>
+        </Link>
+      )}
+      <ol className="scroll-rail items-center gap-1.5 text-sm text-graphite-600 max-sm:hidden">
         {crumbs.map((crumb, i) => {
           const last = i === crumbs.length - 1;
           return (

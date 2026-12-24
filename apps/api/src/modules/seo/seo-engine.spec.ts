@@ -284,6 +284,22 @@ describe('fallback hierarchy', () => {
     expect(title).toContain('A2229067103');
   });
 
+  it('does not call an aftermarket number OEM, even when it is listed as one', () => {
+    const aftermarket = makePart({
+      title: 'Meyle Brake Hose 0192030982',
+      brand: 'Meyle',
+      manufacturer: 'Meyle',
+      partSource: 'AFTERMARKET',
+      partType: 'AFTERMARKET',
+      manufacturerPartNumber: '0192030982',
+      genuineOemPartNumber: null,
+      oeNumbers: ['0192030982'],
+    });
+    expect(partH1(aftermarket)).toContain('Part No. 0192030982');
+    expect(partH1(aftermarket)).not.toMatch(/OEM/);
+    expect(partH1(makePart())).toContain('OEM 86401-12020');
+  });
+
   it('does not stutter when the brand is also the vehicle make', () => {
     const part = makePart();
     expect(partH1(part)).not.toMatch(/Toyota\s+Toyota/);

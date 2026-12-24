@@ -12,6 +12,7 @@ import {
   type MutableRefObject,
   type ReactNode,
 } from "react";
+import { useHydrated } from "./use-hydrated";
 import { useRouter } from "next/navigation";
 import {
   CONDITION_PREFERENCE_STORAGE_KEY,
@@ -212,11 +213,12 @@ export function ConditionPreferenceProvider({
 }
 
 export function useConditionPreference() {
+  const hydrated = useHydrated();
   const ctx = useContext(ConditionContext);
   if (!ctx) {
     throw new Error(
       "useConditionPreference must be used within a ConditionPreferenceProvider",
     );
   }
-  return ctx;
+  return hydrated ? ctx : { ...ctx, preference: null, ready: false };
 }

@@ -1,47 +1,33 @@
-import { Badge, type BadgeTone } from "@repo/ui/badge";
-import {
-  ShieldCheckIcon,
-  CheckIcon,
-  AlertTriangleIcon,
-  XIcon,
-  GlobeIcon,
-  HelpIcon,
-} from "@repo/ui/icons";
+import { cn } from "@repo/ui/cn";
+import { AlertTriangleIcon, CheckCircleIcon, InfoIcon, XCircleIcon } from "@repo/ui/icons";
 import { FITMENT_COPY, type FitmentState } from "@/lib/fitment";
 
-const STATE_VISUALS: Record<FitmentState, { tone: BadgeTone; icon: React.ReactNode }> = {
-  verified: { tone: "success", icon: <ShieldCheckIcon /> },
-  likely: { tone: "info", icon: <CheckIcon /> },
-  check: { tone: "warning", icon: <AlertTriangleIcon /> },
-  incompatible: { tone: "danger", icon: <XIcon /> },
-  universal: { tone: "neutral", icon: <GlobeIcon /> },
-  unknown: { tone: "outline", icon: <HelpIcon /> },
+const LOOK: Record<FitmentState, { className: string; Icon: typeof InfoIcon }> = {
+  verified: { className: "text-emerald-800", Icon: CheckCircleIcon },
+  likely: { className: "text-graphite-800", Icon: InfoIcon },
+  check: { className: "text-amber-800", Icon: AlertTriangleIcon },
+  unknown: { className: "text-amber-800", Icon: AlertTriangleIcon },
+  incompatible: { className: "text-red-700", Icon: XCircleIcon },
+  universal: { className: "text-graphite-800", Icon: InfoIcon },
 };
 
+/** The fitment line. Icon and words carry the state; colour only repeats it. */
 export function FitmentBadge({
   state,
   vehicleName,
-  size = "md",
   className,
 }: {
   state: FitmentState;
-  /** Short vehicle name for personalized copy ("Fits your BMW 7 Series"). */
+  /** "BMW 5 Series 2011". Personalises the line. */
   vehicleName?: string | null;
-  size?: "sm" | "md";
   className?: string;
 }) {
-  // Compatibility rows are already shown in the listing/PDP table. Do not
-  // add a warning-style badge for a vehicle mismatch when evidence exists.
-  if (state === "check" || state === "unknown") return null;
-
-  const visuals = STATE_VISUALS[state];
+  const { className: tone, Icon } = LOOK[state];
   const copy = FITMENT_COPY[state];
-  const label =
-    vehicleName && copy.withVehicle ? copy.withVehicle(vehicleName) : copy.label;
-
   return (
-    <Badge tone={visuals.tone} size={size} icon={visuals.icon} className={className}>
-      {label}
-    </Badge>
+    <p className={cn("flex items-start gap-1.5 text-sm font-medium", tone, className)}>
+      <Icon className="mt-0.5 h-4 w-4 shrink-0" />
+      <span className="min-w-0">{vehicleName ? copy.withVehicle(vehicleName) : copy.label}</span>
+    </p>
   );
 }

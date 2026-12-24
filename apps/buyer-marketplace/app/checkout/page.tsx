@@ -1,33 +1,31 @@
 "use client";
 
+import { randomId } from "@/lib/uuid";
 import { setAdvertisingCustomer, trackAdvertising } from "@/lib/advertising";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   getCountries,
   getCountryCallingCode,
   isValidPhoneNumber,
+  type CountryCode,
 } from "libphonenumber-js";
+import { CountryOptions } from "@/components/CountryOptions";
 import { Button, buttonClasses } from "@repo/ui/button";
 import { Input, Select, Checkbox } from "@repo/ui/field";
 import { EmptyState } from "@repo/ui/empty-state";
-import {
-  CartIcon,
-  StoreIcon,
-  TruckIcon,
-  ArrowLeftIcon,
-  ShieldCheckIcon,
-} from "@repo/ui/icons";
+import { CartIcon, CheckIcon, ChevronDownIcon } from "@repo/ui/icons";
+import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/cn";
 import { useCart, type CartItem } from "@/lib/cart-context";
 import { useGarage } from "@/lib/garage-context";
 import { useAuth } from "@/lib/auth-context";
 import { API_BASE_URL } from "@/lib/api";
-import { humanize } from "@/lib/format";
-import { partTypeFromLegacy, partTypeLabel } from "@repo/catalog-contracts";
+import { cartLineView, groupByShipment } from "@/lib/cart-line";
 import { useCurrency } from "@/lib/currency-context";
-import { convertAmount, SETTLEMENT_CURRENCY } from "@/lib/currency";
+import { leadTimeText } from "@/lib/format";
+import { convertAmount } from "@/lib/currency";
 import { CartLineFitment } from "@/components/CartLineFitment";
 import { ReturnsPolicyNote } from "@/components/ReturnsPolicyNote";
 import { OtpCodeInput } from "@/components/OtpCodeInput";
@@ -51,14 +49,13 @@ import {
 import {
   getShippingCountry,
   setShippingCountry,
-  SHIPPING_COUNTRIES,
 } from "@/lib/shipping-destination";
 import { useShippingQuote, type ShippingQuote } from "@/lib/use-shipping-quote";
 import { tamaraMarket } from "@/lib/tamara";
 import {
   codUnavailableReason,
   isPaymentProvider,
-  isUaeCountry as isUaeCountryForCod,
+  isUaeCountry,
   providerLabel,
   useCashOnDeliveryOptions,
   type PaymentProvider,
@@ -120,10 +117,10 @@ const LABELS: Record<keyof FormState, string> = {
   name: "Full name",
   email: "Email",
   phone: "Mobile number",
-  line1: "Address line 1",
+  line1: "Address",
   line2: "Address line 2",
   city: "City",
-  region: "State / emirate / province",
+  region: "State or emirate",
   country: "Country",
   postalCode: "Postal code",
 };
@@ -140,18 +137,18 @@ function validate(
 ): Partial<Record<keyof FormState, string>> {
   const errors: Partial<Record<keyof FormState, string>> = {};
   for (const field of REQUIRED) {
-    if (!form[field].trim()) errors[field] = `${LABELS[field]} is required.`;
+    if (!form[field].trim()) errors[field] = `Enter your ${LABELS[field].toLowerCase()}.`;
   }
   if (
     !CHECKOUT_OTP_BYPASS &&
     !errors.phone &&
     !isValidPhoneNumber(phoneCandidate(form.phone, phoneCountryCode))
   ) {
-    errors.phone = "Enter a valid mobile number for order updates.";
+    errors.phone = "Check the number. We send a code to it.";
   }
   if (form.email.trim() && !/^\S+@\S+\.\S+$/.test(form.email.trim())) {
     errors.email =
-      "Enter a valid email address or leave this optional field blank.";
+      "Check the email address, or leave it empty.";
   }
   return errors;
 }
@@ -186,182 +183,63 @@ function toCheckoutDraft(
   };
 }
 
-function Steps({ current }: { current: 1 | 2 }) {
-  const steps = ["Details", "Review"];
-  return (
-    <ol className="flex items-center gap-2" aria-label="Checkout progress">
-      {steps.map((label, i) => {
-        const n = (i + 1) as 1 | 2;
-        const done = n < current;
-        const active = n === current;
-        return (
-          <li key={label} className="flex items-center gap-2">
-            {i > 0 && (
-              <span
-                className="h-px w-6 bg-slate-300 sm:w-10"
-                aria-hidden="true"
-              />
-            )}
-            <span
-              aria-current={active ? "step" : undefined}
-              className={cn(
-                "flex items-center gap-2 text-sm font-medium",
-                active
-                  ? "text-brand-700"
-                  : done
-                    ? "text-emerald-700"
-                    : "text-graphite-600",
-              )}
-            >
-              <span
-                className={cn(
-                  "flex h-6 w-6 items-center justify-center rounded-full border text-xs font-bold",
-                  active
-                    ? "border-brand-600 bg-brand-600 text-white"
-                    : done
-                      ? "border-emerald-500 bg-emerald-500 text-white"
-                      : "border-slate-400 bg-white text-graphite-600",
-                )}
-              >
-                {done ? "✓" : n}
-              </span>
-              <span className="hidden sm:inline">{label}</span>
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
+const SECTION = "panel p-4 sm:p-6";
 
-/**
- * Only worth showing when every shipment quotes the same window — mixing
- * "02 to 04" and "08 to 14" into one line would misrepresent the faster one.
- */
-function commonLeadTime(quote: ShippingQuote | null): string | null {
-  const times = (quote?.sellerQuotes ?? [])
-    .map((q) => q.leadTime)
-    .filter((t): t is string => Boolean(t));
-  if (times.length === 0) return null;
-  return times.every((t) => t === times[0]) ? times[0]! : null;
-}
-
-function SummaryCard({
-  items,
-  subtotal,
-  currency,
-  shippingQuote,
-  shippingLoading,
-  shippingError,
-  paymentProvider,
-  chargeCurrency,
-  couponQuote,
-}: {
+function OrderSummary({ items, subtotal, currency, quote, quoting, coupon, open }: {
   items: CartItem[];
   subtotal: number;
   currency: string | null;
-  shippingQuote: ShippingQuote | null;
-  shippingLoading: boolean;
-  shippingError?: string | null;
-  paymentProvider: PaymentProvider;
-  chargeCurrency: string;
-  couponQuote: CouponQuote | null;
+  quote: ShippingQuote | null;
+  quoting: boolean;
+  coupon: CouponQuote | null;
+  /** Folded into one line on a phone. */
+  open?: boolean;
 }) {
-  const { format, settlementCurrency } = useCurrency();
-  const leadTime = commonLeadTime(shippingQuote);
-
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-card sm:p-5">
-      <h2 className="text-base font-bold text-slate-900">Order summary</h2>
-      <p className="mt-1 text-xs text-graphite-600">
-        {paymentProvider === "cod" ? (
-          <>Pay in cash ({chargeCurrency}) when your parts are delivered.</>
-        ) : (
-          <>
-            Charged in {chargeCurrency} via {providerLabel(paymentProvider)}.
-            Merchant settlement is {settlementCurrency}.
-          </>
-        )}
-      </p>
-      <ul className="mt-3 space-y-2.5">
-        {items.map((item) => (
-          <li key={item.id} className="flex justify-between gap-3 text-sm">
-            <span className="line-clamp-2 min-w-0 text-graphite-700">
-              {item.quantity}× {item.sellerOffer.canonicalPart?.title || "Part"}
-            </span>
-            <span className="price shrink-0 text-sm">
-              {format(
-                item.sellerOffer.price * item.quantity,
-                item.sellerOffer.currency,
-              )}
-            </span>
-          </li>
-        ))}
+  const { format } = useCurrency();
+  const count = items.reduce((sum, item) => sum + item.quantity, 0);
+  const total = quote?.available && quote.totalAmount != null ? Math.max(0, quote.totalAmount - (coupon?.discountAmount ?? 0)) : null;
+  const body = (
+    <>
+      <ul className="space-y-3">
+        {items.map((item) => {
+          const view = cartLineView(item);
+          return (
+            <li key={item.id} className="flex justify-between gap-4">
+              <span className="min-w-0">
+                <span className="block break-words" dir="auto">{item.quantity > 1 ? `${item.quantity} × ` : ""}{view.name}</span>
+                {view.number && <span className="part-number ltr-isolate break-anywhere block text-sm text-graphite-600">{view.number}</span>}
+              </span>
+              <span className="price shrink-0">{format(item.sellerOffer.price * item.quantity, item.sellerOffer.currency)}</span>
+            </li>
+          );
+        })}
       </ul>
-      <dl className="mt-4 space-y-2 border-t border-slate-100 pt-3 text-sm">
-        <div className="flex justify-between gap-3">
-          <dt className="text-graphite-600">Subtotal</dt>
-          <dd className="price text-sm">{format(subtotal, currency)}</dd>
-        </div>
-        {couponQuote && (
-          <div className="flex justify-between gap-3 text-emerald-700">
-            <dt>Coupon ({couponQuote.code})</dt>
-            <dd className="price text-sm">
-              -{format(couponQuote.discountAmount, couponQuote.currency)}
-            </dd>
-          </div>
+      <dl className="mt-4 space-y-2 border-t border-slate-200 pt-4">
+        <div className="flex justify-between gap-4"><dt>{count} {count === 1 ? "part" : "parts"}</dt><dd className="price">{format(subtotal, currency)}</dd></div>
+        {coupon && (
+          <div className="flex justify-between gap-4 text-emerald-800"><dt>Code {coupon.code}</dt><dd className="price">−{format(coupon.discountAmount, coupon.currency)}</dd></div>
         )}
-        <div className="flex justify-between gap-3">
-          <dt className="text-graphite-600">Shipping</dt>
-          <dd className="text-right text-graphite-600">
-            {shippingLoading
-              ? "Calculating…"
-              : shippingQuote
-                ? shippingQuote.available && shippingQuote.shippingTotal != null
-                  ? format(
-                      shippingQuote.shippingTotal,
-                      shippingQuote.currency || SETTLEMENT_CURRENCY,
-                    )
-                  : "Delivery unavailable"
-                : "Enter country to estimate"}
-          </dd>
+        <div className="flex justify-between gap-4">
+          <dt>Delivery</dt>
+          <dd className="price">{quoting ? "Getting the price…" : quote?.available && quote.shippingTotal != null ? format(quote.shippingTotal, quote.currency) : quote ? "By quote" : "Choose a country"}</dd>
         </div>
-        {leadTime && (
-          <div className="flex justify-between gap-3">
-            <dt className="text-graphite-600">Est. delivery</dt>
-            <dd className="text-right text-graphite-600">{leadTime}</dd>
-          </div>
-        )}
-        {shippingQuote?.available && shippingQuote.totalAmount != null && (
-          <div className="flex justify-between gap-3 border-t border-slate-100 pt-2">
-            <dt className="font-semibold text-slate-900">Estimated total</dt>
-            <dd className="price text-sm">
-              {format(
-                Math.max(
-                  0,
-                  shippingQuote.totalAmount -
-                    (couponQuote?.discountAmount ?? 0),
-                ),
-                shippingQuote.currency ||
-                  couponQuote?.currency ||
-                  SETTLEMENT_CURRENCY,
-              )}
-            </dd>
-          </div>
+        {total !== null && (
+          <div className="flex items-baseline justify-between gap-4 border-t border-slate-200 pt-3 text-lg font-semibold"><dt>Total</dt><dd className="price text-xl">{format(total, quote!.currency)}</dd></div>
         )}
       </dl>
-      {shippingError && !shippingQuote && (
-        <p className="mt-2 text-xs text-amber-700" role="status">
-          {shippingError}
-        </p>
-      )}
-      <p className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-graphite-600">
-        <TruckIcon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-        Shipping is calculated in AED, then converted into your selected charge
-        currency.
-      </p>
-      <ReturnsPolicyNote className="mt-2" />
-    </div>
+      <ReturnsPolicyNote className="mt-4" />
+    </>
+  );
+  if (open) return <div className={SECTION}><h2 className="mb-4 text-lg font-semibold">Your order</h2>{body}</div>;
+  return (
+    <details className="panel group">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2 px-4 [&::-webkit-details-marker]:hidden">
+        <span className="font-semibold">Your order, {count} {count === 1 ? "part" : "parts"}</span>
+        <ChevronDownIcon className="h-4 w-4 transition-transform group-open:rotate-180" />
+        <span className="price ms-auto text-lg">{total !== null ? format(total, quote!.currency) : format(subtotal, currency)}</span>
+      </summary>
+      <div className="border-t border-slate-200 p-4">{body}</div>
+    </details>
   );
 }
 
@@ -370,13 +248,12 @@ export default function CheckoutPage() {
 }
 
 function CheckoutContent() {
-  const { cart, subtotal } = useCart();
+  const { cart, subtotal, status: cartStatus, refresh: refreshCart } = useCart();
   const { vehicles } = useGarage();
   const { user, authHeaders } = useAuth();
   const {
     format,
     currency: displayCurrency,
-    settlementCurrency,
     ready: currencyReady,
   } = useCurrency();
 
@@ -391,6 +268,8 @@ function CheckoutContent() {
     new Set(),
   );
   const [validationLoading, setValidationLoading] = useState(false);
+  const [askToConfirm, setAskToConfirm] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [paymentProvider, setPaymentProvider] =
     useState<PaymentProvider>("stripe");
   const codOptions = useCashOnDeliveryOptions();
@@ -413,7 +292,9 @@ function CheckoutContent() {
   const [phoneVerified, setPhoneVerified] = useState(false);
   const [maskedPhone, setMaskedPhone] = useState<string | null>(null);
   const [accountExists, setAccountExists] = useState(false);
-  const [phoneCountryCode, setPhoneCountryCode] = useState("+971");
+  const [phoneCountry, setPhoneCountry] = useState<CountryCode>("AE");
+  // Several countries share a dial code, so the choice is kept as a country.
+  const phoneCountryCode = `+${getCountryCallingCode(phoneCountry)}`;
   const [otpCode, setOtpCode] = useState("");
   const [otpSending, setOtpSending] = useState(false);
   const [otpResending, setOtpResending] = useState(false);
@@ -471,7 +352,7 @@ function CheckoutContent() {
     form.country,
     payableCurrency === "AED" ? payableTotal : null,
   );
-  const codOffered = codOptions.enabled && isUaeCountryForCod(form.country);
+  const codOffered = codOptions.enabled && isUaeCountry(form.country);
   // Moving the delivery outside the UAE takes COD off the table.
   useEffect(() => {
     if (paymentProvider === "cod" && !codOffered) {
@@ -497,8 +378,7 @@ function CheckoutContent() {
     shippingBlocked ||
     validationLoading ||
     !checkoutValidation ||
-    checkoutValidation.blockingLineIds.length > 0 ||
-    missingAcknowledgmentIds.length > 0;
+    checkoutValidation.blockingLineIds.length > 0;
 
   useEffect(() => {
     if (
@@ -599,7 +479,7 @@ function CheckoutContent() {
       .then(({ checkoutSessionId: sessionId, otpRequired: requiresOtp, advertising }) => {
         if (advertising) trackAdvertising(advertising, { once: true });
         if (cancelled) return;
-        const key = crypto.randomUUID();
+        const key = randomId();
         const nextOtpRequired = requiresOtp ?? !CHECKOUT_OTP_BYPASS;
         setCheckoutSessionId(sessionId);
         setIdempotencyKey(key);
@@ -655,6 +535,7 @@ function CheckoutContent() {
     }, 450);
     return () => window.clearTimeout(timer);
   }, [
+    couponCode,
     accountExists,
     acknowledgedLineIds,
     cart.id,
@@ -672,17 +553,7 @@ function CheckoutContent() {
     if (form.country.trim()) setShippingCountry(form.country);
   }, [form.country]);
 
-  const sellerGroups = useMemo(() => {
-    const groups = new Map<string, { name: string; items: CartItem[] }>();
-    for (const item of items) {
-      const key = item.sellerOffer.shipmentLabel || "Shipment";
-      const name = key;
-      const group = groups.get(key) ?? { name, items: [] };
-      group.items.push(item);
-      groups.set(key, group);
-    }
-    return [...groups.values()];
-  }, [items]);
+  const shipments = groupByShipment(items);
 
   const setField =
     (field: keyof FormState) =>
@@ -756,38 +627,12 @@ function CheckoutContent() {
     // Re-quote only when the selected charge currency changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkoutCurrency]);
-  const goToReview = async (e: FormEvent) => {
-    e.preventDefault();
-    const nextErrors = validate(form, phoneCountryCode);
-    if (otpRequired && !phoneVerified)
-      nextErrors.phone = "Verify this mobile number to continue.";
-    if (paymentProvider === "tamara" && !tamaraMarket(form.country)) {
-      nextErrors.country =
-        "Tamara is available for UAE and Saudi Arabia deliveries.";
-    }
-    if (paymentProvider === "cod" && codReason) {
-      nextErrors.country = codReason;
-    }
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) {
-      window.requestAnimationFrame(() => {
-        const firstInvalid = document.querySelector<HTMLElement>(
-          '[aria-invalid="true"]',
-        );
-        firstInvalid?.focus();
-        firstInvalid?.scrollIntoView({ behavior: "smooth", block: "center" });
-      });
-      return;
-    }
-
-    if (!cart.id || !checkoutSessionId) {
-      setServerError("Checkout session is unavailable. Refresh and try again.");
-      return;
-    }
-
+  /** Asks the server to check stock, fit, delivery and price for this order. */
+  const runValidation = async (): Promise<boolean> => {
+    if (!cart.id || !checkoutSessionId) return false;
     const savedReview = loadCheckoutState(cart.id)?.draft;
     setValidationLoading(true);
-    setServerError(null);
+    setValidationError(null);
     setCheckoutValidation(null);
     setAcknowledgedLineIds(new Set());
     try {
@@ -832,20 +677,64 @@ function CheckoutContent() {
           ),
         ),
       );
-      setStep(2);
-      void trackCheckoutEvent("delivery_completed", checkoutSessionId);
-      window.scrollTo({ top: 0 });
+      return true;
     } catch (error) {
       setCheckoutValidation(null);
       setAcknowledgedLineIds(new Set());
-      setServerError(
+      setValidationError(
         error instanceof Error
           ? error.message
-          : "Could not validate this order. Review the details and try again.",
+          : "We couldn't check this order. Try again.",
       );
+      return false;
     } finally {
       setValidationLoading(false);
     }
+  };
+
+
+  // A new vehicle, code or a failed attempt makes the last check out of date.
+  // Check again without sending the buyer back to the first step.
+  useEffect(() => {
+    if (step !== 2 || checkoutValidation || validationLoading || validationError || submitting || couponLoading) return;
+    void runValidation();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, checkoutValidation, validationLoading, validationError, submitting, couponLoading]);
+
+  const goToReview = async (e: FormEvent) => {
+    e.preventDefault();
+    const nextErrors = validate(form, phoneCountryCode);
+    if (otpRequired && !phoneVerified)
+      nextErrors.phone = "Confirm this number first.";
+    if (paymentProvider === "tamara" && !tamaraMarket(form.country)) {
+      nextErrors.country =
+        "Tamara works for deliveries in the UAE and Saudi Arabia only.";
+    }
+    if (paymentProvider === "cod" && codReason) {
+      nextErrors.country = codReason;
+    }
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      window.requestAnimationFrame(() => {
+        const firstInvalid = document.querySelector<HTMLElement>(
+          '[aria-invalid="true"]',
+        );
+        firstInvalid?.focus();
+        firstInvalid?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+      return;
+    }
+
+    if (!cart.id || !checkoutSessionId) {
+      setServerError("Checkout didn't start. Reload the page and try again.");
+      return;
+    }
+
+    setServerError(null);
+    if (!(await runValidation())) return;
+    setStep(2);
+    void trackCheckoutEvent("delivery_completed", checkoutSessionId);
+    window.scrollTo({ top: 0 });
   };
 
   const placeOrder = async () => {
@@ -857,8 +746,8 @@ function CheckoutContent() {
     ) {
       setServerError(
         otpRequired
-          ? "Verify your phone before placing the order."
-          : "Enter your phone number before placing the order.",
+          ? "Confirm your mobile number first."
+          : "Enter your mobile number first.",
       );
       return;
     }
@@ -871,7 +760,7 @@ function CheckoutContent() {
       missingAcknowledgmentIds.length > 0
     ) {
       setServerError(
-        "Resolve the item checks below before continuing to payment.",
+        "One of your parts needs your attention first.",
       );
       return;
     }
@@ -1055,6 +944,11 @@ function CheckoutContent() {
   };
 
   const handlePlaceOrderClick = () => {
+    if (missingAcknowledgmentIds.length > 0) {
+      setAskToConfirm(true);
+      document.querySelector<HTMLInputElement>(`[data-confirm="${missingAcknowledgmentIds[0]}"] input`)?.focus();
+      return;
+    }
     void placeOrder();
   };
 
@@ -1086,532 +980,299 @@ function CheckoutContent() {
 
   if (items.length === 0) {
     return (
-      <div className="mx-auto max-w-2xl gutter py-16">
-        <EmptyState
-          variant="page"
-          icon={<CartIcon />}
-          title="Nothing to check out"
-          description="Your cart is empty. Add parts first, then come back here."
-        >
-          <Link href="/search" className={buttonClasses()}>
-            Browse parts
-          </Link>
-        </EmptyState>
+      <div className="mx-auto max-w-wide gutter pb-10 pt-4 lg:pb-16 lg:pt-10">
+        <h1 className="page-title">Checkout</h1>
+        <div className="mt-6">
+          {cartStatus === "loading" ? (
+            <div role="status" aria-label="Opening your order"><Skeleton className="h-48 w-full rounded-xl" /></div>
+          ) : cartStatus === "error" ? (
+            <EmptyState heading="h2" variant="page" icon={<CartIcon />} title="Your order didn't open" description="Your parts are still saved. Try again in a moment.">
+              <Button onClick={() => void refreshCart()}>Try again</Button>
+            </EmptyState>
+          ) : (
+            <EmptyState heading="h2" variant="page" icon={<CartIcon />} title="Your cart is empty" description="Add a part, then come back here.">
+              <Link href="/search" className={buttonClasses()}>Browse parts</Link>
+            </EmptyState>
+          )}
+        </div>
       </div>
     );
   }
 
+  const summary = { items, subtotal, currency, quote: shippingQuote, quoting: shippingLoading, coupon: couponQuote };
+  const payable = format(payableTotal, payableCurrency);
+  const quoteHref = `/support?category=FREIGHT_QUOTE&subject=${encodeURIComponent("Delivery quote for my order")}`;
+  const payOptions: Array<{ value: PaymentProvider; title: string; note: string; off: boolean }> = [
+    { value: "stripe", title: "Card", note: "You pay on Stripe's page. We don't see your card number.", off: false },
+    ...(codOffered ? [{ value: "cod" as const, title: "Cash on delivery", note: codReason ?? "Pay the courier in cash.", off: Boolean(codReason) }] : []),
+    {
+      value: "tamara",
+      title: "Tamara",
+      note: selectedTamaraMarket ? `Pay in parts, in ${selectedTamaraMarket.currency}.` : "For deliveries in the UAE and Saudi Arabia.",
+      off: !selectedTamaraMarket,
+    },
+  ];
+  // The UAE has no postal codes, and its city field covers the emirate.
+  const noPostcodes = isUaeCountry(form.country);
+  const blockedLines = checkoutValidation?.blockingLineIds.length ?? 0;
+  const alert = (text: string) => <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 font-medium text-red-800">{text}</p>;
+
   return (
-    <div className="mx-auto max-w-content gutter py-8 sm:py-10">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-          Checkout
-        </h1>
-        <Steps current={step} />
-      </div>
+    <div className="mx-auto max-w-wide gutter pb-10 pt-4 lg:pb-16 lg:pt-10">
+      <h1 className="page-title">{step === 1 ? "Checkout" : "Check your order"}</h1>
+      <p className="mt-1 text-graphite-700">
+        {step === 1 ? "Step 1 of 2. You don't need an account." : "Step 2 of 2."}
+      </p>
 
-      <details className="mt-4 rounded-xl border border-slate-200 bg-white lg:hidden">
-        <summary className="flex min-h-touch cursor-pointer items-center justify-between px-4 py-3 text-sm font-bold text-slate-900">
-          <span>
-            Order summary ·{" "}
-            {items.reduce((sum, item) => sum + item.quantity, 0)} items
-          </span>
-          <span>{format(payableTotal, payableCurrency)}</span>
-        </summary>
-        <div className="border-t border-slate-100">
-          <SummaryCard
-            items={items}
-            subtotal={subtotal}
-            currency={currency}
-            shippingQuote={shippingQuote}
-            shippingLoading={shippingLoading}
-            shippingError={shippingError}
-            paymentProvider={paymentProvider}
-            chargeCurrency={checkoutCurrency}
-            couponQuote={couponQuote}
-          />
-        </div>
-      </details>
+      <div className="mt-4 lg:hidden"><OrderSummary {...summary} /></div>
 
-      <div className="mt-6 grid grid-cols-1 items-start gap-8 lg:grid-cols-[1fr_340px]">
+      <div className="mt-4 grid grid-cols-1 items-start gap-6 lg:mt-6 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-10">
         {step === 1 ? (
-          <form onSubmit={goToReview} noValidate className="space-y-6">
-            <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-card sm:p-6">
-              <h2 className="text-base font-semibold text-slate-900">
-                Mobile number
-              </h2>
-              <p className="mt-1 text-sm text-graphite-600">
-                {!otpRequired
-                  ? "Enter your mobile number to continue."
-                  : "Continue securely — no account or password required."}
+          <form onSubmit={goToReview} noValidate className="space-y-4">
+            <section aria-labelledby="phone-heading" className={SECTION}>
+              <h2 id="phone-heading" className="text-lg font-semibold">Mobile number</h2>
+              <p className="mt-1 text-graphite-700">
+                {otpRequired ? "We text you a code to confirm it. The courier uses this number too." : "The courier uses this number."}
               </p>
-              <div className="mt-4 grid grid-cols-[minmax(128px,0.65fr)_minmax(0,1fr)] items-start gap-2 sm:grid-cols-[180px_1fr]">
-                <Select
-                  label="Country code"
-                  value={phoneCountryCode}
-                  disabled={phoneVerified && otpRequired}
-                  onChange={(event) => setPhoneCountryCode(event.target.value)}
-                >
-                  {PHONE_COUNTRY_OPTIONS.map(
-                    ({ code, dialCode, flag, name }) => (
-                      <option key={code} value={dialCode}>
-                        {flag} {name} ({dialCode})
-                      </option>
-                    ),
-                  )}
-                </Select>
-                <Input
-                  label="Mobile number"
-                  autoComplete="tel"
-                  type="tel"
-                  inputMode="tel"
-                  required
-                  disabled={phoneVerified && otpRequired}
-                  hint="Choose a country code or enter a full international number; formatting is recorded as entered"
-                  value={form.phone}
-                  onChange={setField("phone")}
-                  error={errors.phone}
-                />
-              </div>
               {otpRequired && phoneVerified ? (
-                <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
-                  <span className="font-semibold">Verified {maskedPhone}</span>
+                <p className="mt-3 flex flex-wrap items-center gap-x-4">
+                  <span className="inline-flex items-center gap-2 font-medium text-emerald-800"><CheckIcon className="h-5 w-5" />{maskedPhone} confirmed</span>
                   <button
                     type="button"
                     onClick={() => {
                       setPhoneVerified(false);
                       setShowOtpPanel(false);
                       setOtpCode("");
-                      if (checkoutSessionId)
-                        saveCheckoutToken(checkoutSessionId, "");
+                      if (checkoutSessionId) saveCheckoutToken(checkoutSessionId, "");
                     }}
-                    className="font-semibold underline underline-offset-2"
+                    className="text-link min-h-touch"
                   >
                     Change
                   </button>
-                </div>
-              ) : otpRequired && showOtpPanel ? (
-                <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <p className="text-sm text-graphite-700">
-                    We sent a 6-digit code to{" "}
-                    <span className="font-semibold text-slate-900">
-                      {maskedPhone}
-                    </span>
-                    .
-                  </p>
-                  <div className="mt-4">
-                    <OtpCodeInput
-                      value={otpCode}
-                      onChange={setOtpCode}
-                      disabled={otpVerifying}
-                      error={otpError}
-                    />
+                </p>
+              ) : showOtpPanel && otpRequired ? (
+                <div className="mt-3">
+                  <p>Enter the 6 digits we sent to <span className="ltr-isolate font-semibold">{maskedPhone}</span>.</p>
+                  <div className="mt-3">
+                    <OtpCodeInput value={otpCode} onChange={setOtpCode} disabled={otpVerifying} error={otpError} />
                   </div>
-                  <div className="mt-4 flex items-center justify-between text-xs">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowOtpPanel(false);
-                        setOtpCode("");
-                        setOtpError(null);
-                      }}
-                      className="font-semibold text-brand-700"
-                    >
+                  <p role="status" className="text-graphite-700">{otpVerifying ? "Checking the code…" : ""}</p>
+                  <p className="mt-1 flex flex-wrap gap-x-6">
+                    <button type="button" onClick={handleResendOtp} disabled={otpResending || otpCooldown > 0} className="text-link min-h-touch disabled:text-graphite-600 disabled:no-underline">
+                      {otpResending ? "Sending…" : otpCooldown > 0 ? `New code in ${otpCooldown} seconds` : "Send a new code"}
+                    </button>
+                    <button type="button" onClick={() => { setShowOtpPanel(false); setOtpCode(""); setOtpError(null); }} className="text-link min-h-touch">
                       Change number
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleResendOtp}
-                      disabled={otpResending || otpCooldown > 0}
-                      className="font-semibold text-brand-700 disabled:text-graphite-400"
-                    >
-                      {otpResending
-                        ? "Sending…"
-                        : otpCooldown > 0
-                          ? `Resend in 00:${String(otpCooldown).padStart(2, "0")}`
-                          : "Resend code"}
-                    </button>
-                  </div>
-                  {otpVerifying && (
-                    <p
-                      className="mt-3 text-xs font-medium text-brand-700"
-                      role="status"
-                    >
-                      Verifying…
-                    </p>
-                  )}
+                  </p>
                 </div>
-              ) : otpRequired ? (
-                <Button
-                  type="button"
-                  size="lg"
-                  fullWidth
-                  className="mt-4 sm:w-auto"
-                  loading={otpSending}
-                  disabled={!checkoutReady || !checkoutSessionId}
-                  onClick={() => void startPhoneVerification()}
-                >
-                  Continue securely
-                </Button>
-              ) : null}
+              ) : (
+                <>
+                  <div className="mt-3 grid items-start gap-3 sm:grid-cols-[14rem_minmax(0,1fr)]">
+                    <Select label="Country code" value={phoneCountry} onChange={(event) => setPhoneCountry(event.target.value as CountryCode)}>
+                      {PHONE_COUNTRY_OPTIONS.map(({ code, dialCode, name }) => <option key={code} value={code}>{name} ({dialCode})</option>)}
+                    </Select>
+                    <Input
+                      label="Mobile number"
+                      autoComplete="tel-national"
+                      type="tel"
+                      inputMode="tel"
+                      required
+                      value={form.phone}
+                      onChange={setField("phone")}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && otpRequired) {
+                          event.preventDefault();
+                          void startPhoneVerification();
+                        }
+                      }}
+                      error={errors.phone}
+                    />
+                  </div>
+                  {otpError && <p role="alert" className="mt-2 font-medium text-red-700">{otpError}</p>}
+                  {otpRequired && (
+                    <Button type="button" size="lg" className="mt-4 w-full sm:w-auto" loading={otpSending} disabled={!checkoutReady || !checkoutSessionId} onClick={() => void startPhoneVerification()}>
+                      Text me a code
+                    </Button>
+                  )}
+                </>
+              )}
             </section>
 
             {phoneVerified && (
-              <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-card sm:p-6">
-                <h2 className="text-base font-semibold text-slate-900">
-                  Delivery contact
-                </h2>
-                <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                  <Input
-                    label="Full name"
-                    autoComplete="name"
-                    required
-                    value={form.name}
-                    onChange={setField("name")}
-                    error={errors.name}
-                  />
-                  <Input
-                    label="Email"
-                    type="email"
-                    inputMode="email"
-                    autoComplete="email"
-                    hint="Optional — for receipts and delivery updates"
-                    value={form.email}
-                    onChange={setField("email")}
-                    error={errors.email}
-                  />
-                </div>
-              </section>
-            )}
-
-            {phoneVerified && (
               <>
-                <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-card sm:p-6">
-                  <h2 className="text-base font-semibold text-slate-900">
-                    Shipping address
-                  </h2>
-                  <div className="mt-4 grid grid-cols-1 gap-4">
-                    <Input
-                      label="Address line 1"
-                      autoComplete="address-line1"
-                      required
-                      value={form.line1}
-                      onChange={setField("line1")}
-                      error={errors.line1}
-                    />
-                    <Input
-                      label="Address line 2"
-                      autoComplete="address-line2"
-                      hint="Apartment, suite, unit — optional"
-                      value={form.line2}
-                      onChange={setField("line2")}
-                    />
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                      <Input
-                        label="City"
-                        autoComplete="address-level2"
-                        required
-                        value={form.city}
-                        onChange={setField("city")}
-                        error={errors.city}
-                      />
-                      <Input
-                        label="State / emirate / province"
-                        autoComplete="address-level1"
-                        value={form.region}
-                        onChange={setField("region")}
-                      />
-                      <Input
-                        label="Postal code"
-                        autoComplete="postal-code"
-                        value={form.postalCode}
-                        onChange={setField("postalCode")}
-                      />
-                      <Select
-                        label="Country"
-                        required
-                        value={form.country}
-                        onChange={setField("country")}
-                        hint="Choose the country where this delivery address is located. Shipping is recalculated when it changes."
-                        error={errors.country}
-                      >
-                        <option value="" disabled>
-                          Select country
-                        </option>
-                        {SHIPPING_COUNTRIES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </Select>
+                <section aria-labelledby="address-heading" className={SECTION}>
+                  <h2 id="address-heading" className="text-lg font-semibold">Delivery address</h2>
+                  <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                    <Input label="Full name" autoComplete="name" required value={form.name} onChange={setField("name")} error={errors.name} />
+                    <Input label="Email (optional)" type="email" inputMode="email" autoComplete="email" hint="For your receipt" value={form.email} onChange={setField("email")} error={errors.email} />
+                    <Select label="Country" required value={form.country} onChange={setField("country")} error={errors.country} autoComplete="country-name">
+                      <option value="" disabled>Choose country</option>
+                      <CountryOptions />
+                    </Select>
+                    <Input label={noPostcodes ? "City or emirate" : "City"} autoComplete="address-level2" required value={form.city} onChange={setField("city")} error={errors.city} />
+                    <div className="sm:col-span-2">
+                      <Input label="Address" autoComplete="address-line1" required value={form.line1} onChange={setField("line1")} error={errors.line1} hint="Street and building" />
                     </div>
+                    <div className="sm:col-span-2">
+                      <Input label="Flat, office or landmark (optional)" autoComplete="address-line2" value={form.line2} onChange={setField("line2")} />
+                    </div>
+                    {(!noPostcodes || form.region) && <Input label="State or province (optional)" autoComplete="address-level1" value={form.region} onChange={setField("region")} />}
+                    {(!noPostcodes || form.postalCode) && <Input label="Postal code (optional)" autoComplete="postal-code" value={form.postalCode} onChange={setField("postalCode")} />}
                   </div>
                 </section>
 
-                <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-card sm:p-6">
-                  <h2 className="text-base font-semibold text-slate-900">
-                    Payment
-                  </h2>
-                  <div
-                    className={cn(
-                      "mt-3 grid gap-3",
-                      codOffered ? "sm:grid-cols-3" : "sm:grid-cols-2",
-                    )}
-                  >
-                    {(
-                      [
-                        ...(codOffered
-                          ? ([
-                              [
-                                "cod",
-                                "Cash on delivery",
-                                codReason ??
-                                  "Pay the courier in cash when your parts arrive. UAE only.",
-                              ],
-                            ] as const)
-                          : []),
-                        ["stripe", "Card", "Pay securely with Stripe"],
-                        ["tamara", "Tamara", "Split your payment with Tamara"],
-                      ] as const
-                    ).map(([value, title, description]) => (
-                      <label
-                        key={value}
-                        className={cn(
-                          "flex min-h-touch cursor-pointer items-start gap-3 rounded-xl border p-3",
-                          paymentProvider === value
-                            ? "border-brand-600 bg-brand-50"
-                            : "border-slate-200 bg-white",
-                          value === "cod" && codReason && "opacity-60",
-                        )}
-                      >
+                <fieldset className={SECTION}>
+                  <legend className="float-start w-full text-lg font-semibold text-graphite-950">How you pay</legend>
+                  <div className="clear-both divide-y divide-slate-200 pt-1">
+                    {payOptions.map((option) => (
+                      <label key={option.value} className={cn("flex min-h-16 items-center gap-3 py-3", option.off ? "text-graphite-600" : "cursor-pointer")}>
                         <input
                           type="radio"
                           name="paymentProvider"
-                          value={value}
-                          disabled={value === "cod" && Boolean(codReason)}
-                          checked={paymentProvider === value}
+                          value={option.value}
+                          disabled={option.off}
+                          checked={paymentProvider === option.value}
                           onChange={() => {
-                            setPaymentProvider(value);
+                            setPaymentProvider(option.value);
                             setCheckoutValidation(null);
                             setAcknowledgedLineIds(new Set());
                           }}
-                          className="mt-1"
+                          className="h-5 w-5 shrink-0 accent-[#075c60]"
                         />
                         <span>
-                          <span className="block text-sm font-semibold text-slate-900">
-                            {title}
-                          </span>
-                          <span className="mt-0.5 block text-xs text-graphite-600">
-                            {description}
-                          </span>
+                          <span className={cn("block font-semibold", !option.off && "text-graphite-950")}>{option.title}</span>
+                          <span className="block text-sm text-graphite-700">{option.note}</span>
                         </span>
                       </label>
                     ))}
                   </div>
-                  {paymentProvider === "tamara" && (
-                    <p className="mt-2 text-xs text-graphite-600">
-                      Available for UAE orders in AED and Saudi Arabia orders in
-                      SAR.
-                    </p>
-                  )}
-                </section>
-
-                {/*
-              Reverse-stacked on phones: the forward action sits above the
-              back link so the thumb lands on "Review order", and both keep a
-              full 44px target instead of sharing one cramped row.
-            */}
-                <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <Link
-                    href="/cart"
-                    className="inline-flex min-h-touch items-center justify-center gap-1.5 text-sm font-medium text-graphite-600 transition-colors hover:text-graphite-800 sm:justify-start"
-                  >
-                    <ArrowLeftIcon className="h-4 w-4" />
-                    Back to cart
-                  </Link>
-                  <Button
-                    type="submit"
-                    size="lg"
-                    fullWidth
-                    className="sm:w-auto"
-                  >
-                    Review order
-                  </Button>
-                </div>
+                </fieldset>
               </>
             )}
+
+            {serverError && alert(serverError)}
+            {validationError && alert(validationError)}
+            {phoneVerified && <Button type="submit" size="lg" fullWidth loading={validationLoading} className="sm:w-auto sm:min-w-64">Check my order</Button>}
+            <p><Link href="/cart" className="text-link inline-flex min-h-touch items-center">Back to cart</Link></p>
           </form>
         ) : (
-          <div className="space-y-6">
-            <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-card sm:p-6">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold text-slate-900">
-                    Shipping to
-                  </h2>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                    {form.name}
-                    <br />
-                    {form.line1}
-                    {form.line2 ? <>, {form.line2}</> : null}
-                    <br />
-                    {[form.city, form.postalCode]
-                      .filter(Boolean)
-                      .join(" ")}, {form.country}
-                    <br />
-                    <span className="text-graphite-600">{form.phone}</span>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setStep(1)}
-                  className="shrink-0 text-sm font-semibold text-brand-600 transition-colors hover:text-brand-700"
-                >
-                  Edit
-                </button>
+          <div className="space-y-4">
+            <section aria-labelledby="to-heading" className={cn(SECTION, "flex items-start justify-between gap-4")}>
+              <div className="min-w-0">
+                <h2 id="to-heading" className="text-lg font-semibold">Delivery and payment</h2>
+                <address className="mt-2 break-words not-italic text-graphite-800">
+                  {form.name}<br />
+                  {[form.line1, form.line2].filter(Boolean).join(", ")}<br />
+                  {[form.city, form.region, form.postalCode].filter(Boolean).join(", ")}, {form.country}<br />
+                  <span className="ltr-isolate">{form.phone}</span>
+                </address>
+                <p className="mt-2 text-graphite-800">
+                  {paymentProvider === "cod" ? "Cash on delivery" : paymentProvider === "tamara" ? "Tamara" : "Card"}
+                </p>
               </div>
+              <button type="button" onClick={() => setStep(1)} className="text-link min-h-touch shrink-0">Change</button>
             </section>
 
-            {sellerGroups.map((group) => (
-              <section
-                key={group.name}
-                className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card"
-                aria-label={`Shipment from ${group.name}`}
-              >
-                <header className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-3 sm:px-5">
-                  <p className="flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-900">
-                    <StoreIcon className="h-4 w-4 shrink-0 text-slate-400" />
-                    <span className="truncate">{group.name}</span>
-                  </p>
-                  <p className="flex shrink-0 items-center gap-1.5 text-xs text-graphite-600">
-                    <TruckIcon className="h-3.5 w-3.5" />
-                    Separate shipment
-                  </p>
-                </header>
-                <ul className="divide-y divide-slate-100">
-                  {group.items.map((item) => {
-                    const decision = checkoutValidation?.lines.find(
-                      (line) => line.cartItemId === item.id,
-                    );
-                    const acknowledged = acknowledgedLineIds.has(item.id);
-                    return (
-                      <li
-                        key={item.id}
-                        className="flex items-start justify-between gap-3 px-4 py-3.5 sm:gap-4 sm:px-5"
-                      >
-                        <div className="min-w-0 space-y-2">
-                          <div>
-                            <p className="line-clamp-2 text-sm font-medium text-slate-800">
-                              {item.quantity}×{" "}
-                              {item.sellerOffer.canonicalPart?.title || "Part"}
-                            </p>
-                            <p className="mt-0.5 text-xs text-graphite-600">
-                              {(() => {
-                                const c = humanize(
-                                  item.sellerOffer.condition || "",
-                                );
-                                const pt = partTypeFromLegacy(
-                                  item.sellerOffer.partSource ||
-                                    item.sellerOffer.canonicalPart?.partSource,
-                                  item.sellerOffer.partType ||
-                                    item.sellerOffer.canonicalPart?.partType,
-                                );
-                                return (
-                                  [
-                                    partTypeLabel(pt),
-                                    pt !== "GENUINE_OEM" ? c : null,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" · ") || null
-                                );
-                              })()}
-                            </p>
+            {shipments.map((group) => {
+              const delivery = shippingQuote?.sellerQuotes.find((entry) => entry.shipmentLabel === group.name);
+              return (
+                <section key={group.name} aria-label={group.name} className="panel">
+                  <header className="flex flex-wrap items-baseline justify-between gap-x-4 border-b border-slate-200 px-4 py-3 sm:px-6">
+                    <h2 className="text-base font-semibold">{shipments.length > 1 ? group.name : "Your parts"}</h2>
+                    {delivery && (
+                      <p className="text-sm text-graphite-700">
+                        {delivery.available && !delivery.requiresFreightQuote
+                          ? [`Delivery ${format(delivery.amount, shippingQuote?.currency)}`, leadTimeText(delivery.leadTime)].filter(Boolean).join(", ")
+                          : "Delivery by quote"}
+                      </p>
+                    )}
+                  </header>
+                  <ul className="divide-y divide-slate-200">
+                    {group.items.map((item) => {
+                      const view = cartLineView(item);
+                      const decision = checkoutValidation?.lines.find((line) => line.cartItemId === item.id);
+                      return (
+                        <li key={item.id} className="px-4 py-4 sm:px-6">
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="min-w-0">
+                              <h3 className="break-words font-semibold leading-snug" dir="auto">{item.quantity > 1 ? `${item.quantity} × ` : ""}{view.name}</h3>
+                              {view.number && <p className="part-number ltr-isolate break-anywhere mt-0.5 text-sm">{view.number}</p>}
+                              {view.summary && <p className="mt-0.5 text-sm text-graphite-700">{view.summary}</p>}
+                            </div>
+                            <span className="price shrink-0">{format(item.sellerOffer.price * item.quantity, item.sellerOffer.currency)}</span>
                           </div>
-                          <CartLineFitment
-                            cartId={cart.id ?? undefined}
-                            itemId={item.id}
-                            partId={item.sellerOffer.canonicalPart?.id}
-                            intendedVehicleConfigId={
-                              item.intendedVehicleConfigId
-                            }
-                            fitmentStatus={decision?.fitmentStatus}
-                            onChanged={() => {
-                              setCheckoutValidation(null);
-                              setAcknowledgedLineIds(new Set());
-                            }}
-                          />
-                          {decision?.requiresAcknowledgment && (
-                            <Checkbox
-                              checked={acknowledged}
-                              onChange={(event) =>
-                                setAcknowledgedLineIds((current) => {
-                                  const next = new Set(current);
-                                  if (event.target.checked) next.add(item.id);
-                                  else next.delete(item.id);
-                                  return next;
-                                })
-                              }
-                              label={
-                                decision.fitmentStatus === "NO_VEHICLE"
-                                  ? "I checked the part number or intended use and want to continue without a vehicle match."
-                                  : "I understand fitment is not confirmed for this vehicle and still want this item."
-                              }
-                              description="This acknowledgment applies only to this cart item."
+                          <div className="mt-2">
+                            <CartLineFitment
+                              cartId={cart.id ?? undefined}
+                              itemId={item.id}
+                              partId={item.sellerOffer.canonicalPart?.id}
+                              intendedVehicleConfigId={item.intendedVehicleConfigId}
+                              fitmentStatus={decision?.fitmentStatus}
+                              onChanged={() => {
+                                setCheckoutValidation(null);
+                                setAcknowledgedLineIds(new Set());
+                              }}
                             />
+                          </div>
+                          {decision?.requiresAcknowledgment && (
+                            <div data-confirm={item.id} className={cn("mt-2 rounded-lg border bg-canvas p-3", askToConfirm && !acknowledgedLineIds.has(item.id) ? "border-red-600" : "border-transparent")}>
+                              <Checkbox
+                                checked={acknowledgedLineIds.has(item.id)}
+                                onChange={(event) =>
+                                  setAcknowledgedLineIds((current) => {
+                                    const next = new Set(current);
+                                    if (event.target.checked) next.add(item.id);
+                                    else next.delete(item.id);
+                                    return next;
+                                  })
+                                }
+                                label={view.number ? `${view.number} matches the number on my part` : "I checked that this is the right part"}
+                              />
+                              {askToConfirm && !acknowledgedLineIds.has(item.id) && <p role="alert" className="mt-1 text-sm font-medium text-red-700">Tick this box to go on.</p>}
+                            </div>
                           )}
                           {decision?.blockingReason && (
-                            <p
-                              className="text-xs font-medium text-red-700"
-                              role="alert"
-                            >
+                            <p role="alert" className="mt-2 font-medium text-red-700">
                               {decision.blockingReason === "FITMENT_CONFLICT"
-                                ? "This item conflicts with its selected vehicle. Change the vehicle or remove the item."
-                                : decision.blockingReason ===
-                                    "INSUFFICIENT_STOCK"
-                                  ? "There is not enough stock for this quantity. Update or remove this item."
-                                  : decision.blockingReason ===
-                                      "ITEM_UNAVAILABLE"
-                                    ? "This offer is no longer available. Remove it to continue."
-                                    : decision.shippingStatus ===
-                                        "REQUIRES_QUOTE"
-                                      ? "This shipment needs a freight quote before payment."
-                                      : decision.shippingStatus ===
-                                          "NEEDS_REVIEW"
-                                        ? "This item needs a shipping specialist review before payment."
-                                        : "Delivery is not available for this item and destination."}
+                                ? "This part doesn't fit the vehicle you chose. Change the vehicle, or remove the part from your cart."
+                                : decision.blockingReason === "INSUFFICIENT_STOCK" && item.quantity > 1
+                                  ? "There are fewer in stock than you asked for. Change the quantity in your cart."
+                                  : decision.blockingReason === "ITEM_UNAVAILABLE" || decision.blockingReason === "INSUFFICIENT_STOCK"
+                                    ? "This part has just sold. Remove it from your cart to go on."
+                                    : decision.shippingStatus === "REQUIRES_QUOTE" || decision.shippingStatus === "NEEDS_REVIEW"
+                                      ? "This part needs a delivery quote before you order."
+                                      : `We don't deliver this part to ${form.country}.`}
+                              <Link href="/cart" className="text-link mt-1 flex min-h-touch w-fit items-center">Change your cart</Link>
                             </p>
                           )}
-                        </div>
-                        <span className="price shrink-0 text-sm">
-                          {format(
-                            item.sellerOffer.price * item.quantity,
-                            item.sellerOffer.currency,
-                          )}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            ))}
-            <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-card sm:p-6">
-              <h2 className="text-base font-semibold text-slate-900">
-                Coupon code
-              </h2>
-              <p className="mt-1 text-sm text-graphite-600">
-                Enter your coupon code to apply its discount before payment.
-              </p>
-              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-start">
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              );
+            })}
+
+            <details className="panel group" open={Boolean(couponQuote || couponError) || undefined}>
+              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between px-4 font-semibold sm:px-6 [&::-webkit-details-marker]:hidden">
+                {couponQuote ? `Code ${couponQuote.code} takes off ${format(couponQuote.discountAmount, couponQuote.currency)}` : "I have a discount code"}
+                <ChevronDownIcon className="h-4 w-4 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="flex flex-col gap-3 px-4 pb-4 sm:flex-row sm:items-end sm:px-6">
                 <Input
-                  label="Coupon code"
+                  label="Discount code"
                   autoComplete="off"
                   value={couponCode}
                   onChange={(event) => {
                     setCouponCode(event.target.value);
-                    setCouponQuote(null);
                     setCouponError(null);
-                    setCheckoutValidation(null);
-                    setAcknowledgedLineIds(new Set());
+                    // Only a code that was in use changes the order.
+                    if (couponQuote) {
+                      setCouponQuote(null);
+                      setCheckoutValidation(null);
+                      setAcknowledgedLineIds(new Set());
+                    }
                   }}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
@@ -1621,253 +1282,46 @@ function CheckoutContent() {
                   }}
                   error={couponError || undefined}
                 />
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="shrink-0 sm:mt-1"
-                  loading={couponLoading}
-                  disabled={!couponCode.trim()}
-                  onClick={() => void applyCoupon()}
-                >
-                  Apply coupon
+                <Button type="button" variant="outline" className="shrink-0" loading={couponLoading} disabled={!couponCode.trim()} onClick={() => void applyCoupon()}>
+                  Use code
                 </Button>
               </div>
-              {couponQuote && (
-                <p
-                  className="mt-3 text-sm font-semibold text-emerald-700"
-                  role="status"
-                >
-                  {couponQuote.code} applied — {couponQuote.discountPercent}%
-                  off your item subtotal.
-                </p>
-              )}
-            </section>
+            </details>
 
-            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-card">
-              <h2 className="text-sm font-semibold text-slate-900">
-                Fitment review
-              </h2>
-              <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                Vehicle selection is stored per item, so a mixed cart keeps each
-                part&apos;s own intended vehicle. The active garage vehicle is
-                never applied to every line automatically.
+            {serverError && alert(serverError)}
+            {validationError && alert(validationError)}
+            {shippingError && !shippingQuote && alert("The delivery price isn't loading. Try again in a moment.")}
+            {(freightSellers.length > 0 || unsupportedShipments.length > 0) && !shippingLoading && (
+              <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950">
+                We need to price this delivery ourselves before you pay. <Link href={quoteHref} className="font-semibold underline underline-offset-4">Get a delivery quote</Link>
               </p>
-              {checkoutValidation?.blockingLineIds.length ? (
-                <p
-                  className="mt-2 text-sm font-medium text-red-700"
-                  role="alert"
-                >
-                  Resolve the item and delivery blocks shown above before
-                  paying.
-                </p>
-              ) : missingAcknowledgmentIds.length > 0 ? (
-                <p className="mt-2 text-sm text-amber-800" role="status">
-                  Acknowledge the {missingAcknowledgmentIds.length} item
-                  {missingAcknowledgmentIds.length === 1 ? "" : "s"} whose
-                  fitment is not confirmed to continue.
-                </p>
-              ) : checkoutValidation ? (
-                <p
-                  className="mt-2 text-sm font-medium text-emerald-700"
-                  role="status"
-                >
-                  Every item has a confirmed fitment or an item-specific
-                  acknowledgment.
-                </p>
+            )}
+
+            {/* On a phone the order button stays at the bottom of the screen. */}
+            <div className="max-lg:-gutter max-lg:sticky max-lg:bottom-0 max-lg:z-sticky max-lg:border-t max-lg:border-slate-300 max-lg:bg-canvas-raised max-lg:gutter max-lg:pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] max-lg:pt-2">
+              {validationError ? (
+                <Button size="lg" fullWidth className="sm:w-auto sm:min-w-64" loading={validationLoading} onClick={() => void runValidation()}>Check again</Button>
               ) : (
-                <p className="mt-2 text-sm text-amber-800" role="status">
-                  Review this order again to refresh its server-side decisions.
-                </p>
-              )}
-            </section>
-
-            {serverError && (
-              <div
-                className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
-                role="alert"
-              >
-                {serverError}
-              </div>
-            )}
-
-            {shippingError && step === 2 && (
-              <div
-                className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
-                role="status"
-              >
-                {shippingError}
-              </div>
-            )}
-
-            {shippingQuote && step === 2 && (
-              <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-card sm:p-6">
-                <h2 className="text-base font-semibold text-slate-900">
-                  Shipping estimate
-                </h2>
-                <p className="mt-1 text-sm text-graphite-600">
-                  Estimated for {shippingQuote.destinationCountry}, split per
-                  seller shipment.
-                </p>
-                <ul className="mt-4 space-y-2 text-sm">
-                  {shippingQuote.sellerQuotes.map((quote) => (
-                    <li
-                      key={quote.shipmentNumber}
-                      className="flex items-start justify-between gap-3"
-                    >
-                      <span className="min-w-0 text-graphite-700">
-                        <span className="block">{quote.shipmentLabel}</span>
-                        {quote.leadTime && !quote.requiresFreightQuote && (
-                          <span className="mt-0.5 flex items-center gap-1 text-xs text-graphite-500">
-                            <TruckIcon className="h-3 w-3 shrink-0" />
-                            Est. delivery: {quote.leadTime}
-                          </span>
-                        )}
-                      </span>
-                      <span className="price shrink-0">
-                        {quote.requiresFreightQuote
-                          ? "Freight quote required"
-                          : quote.available
-                            ? format(quote.amount, shippingQuote.currency)
-                            : "Unavailable"}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                {freightSellers.length > 0 && (
-                  /* Checkout rejects these server-side, so warn here rather than
-                     letting the buyer discover it on the Pay button. */
-                  <div
-                    className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
-                    role="status"
-                  >
-                    <p className="font-semibold">
-                      This order needs a freight quote
-                    </p>
-                    <p className="mt-1">
-                      {freightSellers.length === 1
-                        ? `${freightSellers[0]!.shipmentLabel} exceeds courier limits`
-                        : `${freightSellers.length} shipments exceed courier limits`}
-                      , so we price them manually instead of charging an
-                      automatic rate.{" "}
-                      <Link
-                        href={`/support?category=FREIGHT_QUOTE&subject=${encodeURIComponent("Freight quote request")}`}
-                        className="font-semibold underline underline-offset-2"
-                      >
-                        Request a freight quote
-                      </Link>{" "}
-                      and we&apos;ll come back with a price.
-                    </p>
-                  </div>
-                )}
-                {unsupportedShipments.length > 0 && (
-                  <div
-                    className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
-                    role="status"
-                  >
-                    <p className="font-semibold">Delivery needs confirmation</p>
-                    <p className="mt-1">
-                      {unsupportedShipments.some(
-                        (shipment) =>
-                          shipment.availabilityReason ===
-                          "SPECIAL_HANDLING_REVIEW",
-                      )
-                        ? "One or more items need a specialist shipping review. Request a shipping quote before ordering."
-                        : "We don't have a priced delivery service for this destination. Request a shipping quote before ordering."}
-                    </p>
-                    <Link
-                      href={`/support?category=FREIGHT_QUOTE&subject=${encodeURIComponent("Shipping quote request")}`}
-                      className="mt-2 inline-flex font-semibold underline underline-offset-2"
-                    >
-                      Request a shipping quote
-                    </Link>
-                  </div>
-                )}
-              </section>
-            )}
-
-            <>
-              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <button
-                  type="button"
-                  onClick={() => setStep(1)}
-                  className="inline-flex min-h-touch items-center justify-center gap-1.5 text-sm font-medium text-graphite-600 transition-colors hover:text-graphite-800 sm:justify-start"
-                >
-                  <ArrowLeftIcon className="h-4 w-4" />
-                  Back to details
-                </button>
-                <Button
-                  size="lg"
-                  onClick={handlePlaceOrderClick}
-                  loading={submitting || validationLoading}
-                  disabled={checkoutBlocked}
-                  fullWidth
-                  className="sm:w-auto"
-                >
-                  {/* The full label runs to three lines in a 288px button, so
-                        phones get the amount and desktops get the full sentence. */}
-                  <span className="sm:hidden">
-                    {shippingBlocked
-                      ? "Delivery quote required"
-                      : !checkoutValidation ||
-                          checkoutValidation.blockingLineIds.length > 0
-                        ? "Resolve item checks"
-                        : missingAcknowledgmentIds.length > 0
-                          ? "Acknowledge fitment"
-                          : paymentProvider === "cod"
-                            ? `Place order (cash on delivery)`
-                            : `Pay ${format(payableTotal, payableCurrency)}`}
-                  </span>
-                  <span className="hidden sm:inline">
-                    {shippingBlocked
-                      ? "Confirm delivery before paying"
-                      : !checkoutValidation ||
-                          checkoutValidation.blockingLineIds.length > 0
-                        ? "Resolve item checks before paying"
-                        : missingAcknowledgmentIds.length > 0
-                          ? "Acknowledge each fitment warning to continue"
-                          : paymentProvider === "cod"
-                            ? `Place order — pay ${format(payableTotal, payableCurrency)} on delivery`
-                            : `Pay with ${providerLabel(paymentProvider)} — ${format(payableTotal, payableCurrency)}`}
-                  </span>
+                <Button size="lg" fullWidth className="sm:w-auto sm:min-w-64" onClick={handlePlaceOrderClick} loading={submitting || validationLoading} disabled={checkoutBlocked}>
+                  {blockedLines > 0
+                    ? "Fix the part above first"
+                    : shippingBlocked
+                      ? shippingLoading ? "Getting the delivery price…" : "Delivery quote needed"
+                      : paymentProvider === "cod"
+                          ? `Order now, pay ${payable} in cash`
+                          : `Pay ${payable}`}
                 </Button>
-              </div>
-
-              <p className="flex items-start gap-2 text-xs leading-relaxed text-graphite-600">
-                <ShieldCheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
-                {paymentProvider === "cod" ? (
-                  <>
-                    Your order is confirmed straight away. Pay the courier in
-                    cash ({checkoutCurrency}) when it is delivered; we will
-                    call or message you before delivery.
-                  </>
-                ) : (
-                  <>
-                    You&apos;ll be redirected to {providerLabel(paymentProvider)}{" "}
-                    and charged in {checkoutCurrency}. Payment details stay with
-                    the provider; PartsBazar360 settles in {settlementCurrency}.
-                  </>
-                )}
-              </p>
-            </>
+              )}
+            </div>
+            <p className="text-sm text-graphite-700">
+              {paymentProvider === "cod"
+                ? "We call or message you before delivery."
+                : `${providerLabel(paymentProvider)} opens next, and you pay in ${checkoutCurrency}.`}
+            </p>
           </div>
         )}
 
-        <aside
-          className="hidden lg:sticky lg:top-28 lg:block"
-          aria-label="Order summary"
-        >
-          <SummaryCard
-            items={items}
-            subtotal={subtotal}
-            currency={currency}
-            shippingQuote={shippingQuote}
-            shippingLoading={shippingLoading}
-            shippingError={shippingError}
-            paymentProvider={paymentProvider}
-            chargeCurrency={checkoutCurrency}
-            couponQuote={couponQuote}
-          />
-        </aside>
+        <aside aria-label="Your order" className="hidden lg:sticky lg:top-36 lg:block"><OrderSummary {...summary} open /></aside>
       </div>
     </div>
   );

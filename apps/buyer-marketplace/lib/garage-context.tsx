@@ -1,5 +1,6 @@
 "use client";
 
+import { randomId } from "@/lib/uuid";
 import {
   createContext,
   useCallback,
@@ -9,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useHydrated } from "./use-hydrated";
 
 /**
  * Device-local garage. There is no buyer authentication yet (the server
@@ -97,7 +99,7 @@ export function GarageProvider({ children }: { children: ReactNode }) {
       }
       const saved: SavedVehicle = {
         ...vehicle,
-        id: crypto.randomUUID(),
+        id: randomId(),
         addedAt: new Date().toISOString(),
       };
       persist({ vehicles: [saved, ...state.vehicles], activeId: saved.id });
@@ -155,9 +157,10 @@ export function GarageProvider({ children }: { children: ReactNode }) {
 }
 
 export function useGarage() {
+  const hydrated = useHydrated();
   const ctx = useContext(GarageContext);
   if (!ctx) throw new Error("useGarage must be used within a GarageProvider");
-  return ctx;
+  return hydrated ? ctx : { ...ctx, vehicles: [], activeVehicle: null, ready: false };
 }
 
 /** "BMW 7 Series (F01/F02)" or the nickname when set. */

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeftIcon, ChevronRightIcon, XIcon, SearchIcon } from "@repo/ui/icons";
+import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "@repo/ui/icons";
 import { cn } from "@repo/ui/cn";
 import { useBodyScrollLock } from "@repo/ui/use-body-scroll-lock";
 import { useFocusTrap } from "@repo/ui/use-focus-trap";
@@ -11,7 +11,9 @@ const IMG_PROXY_BASE = process.env.NEXT_PUBLIC_IMG_PROXY_BASE || "/img-proxy/";
 
 function fullSizeUrl(src: string): string {
   if (!src.startsWith("http")) return src;
-  const upgraded = src.replace(/\/s-l\d+\.(jpg|jpeg|png|webp)$/i, "/s-l1600.$1");
+  const upgraded = src
+    .replace(/\/s-l\d+\.(jpg|jpeg|png|webp)$/i, "/s-l1600.$1")
+    .replace(/(i\.ebayimg\.com\/.*\/)\$_\d+\.(?=jpe?g|png|webp)/i, (_all, path: string) => `${path}$_57.`);
   return `${IMG_PROXY_BASE}?url=${upgraded}`;
 }
 
@@ -40,7 +42,8 @@ function isSvgUrl(url: string): boolean {
 }
 
 /**
- * Product gallery: main stage with tap-to-zoom lightbox, thumbnail strip,
+ * Product gallery: a strip of photos that follows the finger, edge to edge on
+ * a phone, with tap-to-zoom lightbox, thumbnails
  * and keyboard navigation (arrows in the lightbox, Escape to close).
  */
 export function ImageGallery({
@@ -70,7 +73,18 @@ export function ImageGallery({
 
   const [index, setIndex] = useState(0);
   const [lightbox, setLightbox] = useState(false);
+  // On a slow phone a strip of 16 small photos delays the large one, so only
+  // the first few load with the page and the rest follow it.
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (document.readyState === "complete") { setLoaded(true); return; }
+    const done = () => setLoaded(true);
+    window.addEventListener("load", done, { once: true });
+    return () => window.removeEventListener("load", done);
+  }, []);
   const lightboxRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const touchX = useRef<number | null>(null);
 
   const clamped = Math.min(index, Math.max(0, uniqueImages.length - 1));
   const active = hasImages ? uniqueImages[clamped] : undefined;
@@ -82,6 +96,14 @@ export function ImageGallery({
     },
     [uniqueImages.length],
   );
+
+  // The strip follows the chosen photo (thumbnail, arrow, lightbox). A swipe
+  // works the other way round: onScroll reads the photo it settled on.
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track || Math.round(track.scrollLeft / track.clientWidth) === clamped) return;
+    track.scrollTo({ left: clamped * track.clientWidth, behavior: "instant" });
+  }, [clamped]);
 
   // Shared hooks rather than a local `body.style.overflow = "hidden"`, which
   // iOS Safari ignores for the document scroller: the page kept scrolling
@@ -103,41 +125,58 @@ export function ImageGallery({
   return (
     <div>
       {/* Main stage */}
-      <div className="group relative aspect-square overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <PartImage src={active} alt={imageAlt || title} className="object-contain p-4" priority imageSize={1600} />
-
-        {hasImages && (
-          <>
-            <button
-              type="button"
-              onClick={() => setLightbox(true)}
-              aria-label="Zoom image"
-              className="absolute inset-0 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
-            />
-            <span className="pointer-events-none absolute bottom-3 left-3 hidden items-center gap-1.5 rounded-full bg-graphite-950/70 px-3 py-1.5 text-xs font-medium text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 [@media(hover:hover)]:inline-flex">
-              <SearchIcon className="h-3.5 w-3.5" /> Click to zoom
-            </span>
-            <span className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-graphite-950/70 px-2.5 py-1 text-xs font-medium tabular-nums text-white">
-              {clamped + 1} / {uniqueImages.length}
-            </span>
-          </>
+      <div className="group relative aspect-[4/3] overflow-hidden border-slate-200 bg-white max-sm:-gutter max-sm:border-y sm:rounded-xl sm:border lg:aspect-[8/7]">
+        {hasImages ? (
+          <div
+            ref={trackRef}
+            dir="ltr"
+            className="no-scrollbar flex h-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain"
+            onScroll={(event) => {
+              const track = event.currentTarget;
+              const at = track.scrollLeft / track.clientWidth;
+              // Only once it has settled on a photo, not halfway between two.
+              if (Math.abs(at - Math.round(at)) < 0.02) setIndex(Math.round(at));
+            }}
+          >
+            {uniqueImages.map((image, i) => (
+              // Only the photo on screen exists for a keyboard or screen reader.
+              <div key={image} aria-hidden={i === clamped ? undefined : true} className="relative h-full w-full shrink-0 snap-center snap-always">
+                {(i === clamped || (loaded && Math.abs(i - clamped) <= 1)) && (
+                  <PartImage src={image} alt={i === clamped ? imageAlt || title : ""} className="object-contain p-2 sm:p-4" priority={i === 0} imageSize={1600} sizes="(max-width: 1023px) 100vw, 720px" />
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLightbox(true)}
+                  aria-label="Enlarge photo"
+                  tabIndex={i === clamped ? 0 : -1}
+                  className="absolute inset-0 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
+                />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <PartImage src={undefined} alt={imageAlt || title} className="object-contain p-4" priority imageSize={1600} sizes="(max-width: 1023px) 100vw, 720px" />
         )}
 
         {uniqueImages.length > 1 && (
           <>
+            <span dir="ltr" className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-graphite-950/80 px-2.5 py-1 text-xs font-medium tabular-nums text-white">
+              {clamped + 1} / {uniqueImages.length}
+            </span>
+            {/* A phone has the swipe and the thumbnails. */}
             <button
               type="button"
               onClick={() => step(-1)}
-              aria-label="Previous image"
-              className="absolute left-2 top-1/2 flex touch-target -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-graphite-700 shadow-card transition-all hover:bg-white hover:text-slate-900 sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100"
+              aria-label="Previous photo"
+              className="absolute left-2 top-1/2 hidden touch-target -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-graphite-700 transition-all hover:bg-white hover:text-slate-900 lg:flex"
             >
               <ChevronLeftIcon className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={() => step(1)}
-              aria-label="Next image"
-              className="absolute right-2 top-1/2 flex touch-target -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-graphite-700 shadow-card transition-all hover:bg-white hover:text-slate-900 sm:opacity-0 sm:focus-visible:opacity-100 sm:group-hover:opacity-100"
+              aria-label="Next photo"
+              className="absolute right-2 top-1/2 hidden touch-target -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-graphite-700 transition-all hover:bg-white hover:text-slate-900 lg:flex"
             >
               <ChevronRightIcon className="h-4 w-4" />
             </button>
@@ -145,41 +184,29 @@ export function ImageGallery({
         )}
       </div>
 
-      {/* Thumbnails — skip the active image so the main stage and strip never
-          show the same photo side-by-side (the active one is already hero-sized). */}
       {uniqueImages.length > 1 && (
-        <div
-          className="scroll-rail mt-3 gap-2.5 pb-1"
-          role="group"
-          aria-label="Image thumbnails"
-        >
-          {uniqueImages
-            .filter((_, i) => i !== clamped)
-            .slice(0, 15)
-            .map((img) => {
-              // `i` is the filtered index; we need the original index for setIndex.
-              const originalIndex = uniqueImages.indexOf(img);
-              return (
-                <button
-                  key={img + originalIndex}
-                  type="button"
-                  onClick={() => setIndex(originalIndex)}
-                  aria-label={`View image ${originalIndex + 1} of ${uniqueImages.length}`}
-                  className={cn(
-                    "relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 transition-colors",
-                    "border-slate-200 opacity-80 hover:border-slate-300 hover:opacity-100",
-                  )}
-                >
-                  <PartImage src={img} alt="" className="object-contain p-1" imageSize={300} />
-                </button>
-              );
-            })}
+        <div className="scroll-rail mt-2 gap-2 pb-1 sm:mt-3" role="group" aria-label="Photos">
+          {uniqueImages.slice(0, 16).map((img, i) => (
+            <button
+              key={img}
+              type="button"
+              onClick={() => setIndex(i)}
+              aria-label={`Photo ${i + 1} of ${uniqueImages.length}`}
+              aria-current={i === clamped || undefined}
+              className={cn(
+                "relative h-14 w-14 shrink-0 sm:h-16 sm:w-16 overflow-hidden rounded-lg border bg-white transition-colors",
+                i === clamped ? "border-brand-600 ring-1 ring-brand-600" : "border-slate-300 hover:border-slate-500",
+              )}
+            >
+              {(loaded || i < 6) && <PartImage src={img} alt="" className="object-contain p-1" imageSize={140} />}
+            </button>
+          ))}
         </div>
       )}
 
       {!hasImages && (
         <p className="mt-3 text-sm text-graphite-600">
-          No product photos available for this listing — ask support for photos before ordering.
+          This listing has no photo. Ask us for one before you order.
         </p>
       )}
 
@@ -191,7 +218,7 @@ export function ImageGallery({
           role="dialog"
           aria-modal="true"
           tabIndex={-1}
-          aria-label={`${title} — enlarged image`}
+          aria-label={`${title} — enlarged photo`}
         >
           {/* pt-safe keeps the close control clear of the status bar / notch
               when the zoom goes edge to edge. */}
@@ -209,7 +236,17 @@ export function ImageGallery({
             </button>
           </div>
 
-          <div className="relative min-h-0 flex-1">
+          <div
+            className="relative min-h-0 flex-1"
+            onTouchStart={(event) => { touchX.current = event.touches.length === 1 ? event.touches[0]!.clientX : null; }}
+            onTouchEnd={(event) => {
+              const end = event.changedTouches[0]?.clientX;
+              // Not while pinch-zoomed: there a drag moves around the photo.
+              const zoomed = (window.visualViewport?.scale ?? 1) > 1.05;
+              if (!zoomed && touchX.current !== null && end !== undefined && Math.abs(end - touchX.current) > 40) step(end < touchX.current ? 1 : -1);
+              touchX.current = null;
+            }}
+          >
             {/* The proxy requests the original high-resolution asset for the zoom surface. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -222,7 +259,7 @@ export function ImageGallery({
                 <button
                   type="button"
                   onClick={() => step(-1)}
-                  aria-label="Previous image"
+                  aria-label="Previous photo"
                   className="absolute left-3 top-1/2 flex touch-target -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
                 >
                   <ChevronLeftIcon className="h-6 w-6" />
@@ -230,7 +267,7 @@ export function ImageGallery({
                 <button
                   type="button"
                   onClick={() => step(1)}
-                  aria-label="Next image"
+                  aria-label="Next photo"
                   className="absolute right-3 top-1/2 flex touch-target -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
                 >
                   <ChevronRightIcon className="h-6 w-6" />
@@ -246,13 +283,13 @@ export function ImageGallery({
                   key={`lb-${img}-${i}`}
                   type="button"
                   onClick={() => setIndex(i)}
-                  aria-label={`View image ${i + 1}`}
+                  aria-label={`Photo ${i + 1}`}
                   className={cn(
                     "relative h-14 w-14 shrink-0 overflow-hidden rounded-md border-2 bg-white transition-colors",
                     i === clamped ? "border-brand-400" : "border-transparent opacity-60 hover:opacity-100",
                   )}
                 >
-                  <PartImage src={img} alt="" className="object-contain p-0.5" imageSize={300} />
+                  <PartImage src={img} alt="" className="object-contain p-0.5" imageSize={140} />
                 </button>
               ))}
             </div>

@@ -3,263 +3,99 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { TableScroller } from "@repo/ui/data-table";
-import {
-  ShieldCheckIcon,
-  AlertTriangleIcon,
-  SearchIcon,
-  InfoIcon,
-} from "@repo/ui/icons";
+import { publicLabel } from "@/lib/part-view";
 import type { CompatibilityRow, CompatibleVehicle } from "@/lib/types";
 
-/**
- * Vehicle compatibility with honest evidence separation:
- *  1. Confirmed exact fitment — green, prominent.
- *  2. Advisory matches (YMM/catalog compatibility) — amber, clearly
- *     labeled as requiring confirmation.
- *  3. The full per-year vehicle table.
- * Uncertain data is never dressed up as verified.
- */
+const FIRST = 8;
+const cell = (value: unknown) => publicLabel(String(value ?? "")) ?? "–";
 
-export function CompatibilitySection({
-  rows,
-  compatibleVehicles = [],
-}: {
+/**
+ * Vehicles on the listing. Confirmed ones are named as such; the rest are
+ * what the listing says, and the page says to check them.
+ */
+export function CompatibilitySection({ partId, title, rows, compatibleVehicles, className }: {
+  partId: string;
+  title: string;
   rows: CompatibilityRow[];
-  compatibleVehicles?: CompatibleVehicle[];
+  compatibleVehicles: CompatibleVehicle[];
+  className?: string;
 }) {
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
+  const confirmed = compatibleVehicles.filter((vehicle) => vehicle.verified);
 
-  const verified = compatibleVehicles.filter((v) => v.verified);
-  const advisory = compatibleVehicles.filter((v) => !verified.includes(v));
-
-  const tableRows = useMemo(() => {
-    if (rows.length > 0) return rows;
-    // Fall back to expanding fitment year ranges when no structured rows exist.
-    const out: CompatibilityRow[] = [];
-    for (const v of compatibleVehicles) {
-      if (!v.startYear || !v.endYear) continue;
-      const from = Math.min(v.startYear, v.endYear);
-      const to = Math.max(v.startYear, v.endYear);
-      for (let year = from; year <= Math.min(to, from + 40); year++) {
-        out.push({
-          year,
-          make: v.make,
-          model: v.model,
-          trim: "-",
-          engine: "-",
-        });
-      }
-    }
-    return out;
+  const table = useMemo<CompatibilityRow[]>(() => {
+    if (rows.length) return rows;
+    return compatibleVehicles.filter((v) => !v.verified).map((v) => ({
+      year: v.startYear && v.endYear && v.startYear !== v.endYear ? `${v.startYear}–${v.endYear}` : (v.startYear ?? v.endYear ?? ""),
+      make: v.make,
+      model: v.model,
+    }));
   }, [rows, compatibleVehicles]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return tableRows;
-    return tableRows.filter((r) =>
-      [r.year, r.make, r.model, r.trim, r.engine]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(q),
-    );
-  }, [tableRows, query]);
-
-  const visible = showAll ? filtered : filtered.slice(0, 10);
-  const hasAnything =
-    verified.length > 0 || advisory.length > 0 || tableRows.length > 0;
+  const matches = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return table.filter((row) => {
+      const text = [row.year, row.make, row.model, row.trim, row.engine].join(" ").toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
+  }, [table, query]);
+  const visible = showAll ? matches : matches.slice(0, FIRST);
+  const columns = (["trim", "engine"] as const).filter((key) => table.some((row) => cell(row[key]) !== "–"));
+  const ask = `/support?partId=${partId}&category=FITMENT&subject=${encodeURIComponent(`Does this fit? ${title}`)}`;
 
   return (
-    <section aria-labelledby="compatibility-heading" className="space-y-4">
-      <h2
-        id="compatibility-heading"
-        className="text-lg font-bold tracking-tight text-slate-900"
-      >
-        Vehicle compatibility
-      </h2>
-
-      {!hasAnything ? (
-        <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
-          <AlertTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-          <div>
-            <p className="text-sm font-semibold text-amber-900">
-              No compatibility data yet
-            </p>
-            <p className="mt-1 text-sm leading-relaxed text-amber-800">
-              This listing has no structured fitment information. Match the OE
-              number against your vehicle&apos;s parts catalog, or ask support
-              to verify before ordering.
-            </p>
-          </div>
+    <section aria-labelledby="vehicles" className={className}>
+      <h2 id="vehicles" className="section-title">Vehicles</h2>
+      {confirmed.length > 0 && (
+        <div className="mt-3">
+          <h3 className="font-semibold text-emerald-800">Confirmed to fit</h3>
+          <ul className="mt-1">{confirmed.map((vehicle, i) => <li key={`${vehicle.label}-${i}`} className="py-1">{vehicle.label}</li>)}</ul>
         </div>
-      ) : (
-        <>
-          {/* Verified fitment */}
-          {verified.length > 0 && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-              <p className="flex items-center gap-2 text-sm font-semibold text-emerald-900">
-                <ShieldCheckIcon className="h-4 w-4 text-emerald-600" />
-                Verified fitment — high-confidence structured evidence
-              </p>
-              <ul className="mt-2.5 flex flex-wrap gap-2">
-                {verified.map((v, i) => (
-                  <li key={`${v.label}-${i}`}>
-                    <Link
-                      href={`/search?q=${encodeURIComponent(`${v.make} ${v.model}`)}`}
-                      className="inline-flex items-center rounded-full border border-emerald-300 bg-white px-3 py-1 text-sm font-medium text-emerald-900 transition-colors hover:border-emerald-400 hover:bg-emerald-100"
-                    >
-                      {v.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Advisory matches */}
-          {advisory.length > 0 && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-              <p className="flex items-center gap-2 text-sm font-semibold text-amber-900">
-                <AlertTriangleIcon className="h-4 w-4 text-amber-600" />
-                Possible matches — confirm before ordering
-              </p>
-              <p className="mt-1 text-[13px] leading-relaxed text-amber-800">
-                Compatibility rows identify a candidate vehicle, not a
-                guaranteed exact fit. Confirm the trim, engine, and OE number
-                before ordering.
-              </p>
-              <ul className="mt-2.5 flex flex-wrap gap-2">
-                {advisory.map((v, i) => (
-                  <li key={`${v.label}-adv-${i}`}>
-                    <span className="inline-flex items-center rounded-full border border-amber-300 bg-white px-3 py-1 text-sm text-amber-900">
-                      {v.label}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Per-year table */}
-          {tableRows.length > 0 && (
-            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-              <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    Compatibility table
-                    <span className="ml-2 font-normal text-graphite-600">
-                      {filtered.length} vehicle
-                      {filtered.length === 1 ? "" : "s"}
-                    </span>
-                  </h3>
-                </div>
-                <div className="relative sm:w-72">
-                  <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="search"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Filter by year, make, model…"
-                    aria-label="Filter compatibility table"
-                    className="min-h-touch w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-base placeholder:text-graphite-600 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/60 sm:min-h-0 sm:text-sm"
-                  />
-                </div>
-              </div>
-
-              {/*
-                This one stays a real table: year / make / model / trim / engine
-                is a comparison grid, and stacking it into cards would lose the
-                scanning behaviour buyers rely on. Instead it becomes a labelled,
-                keyboard-focusable scroll region with the Year column pinned, so
-                a row never loses its identifier while the buyer swipes across.
-              */}
-              <TableScroller
-                label="Compatibility table"
-                className="rounded-none border-0"
-              >
-                <table className="min-w-full divide-y divide-slate-200 text-sm">
-                  <thead className="bg-slate-50">
-                    <tr>
-                      {["Year", "Make", "Model", "Trim", "Engine"].map(
-                        (h, hi) => (
-                          <th
-                            key={h}
-                            scope="col"
-                            className={
-                              "px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-graphite-600" +
-                              (hi === 0
-                                ? " sticky left-0 z-10 bg-slate-50"
-                                : "")
-                            }
-                          >
-                            {h}
-                          </th>
-                        ),
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {visible.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={5}
-                          className="px-4 py-8 text-center text-graphite-600"
-                        >
-                          No vehicles match “{query}”.
-                        </td>
-                      </tr>
-                    ) : (
-                      visible.map((item, i) => (
-                        <tr
-                          key={`${item.year}-${item.make}-${item.model}-${i}`}
-                          className={i % 2 === 1 ? "bg-slate-50" : "bg-white"}
-                        >
-                          <td className="sticky left-0 z-10 whitespace-nowrap bg-inherit px-4 py-2.5 font-medium tabular-nums text-slate-900">
-                            {item.year || "—"}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 text-slate-800">
-                            {item.make || "—"}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 text-slate-800">
-                            {item.model || "—"}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 text-slate-600">
-                            {item.trim || "—"}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 text-slate-600">
-                            {item.engine || "—"}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </TableScroller>
-
-              {filtered.length > 10 && (
-                <div className="border-t border-slate-200 px-4 py-3 text-center">
-                  <button
-                    type="button"
-                    onClick={() => setShowAll((v) => !v)}
-                    className="text-sm font-semibold text-brand-600 transition-colors hover:text-brand-700"
-                  >
-                    {showAll
-                      ? "Show fewer vehicles"
-                      : `Show all ${filtered.length} vehicles`}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          <p className="flex items-start gap-2 text-xs leading-relaxed text-graphite-600">
-            <InfoIcon className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-            Compatibility rows are references, not proof of exact fit. Match the
-            OE number against your vehicle&apos;s parts catalog or ask our team
-            to verify the configuration.
+      )}
+      {table.length > 0 ? (
+        <div className="mt-3">
+          <p className="max-w-[60ch] text-graphite-700">
+            The listing names these vehicles. Engine and trim can still differ, so match the number on your part.
           </p>
-        </>
+          {table.length > FIRST && (
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Find your vehicle"
+              aria-label="Find your vehicle in this list"
+              className="mt-3 h-11 w-full rounded-lg border border-slate-400 bg-white px-3 text-base placeholder:text-graphite-600 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/25 sm:max-w-sm"
+            />
+          )}
+          <TableScroller label="Vehicles named in the listing" className="mt-3 rounded-lg">
+            <table className="min-w-full text-start">
+              <thead className="bg-slate-100 text-sm text-graphite-700">
+                <tr>{["Year", "Make", "Model", ...columns.map((c) => (c === "trim" ? "Trim" : "Engine"))].map((h) => <th key={h} scope="col" className="whitespace-nowrap px-3 py-2 text-start font-semibold">{h}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 bg-white">
+                {visible.map((row, i) => (
+                  <tr key={i}>
+                    <td className="whitespace-nowrap px-3 py-2 tabular-nums">{cell(row.year)}</td>
+                    <td className="px-3 py-2">{cell(row.make)}</td>
+                    <td className="px-3 py-2">{cell(row.model)}</td>
+                    {columns.map((key) => <td key={key} className="px-3 py-2 text-graphite-700">{cell(row[key])}</td>)}
+                  </tr>
+                ))}
+                {!visible.length && <tr><td colSpan={5} className="px-3 py-6">No vehicle here matches “{query}”.</td></tr>}
+              </tbody>
+            </table>
+          </TableScroller>
+          {matches.length > FIRST && (
+            <button type="button" onClick={() => setShowAll((value) => !value)} className="text-link mt-1 min-h-touch">
+              {showAll ? "Show fewer" : `Show all ${matches.length} vehicles`}
+            </button>
+          )}
+        </div>
+      ) : confirmed.length === 0 && (
+        <p className="mt-2 max-w-[60ch] text-graphite-700">
+          This listing doesn&apos;t name any vehicles. Match the number on your part, or <Link href={ask} className="text-link">ask us to check</Link>.
+        </p>
       )}
     </section>
   );

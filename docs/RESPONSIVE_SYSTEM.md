@@ -1,5 +1,7 @@
 # Responsive system
 
+**Last reviewed:** 2026-12-24
+
 How PartsBazar360 handles screen size, input type, and device chrome across all
 five frontends. Read this before adding a page, a table, or an overlay.
 
@@ -191,7 +193,27 @@ Display sizes are fluid `clamp()` tokens (`display-sm`, `display`,
 which wrapped to four lines and pushed the hero CTA below the fold. One token
 now reads correctly from 320px to 1920px with no per-page overrides.
 
+The buyer storefront sets its own values for these tokens ([[DESIGN_SYSTEM]], "Buyer storefront").
+
 Use `text-balance` on headings and `text-pretty` on body copy.
+
+## Buyer storefront on a phone
+
+Design the phone screen first (390 x 664 px, a phone with its browser bars), then widen it.
+
+- **One bottom bar, below `lg`.** Tabs, or the purchase bar in their place, never both. `z-sticky`,
+  `pb-safe`, 56 to 64 px high. `MobileTabBar` renders the matching space at the end of the page.
+- **Pinned at the top:** the search field (56 px). On listings, filters and sort under it (56 px,
+  `top-14`, above card controls with `z-[15]`). The row must be a direct child of the list's column.
+  On a screen under 480 px high (a phone on its side) neither is pinned.
+- **Nothing hidden behind a bar.** `scroll-padding` in `globals.css` keeps a focused control clear of
+  both. A focused control in the logo row brings the row back.
+- **Sheets open from the bottom** (`side="center"` or `"bottom"`), with the main button at the end.
+- **A purchase bar steps aside** while the full buttons are on screen, so there is one of each.
+- **Photos** swipe with scroll snapping, edge to edge (`-gutter`). Arrows are for `lg`. Thumbnails
+  stay, for anyone who cannot swipe.
+- **Desktop-only pictures** use `<picture>` with a `media` source, so a phone does not download them.
+- **Fields** a country does not use are left out: no postal code or state for the UAE.
 
 ## 11. Motion, print, and reduced motion
 
@@ -217,3 +239,7 @@ One caveat when writing such a harness: the preset's `iframe { max-width: 100% }
 base rule will silently cap the test frame at the parent viewport, so any
 reading above the parent width is a lie unless the frame sets
 `max-width: none`.
+
+Buyer storefront, 2026-12-24 (repeated after the phone-first pass): 36 pages at 320, 360, 390, 430, 768, 1024 and 1440 px, at 200% zoom,
+and mirrored for right-to-left. No sideways overflow. The buyer journeys run in a browser with
+`npm run test:preview` in `apps/buyer-marketplace`.

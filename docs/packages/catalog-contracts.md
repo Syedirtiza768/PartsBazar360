@@ -1,6 +1,6 @@
 # @repo/catalog-contracts
 
-**Last reviewed:** 2026-12-10
+**Last reviewed:** 2026-12-24
 
 Shared types/schemas for the parts catalog, consumed by [[../apps/api]], [[../apps/buyer-marketplace]], [[../apps/seller-portal]], and [[../apps/admin-portal]] (notably **not** [[../apps/workshop-portal]] — see that note).
 
@@ -50,6 +50,9 @@ The genuine and OEM wording needs a part type of `GENUINE_OEM` or `SALVAGE_OEM` 
 that is a vehicle manufacturer (`isVehicleMakeName`) or absent. To recognise another
 manufacturer, add it to `VEHICLE_MAKES` in that file. Tests live in
 `apps/api/src/modules/search/part-identity.spec.ts`, because the API has the test runner.
+
+The page heading builder (`partH1` in `src/seo/metadata.ts`) uses the same labels since 2026-12-24,
+so an aftermarket part's number is no longer called "OEM" in a heading.
 
 ## Buyer fitment evidence gate
 

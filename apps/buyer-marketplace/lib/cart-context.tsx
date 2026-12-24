@@ -1,5 +1,6 @@
 "use client";
 
+import { randomId } from "@/lib/uuid";
 import {
   createContext,
   useCallback,
@@ -20,7 +21,7 @@ function getSessionId(): string {
   if (typeof window === "undefined") return "";
   let sessionId = window.localStorage.getItem(SESSION_STORAGE_KEY);
   if (!sessionId) {
-    sessionId = crypto.randomUUID();
+    sessionId = randomId();
     window.localStorage.setItem(SESSION_STORAGE_KEY, sessionId);
   }
   return sessionId;
@@ -47,6 +48,9 @@ export interface CartItem {
       partSource?: string;
       partType?: string;
       oeNumbers?: string[];
+      /** Not sent by the cart API today. */
+      brand?: string | null;
+      manufacturerPartNumber?: string | null;
     };
   };
 }
@@ -61,6 +65,8 @@ interface CartContextValue {
   itemCount: number;
   subtotal: number;
   loading: boolean;
+  /** Whether the saved cart has been read, so an empty one is known to be empty. */
+  status: "loading" | "ready" | "error";
   addToCart: (
     offerId: string,
     quantity?: number,
@@ -80,6 +86,7 @@ const CartContext = createContext<CartContextValue | undefined>(undefined);
 export function CartProvider({ children }: { children: ReactNode }) {
   const [cart, setCart] = useState<CartState>({ id: null, items: [] });
   const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const { currency, convert } = useCurrency();
 
   const refresh = useCallback(async () => {
@@ -87,10 +94,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (!sessionId) return;
     try {
       const res = await fetch(`${API_BASE_URL}/cart?sessionId=${sessionId}`);
-      if (!res.ok) return;
+      if (!res.ok) throw new Error(`Cart request failed (${res.status})`);
       const data = await res.json();
       setCart({ id: data.id, items: data.items ?? [] });
+      setStatus("ready");
     } catch (err) {
+      setStatus("error");
       console.error("Failed to load cart", err);
     }
   }, []);
@@ -261,6 +270,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       itemCount,
       subtotal,
       loading,
+      status,
       addToCart,
       updateQuantity,
       removeItem,
@@ -272,6 +282,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       itemCount,
       subtotal,
       loading,
+      status,
       addToCart,
       updateQuantity,
       removeItem,

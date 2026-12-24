@@ -5,64 +5,12 @@ import { SlidersIcon } from "@repo/ui/icons";
 import { Sheet } from "@repo/ui/sheet";
 import {
   FilterApplyFooter,
-  FilterSectionsClient,
   MobileFilterDrillIn,
   MobileFilterRows,
   useStagedFilters,
 } from "@/components/FilterSectionsClient";
 import type { FilterGroupId, SearchParamsShape } from "@/lib/filter-params";
 import type { FacetsResponse } from "@/lib/types";
-
-export function AdvancedFiltersButton({
-  facets,
-  params,
-  resultCount,
-  className,
-  label = "All filters",
-  path = "/search",
-}: {
-  facets: FacetsResponse;
-  params: SearchParamsShape;
-  resultCount?: number;
-  className?: string;
-  label?: string;
-  path?: string;
-}) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={className}
-        aria-label="Open all filters"
-      >
-        <SlidersIcon className="h-4 w-4" />
-        {label}
-      </button>
-
-      <Sheet
-        open={open}
-        onClose={() => setOpen(false)}
-        side="right"
-        size="lg"
-        title="All filters"
-        description="Refine the current result set without leaving the page until you apply."
-        bodyClassName="px-5 py-4"
-      >
-        <FilterSectionsClient
-          facets={facets}
-          params={params}
-          resultCount={resultCount}
-          onApply={() => setOpen(false)}
-          path={path}
-          variant="advanced"
-        />
-      </Sheet>
-    </>
-  );
-}
 
 export function FilterDrawer({
   activeCount = 0,
@@ -94,16 +42,12 @@ export function FilterDrawer({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex min-h-touch items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-graphite-700 transition-colors hover:border-slate-400 hover:bg-slate-50 sm:min-h-10 lg:hidden"
+        className="inline-flex h-11 shrink-0 items-center gap-2 rounded-lg border border-slate-400 bg-white px-4 font-semibold text-graphite-950 hover:border-graphite-600 lg:hidden"
         aria-expanded={open}
       >
         <SlidersIcon className="h-4 w-4" />
         Filters
-        {activeCount > 0 && (
-          <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-600 px-1 text-[11px] font-bold text-white">
-            {activeCount}
-          </span>
-        )}
+        {activeCount > 0 && <span className="font-normal tabular-nums">({activeCount})</span>}
       </button>
 
       <Sheet
@@ -112,15 +56,12 @@ export function FilterDrawer({
           setOpen(false);
           setActiveGroup(null);
         }}
-        side="right"
+        // From the bottom of a phone, a dialog on a tablet. One height, so the
+        // sheet does not jump between the list and a single filter.
+        side="center"
         size="md"
-        title={
-          activeGroup
-            ? "Choose filter"
-            : activeCount > 0
-              ? `Filters (${activeCount})`
-              : "Filters"
-        }
+        className="max-sm:h-[88dvh]"
+        title="Filters"
         footer={
           <FilterApplyFooter
             controller={controller}

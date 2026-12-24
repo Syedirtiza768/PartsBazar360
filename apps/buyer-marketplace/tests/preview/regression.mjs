@@ -1,0 +1,408 @@
+/* global localStorage, document, window, DataTransfer, ClipboardEvent, getComputedStyle, innerHeight, scrollTo -- used inside the page */
+/**
+ * The buyer journeys that must keep working, run in a real browser against
+ * the local preview (never the live site):
+ *
+ *   npm run preview:gateway      pretend orders, SMS and payments
+ *   npm run dev                  or: npm run build && npm start
+ *   npm run test:preview
+ *
+ * Catalogue searches read the live catalogue through the gateway; everything
+ * that writes is answered from memory.
+ */
+import assert from "node:assert/strict";
+import process from "node:process";
+import { chromium } from "playwright";
+
+const SITE = "http://localhost:3000/buyer";
+const GATEWAY = "http://localhost:4010/__preview";
+const only = process.argv[2];
+
+const browser = await chromium.launch({ channel: "chrome" });
+const post = (path, body) => fetch(`${GATEWAY}/${path}`, { method: "POST", body: body && JSON.stringify(body) }).then((r) => r.json().catch(() => null));
+const state = () => fetch(`${GATEWAY}/state`).then((r) => r.json());
+
+async function visit(path, { width = 390, height = 844, storage = {} } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 768, hasTouch: width < 768 });
+  await context.route(/^https?:\/\/(?!localhost)/, (route) => route.abort());
+  await context.addInitScript((values) => { for (const key in values) localStorage.setItem(key, JSON.stringify(values[key])); }, storage);
+  const page = await context.newPage();
+  page.setDefaultTimeout(9000);
+  await page.goto(SITE + path, { waitUntil: "load" });
+  await page.waitForTimeout(700);
+  return page;
+}
+const main = (page) => page.locator("main").innerText();
+const close = (page) => page.context().close();
+const garage = { pb360_garage_v1: { vehicles: [{ id: "v", configId: "preview-config", makeName: "Toyota", modelName: "Land Cruiser", generationName: "J200", startYear: 2018, endYear: 2018, addedAt: "2026-12-01T00:00:00Z" }], activeId: "v" } };
+const buyBox = (page) => page.getByRole("region", { name: "Price and delivery" });
+
+async function toCheckout(slug, country) {
+  const page = await visit(`/parts/${slug}/`, { storage: { pb360_shipping_country: undefined } });
+  const select = page.locator("#shipping-destination select");
+  const values = await select.locator("option").evaluateAll((all) => all.map((o) => [o.textContent, o.value]));
+  await select.selectOption(values.find(([name]) => name.startsWith(country))[1]);
+  await page.waitForTimeout(900);
+  await buyBox(page).getByRole("button", { name: "Add to cart" }).click();
+  await page.waitForTimeout(700);
+  await page.goto(`${SITE}/cart/`);
+  await page.getByRole("button", { name: "Checkout" }).last().click();
+  await page.getByRole("textbox", { name: "Mobile number" }).fill("501234567");
+  await page.getByRole("button", { name: "Text me a code" }).click();
+  await page.getByLabel("Digit 1 of 6").click();
+  await page.keyboard.type("123456", { delay: 40 });
+  await page.getByLabel("Full name").waitFor();
+  for (const [label, value] of [["Full name", "Preview Buyer"], ["City", "Sharjah"], ["Address", "Test street 1"]])
+    await page.getByRole("textbox", { name: label }).first().fill(value);
+  return page;
+}
+
+/** Journeys that only read, so they can run side by side. */
+const reading = {
+  "1 Land Cruiser brake pads: results, and no fit claimed without a vehicle": async () => {
+    const page = await visit("/search/?q=land+cruiser+brake+pads");
+    assert.ok((await page.locator("main li a[href*='/parts/']").count()) > 0, "no results");
+    assert.doesNotMatch(await main(page), /Fits your|Fit confirmed/);
+    await close(page);
+  },
+  "2 BMW 17118743664 is found with spaces and dashes": async () => {
+    const found = [];
+    for (const q of ["17118743664", "17 11 8 743 664", "17-11-8-743-664"]) {
+      const page = await visit(`/search/?q=${encodeURIComponent(q)}`);
+      found.push(await page.locator("main li a[href*='17118743664']").evaluateAll((links) => links.map((a) => a.pathname)));
+      await close(page);
+    }
+    // A listing with the number only in its title is found by the plain
+    // spelling alone; the search API does not match title text loosely.
+    const [plain, spaces, dashes] = found;
+    assert.ok(spaces.length > 0 && spaces.every((path) => plain.includes(path)), "with spaces");
+    assert.deepEqual(dashes, spaces);
+  },
+  "3 MEYLE numbers are not called OE numbers": async () => {
+    for (const number of ["0192030982", "1042030482"]) {
+      const list = await visit(`/search/?q=${number}`);
+      const href = await list.locator(`main li a[href*='${number}']`).first().getAttribute("href", { timeout: 4000 }).catch(() => null);
+      await close(list);
+      if (!href) { console.log(`     (MEYLE ${number} is not in the catalogue now)`); continue; }
+      const page = await visit(href.replace("/buyer", ""));
+      const text = await main(page);
+      assert.match(text, new RegExp(number));
+      assert.doesNotMatch(text, new RegExp(`(OEM|OE number)[^\\n]{0,12}\\n?${number}`));
+      await close(page);
+    }
+  },
+  "4 Delphi LP1305 is found and named": async () => {
+    const page = await visit("/search/?q=LP1305");
+    assert.match(await main(page), /Delphi/i);
+    assert.match(await main(page), /LP1305/);
+    await close(page);
+  },
+  "5 a sold Bentley headlight cannot be bought and offers a way on": async () => {
+    const page = await visit("/parts/preview-sold/");
+    assert.match(await main(page), /Sold out/);
+    assert.equal(await page.getByRole("button", { name: /Add to cart|Buy now/ }).count(), 0);
+    assert.ok(await page.getByRole("link", { name: "Find another one" }).count());
+    await close(page);
+    const search = await visit("/search/?q=3W0419093L");
+    assert.ok((await main(search)).length > 40);
+    await close(search);
+  },
+  "6 switching sellers quickly leaves price, condition and cart on the last choice": async () => {
+    const page = await visit("/parts/preview-two-offers/");
+    const radios = page.getByRole("radio", { name: /AED/ });
+    for (const n of [1, 0, 1, 0, 1]) await radios.nth(n).check();
+    const chosen = (await radios.nth(1).evaluate((el) => el.closest("label").innerText)).match(/AED\s?([\d.]+)/)[1];
+    await page.waitForTimeout(1200);
+    assert.match(await buyBox(page).innerText(), new RegExp(`AED\\s?${chosen}`));
+    await buyBox(page).getByRole("button", { name: "Add to cart" }).click();
+    await page.waitForTimeout(700);
+    await page.goto(`${SITE}/cart/`);
+    await page.getByRole("button", { name: "Checkout" }).last().waitFor();
+    assert.match(await main(page), new RegExp(`AED\\s?${chosen}`));
+    await close(page);
+  },
+  "7 a cheap part with almost no data shows no junk": async () => {
+    const page = await visit("/parts/preview-sparse/");
+    const text = await main(page);
+    assert.match(text, /AED\s?6\.50/);
+    assert.doesNotMatch(text, /undefined|Unclassified|\bGeneral\b|\bnull\b|NaN|[0-9a-f]{8}-[0-9a-f]{4}-/);
+    await close(page);
+  },
+  "8 fit: confirmed, wrong and no vehicle": async () => {
+    const fits = await visit("/parts/preview-fits/", { storage: garage });
+    await fits.getByText(/Fits your/).first().waitFor();
+    await close(fits);
+    const wrong = await visit("/parts/preview-does-not-fit/", { storage: garage });
+    await wrong.getByText(/Doesn't fit your/).first().waitFor();
+    assert.equal(await buyBox(wrong).getByRole("button", { name: "Add to cart" }).count(), 0);
+    await close(wrong);
+    const none = await visit("/parts/preview-fits/");
+    assert.doesNotMatch(await main(none), /Fits your/);
+    await close(none);
+  },
+  "a saved vehicle, currency and part do not break the page as it starts": async () => {
+    for (const path of ["/", "/parts/preview-fits/", "/search/?q=radiator", "/parts/bmw-radiator-17118743664-18j0xk/"]) {
+      const page = await visit("/contact/", { storage: garage });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message.slice(0, 90)));
+      await page.evaluate(() => {
+        localStorage.setItem("pb360_display_currency", "USD");
+        localStorage.setItem("pb360_currency_manual", "1");
+      });
+      await page.goto(SITE + path, { waitUntil: "load" });
+      await page.waitForTimeout(1200);
+      assert.deepEqual(errors, [], path);
+      await close(page);
+    }
+  },
+  "a photo that fails leaves a plain placeholder, not a broken picture": async () => {
+    const page = await visit("/contact/");
+    await page.route(/img-proxy|ebayimg/, (route) => route.abort());
+    await page.goto(SITE + "/search/?q=radiator", { waitUntil: "load" });
+    await page.waitForTimeout(1200);
+    const broken = await page.evaluate(
+      () => [...document.querySelectorAll("main img")].filter((img) => img.complete && img.currentSrc && img.naturalWidth === 0).length,
+    );
+    assert.equal(broken, 0);
+    assert.ok((await page.getByText("No photo").count()) > 0);
+    await close(page);
+  },
+  "an outage is not shown as a missing page": async () => {
+    for (const [path, status, words] of [
+      ["/parts/preview-down/", 500, /didn.t load/],
+      ["/parts/category/preview-down/", 500, /didn.t load/],
+      ["/parts/no-such-part-here/", 404, /can.t find that page/],
+      ["/parts/category/no-such-category/", 404, /can.t find that page/],
+    ]) {
+      const page = await visit("/contact/");
+      const response = await page.goto(SITE + path, { waitUntil: "load" });
+      assert.equal(response.status(), status, path);
+      await page.getByRole("heading", { level: 1 }).filter({ hasText: words }).waitFor({ timeout: 5000 });
+      await close(page);
+    }
+  },
+  "9 the same returns promise everywhere": async () => {
+    for (const path of ["/parts/preview-two-offers/", "/return-policy/", "/terms/", "/account/returns/"]) {
+      const page = await visit(path);
+      const text = await main(page);
+      assert.match(text, /14[- ]days?|fourteen/i, path);
+      assert.doesNotMatch(text, /30[- ]days?/i, path);
+      await close(page);
+    }
+  },
+  "phone: price and buying are on the first screen of a part, and never doubled": async () => {
+    for (const [width, height] of [[320, 568], [390, 664]]) {
+      const page = await visit("/parts/preview-two-offers/", { width, height });
+      const bar = page.getByRole("region", { name: "Buy this part" });
+      await bar.getByText(/AED\s?118/).waitFor();
+      const button = await bar.getByRole("button", { name: "Add to cart" }).boundingBox();
+      assert.ok(button.y + button.height <= height && button.height >= 44, `button on the first screen at ${width}`);
+      await buyBox(page).getByRole("button", { name: "Buy now" }).scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+      assert.equal(await bar.isVisible(), false, "the bar steps aside for the full buttons");
+      await page.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+      await page.waitForTimeout(500);
+      assert.equal(await bar.isVisible(), true, "and comes back");
+      await close(page);
+    }
+  },
+  "phone: a swipe turns the photo, and the thumbnails follow": async () => {
+    const page = await visit("/parts/preview-two-offers/");
+    await page.getByRole("button", { name: "Enlarge photo" }).waitFor();
+    await page.evaluate(() => { const track = document.querySelector("main .snap-x"); track.scrollTo({ left: track.clientWidth, behavior: "instant" }); });
+    await page.getByRole("button", { name: "Photo 2 of 2", exact: true }).and(page.locator("[aria-current=true]")).waitFor();
+    await page.getByRole("button", { name: "Photo 1 of 2", exact: true }).click();
+    await page.waitForTimeout(400);
+    assert.equal(await page.evaluate(() => document.querySelector("main .snap-x").scrollLeft), 0);
+    await close(page);
+  },
+  "phone: one bar at the bottom of every page, with room under it": async () => {
+    for (const [path, tabs] of [["/", 1], ["/search/?q=radiator", 1], ["/garage/", 1], ["/watchlist/", 1], ["/support/", 1], ["/luxury/", 1], ["/cart/", 1], ["/parts/preview-fits/", 0], ["/checkout/", 0]]) {
+      const page = await visit(path, { width: 320, height: 568 });
+      const nav = page.getByRole("navigation", { name: "Quick links" });
+      assert.equal(await nav.count(), tabs, path);
+      await page.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+      await page.waitForTimeout(400);
+      const { bars, covered } = await page.evaluate(() => {
+        const fixed = [...document.querySelectorAll("body *")].filter((el) => getComputedStyle(el).position === "fixed" && getComputedStyle(el).visibility === "visible" && el.getBoundingClientRect().height > 30 && el.getBoundingClientRect().bottom >= innerHeight - 1 && !el.matches("[aria-label=Notifications]"));
+        const top = Math.min(innerHeight, ...fixed.map((el) => el.getBoundingClientRect().top));
+        const last = [...document.querySelectorAll("footer a, footer p, footer button, footer ~ * button, footer ~ * a")].filter((el) => el.getBoundingClientRect().height && !fixed.some((bar) => bar.contains(el)));
+        return { bars: fixed.length, covered: last.filter((el) => el.getBoundingClientRect().bottom > top + 1).map((el) => el.textContent.slice(0, 40)) };
+      });
+      assert.ok(bars <= 1, `${bars} bars on ${path}`);
+      assert.deepEqual(covered, [], path);
+      await close(page);
+    }
+  },
+  "phone: the tabs work, and Browse opens the categories": async () => {
+    const page = await visit("/", { width: 320, height: 568 });
+    const nav = page.getByRole("navigation", { name: "Quick links" });
+    for (const tab of await nav.locator("a, button").all()) {
+      const box = await tab.boundingBox();
+      assert.ok(box.width >= 44 && box.height >= 44, "tab size");
+      assert.ok(await tab.evaluate((el) => el.lastElementChild.scrollWidth <= el.clientWidth), "label fits");
+    }
+    assert.match(await nav.getByRole("link", { name: /WhatsApp/ }).getAttribute("href"), /^https:\/\/wa\.me\/\d+$/);
+    await nav.getByRole("button", { name: "Browse" }).click();
+    const sheet = page.getByRole("dialog", { name: "Browse parts" });
+    await sheet.getByRole("link", { name: /^Brakes/ }).click();
+    await page.waitForURL(/brakes/i);
+    await sheet.waitFor({ state: "hidden" });
+    await page.getByRole("heading", { level: 1, name: /brake/i }).waitFor();
+    await close(page);
+  },
+  "phone: search, filters and sorting stay on screen down the list": async () => {
+    for (const path of ["/search/?q=radiator", "/parts/category/radiators/"]) {
+      const page = await visit(path, { height: 664 });
+      await page.evaluate(() => scrollTo({ top: 1800, behavior: "instant" }));
+      await page.waitForTimeout(500);
+      const top = async (locator) => (await locator.boundingBox()).y;
+      const search = await top(page.locator("header [role=search]").locator("visible=true"));
+      const filters = await top(page.getByRole("button", { name: /^Filters/ }));
+      assert.ok(search >= 0 && search < 20, `search at ${search}`);
+      assert.ok(filters > search + 40 && filters < 120, `filters at ${filters}`);
+      // Nothing from the cards shows through the row.
+      assert.ok(await page.getByRole("button", { name: /^Filters/ }).evaluate((el) => { const b = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }));
+      await page.getByRole("button", { name: /^Filters/ }).click();
+      await page.waitForTimeout(500);
+      const apply = await page.getByRole("dialog", { name: "Filters" }).getByRole("button", { name: /^Show / }).boundingBox();
+      assert.ok(apply.y > 664 / 2 && apply.y + apply.height <= 664, "apply button in thumb reach");
+      await close(page);
+    }
+  },
+  "phone: something focused by keyboard is not hidden behind a bar": async () => {
+    for (const path of ["/search/?q=radiator", "/parts/preview-two-offers/", "/"]) {
+      const page = await visit(path, { height: 664 });
+      const hidden = [];
+      await page.emulateMedia({ reducedMotion: "reduce" }); // jump, so the check reads the resting place
+      for (let i = 0; i < 45; i += 1) {
+        await page.keyboard.press("Tab");
+        await page.waitForTimeout(60);
+        const bad = await page.evaluate(() => {
+          const el = document.activeElement;
+          if (!el || el === document.body) return null;
+          const b = el.getBoundingClientRect();
+          const xs = [0.15, 0.5, 0.85].map((f) => b.x + b.width * f), ys = [0.2, 0.5, 0.8].map((f) => b.y + b.height * f);
+          const seen = xs.some((x) => ys.some((y) => { const hit = document.elementFromPoint(x, y); return hit && (el.contains(hit) || hit.contains(el)); }));
+          return seen ? null : `${el.tagName} ${(el.getAttribute("aria-label") ?? el.textContent).slice(0, 40)} @${Math.round(b.y)}`;
+        });
+        if (bad) hidden.push(bad);
+      }
+      assert.equal(hidden.join("; "), "", path);
+      await close(page);
+    }
+  },
+  "desktop: no phone bars, and the purchase bar waits for the buttons to scroll away": async () => {
+    const page = await visit("/parts/preview-two-offers/", { width: 1440 });
+    assert.equal(await page.getByRole("region", { name: "Buy this part" }).isVisible(), false);
+    assert.equal(await page.getByRole("navigation", { name: "Quick links" }).count(), 0);
+    await close(page);
+    const home = await visit("/", { width: 1440 });
+    assert.equal(await home.getByRole("navigation", { name: "Quick links" }).isVisible(), false);
+    assert.ok(await home.getByRole("img", { name: /Back of a used headlamp/ }).evaluate((img) => img.naturalWidth > 100));
+    await close(home);
+    const phone = await visit("/");
+    assert.equal(await phone.evaluate(() => performance.getEntriesByType("resource").filter((r) => /hero-headlight/.test(r.name)).length), 0, "a phone does not download the desktop photo");
+    await close(phone);
+  },
+  "a listing that contradicts itself cannot be bought": async () => {
+    const page = await visit("/parts/preview-conflict/");
+    assert.match(await main(page), /both new and used/);
+    assert.equal(await page.getByRole("button", { name: /Add to cart|Buy now/ }).count(), 0);
+    await close(page);
+  },
+  "a failed search is counted, without a VIN": async () => {
+    const page = await visit("/search/?q=WBAZZ9C50CF999999");
+    const events = await page.evaluate(() => (window.dataLayer ?? []).filter((e) => e.event === "search_no_results"));
+    assert.ok(events.length <= 1);
+    assert.doesNotMatch(JSON.stringify(events), /WBAZZ9C50CF999999/);
+    await close(page);
+    const words = await visit("/search/?q=zzqqxxyy");
+    assert.equal(await words.evaluate(() => (window.dataLayer ?? []).filter((e) => e.event === "search_no_results").length), 1);
+    await close(words);
+  },
+};
+
+/** Journeys that change the gateway's scenario, one after the other. */
+const changing = {
+  "10 the last used unit sells during checkout: no payment, clear reason": async () => {
+    const page = await toCheckout("preview-last-unit", "U");
+    await post("scenario", { soldOfferIds: ["fixture-offer-last"] });
+    await page.getByRole("button", { name: "Check my order" }).click();
+    await page.getByText(/has just sold/).first().waitFor();
+    assert.equal((await state()).orders.length, 0);
+    await close(page);
+  },
+  "11 cash on delivery: UAE only, and only when switched on": async () => {
+    const cash = (page) => page.getByRole("radio", { name: /Cash on delivery/ }).count();
+    const uae = await toCheckout("preview-two-offers", "U");
+    assert.equal(await cash(uae), 1);
+    await close(uae);
+    const oman = await toCheckout("preview-two-offers", "Oman");
+    assert.equal(await cash(oman), 0);
+    await close(oman);
+    await post("scenario", { codEnabled: false });
+    const off = await toCheckout("preview-two-offers", "U");
+    assert.equal(await cash(off), 0);
+    await close(off);
+  },
+  "phone: the order button stays at the bottom while the order is checked": async () => {
+    const page = await toCheckout("preview-two-offers", "U");
+    assert.equal(await page.getByLabel(/Postal code/).count(), 0, "no postal code for the UAE");
+    await page.getByRole("radio", { name: /Cash on delivery/ }).check();
+    await page.getByRole("button", { name: "Check my order" }).click();
+    await page.getByText("Step 2 of 2").waitFor();
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+    await page.waitForTimeout(400);
+    const button = await page.getByRole("button", { name: /^(Order now|Pay)/ }).boundingBox();
+    assert.ok(button.y > 422 && button.y + button.height <= 844, `order button at ${button.y}`);
+    await close(page);
+  },
+  "12 workshop list on a phone: every row kept, a failure loses nothing, one request": async () => {
+    const page = await visit("/support/parts-list/");
+    const lines = "17118743664 x2\nLP1305, 4\nunknown clip thing";
+    await page.getByLabel("Part 1, number or name").evaluate((el, text) => {
+      const data = new DataTransfer();
+      data.setData("text", text);
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, lines);
+    await page.getByLabel("Quantity of part 2").waitFor();
+    assert.equal(await page.getByLabel("Quantity of part 2").inputValue(), "4");
+    await page.getByLabel("Email").fill("buyer@example.test");
+    await post("scenario", { supportFails: true });
+    await page.getByRole("button", { name: "Send 3 parts" }).click();
+    await page.locator("main [role=alert]").first().waitFor();
+    assert.equal(await page.getByLabel("Part 3, number or name").inputValue(), "unknown clip thing");
+    await post("scenario", { supportFails: false });
+    await page.getByRole("button", { name: "Send 3 parts" }).dblclick();
+    await page.waitForTimeout(1500);
+    const { tickets } = await state();
+    assert.equal(tickets.length, 1, "one request");
+    assert.match(JSON.stringify(tickets[0]), /unknown clip thing \| quantity 1 \| not matched/);
+    await close(page);
+  },
+};
+
+let failed = 0;
+async function run(name, check) {
+  if (only && !name.startsWith(only)) return;
+  try {
+    await check();
+    console.log(`ok   ${name}`);
+  } catch (error) {
+    failed += 1;
+    console.log(`FAIL ${name}\n     ${String(error.message).split("\n").slice(0, 4).join("\n     ")}`);
+  }
+}
+await post("reset");
+const queue = Object.entries(reading);
+await Promise.all([0, 1, 2].map(async () => { while (queue.length) await run(...queue.shift()); }));
+for (const [name, check] of Object.entries(changing)) {
+  await post("reset");
+  await run(name, check);
+}
+await post("reset");
+await browser.close();
+console.log(failed ? `${failed} failed` : "all passed");
+process.exit(failed ? 1 : 0);

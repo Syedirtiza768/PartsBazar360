@@ -45,7 +45,7 @@ export function SortSelect({
         <select
           value={current}
           onChange={(e) => handleChange(e.target.value)}
-          className="h-11 w-full appearance-none truncate rounded-lg border border-slate-300 bg-white pl-3.5 pr-9 text-base font-medium text-graphite-700 transition-colors hover:border-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/60 sm:h-10 sm:w-auto sm:text-sm"
+          className="h-11 w-full cursor-pointer appearance-none truncate rounded-lg border border-slate-400 bg-white ps-3 pe-9 text-base text-graphite-950 hover:border-graphite-600 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/25 sm:w-auto"
         >
           {options.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -54,7 +54,7 @@ export function SortSelect({
           ))}
         </select>
         <svg
-          className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+          className="pointer-events-none absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 text-graphite-600"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"

@@ -63,35 +63,15 @@ export function VehicleScopeLink({
   if (!ready || !activeVehicle) return null;
 
   const label = vehicleShortLabel(activeVehicle);
+  if (count === 0) {
+    return <p className={cn("text-sm text-graphite-700", className)}>No listing here names your {label}. Match the number on your part.</p>;
+  }
   return (
-    <div
-      className={cn(
-        "flex flex-col gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
-        className,
-      )}
-    >
-      <p className="flex items-center gap-2 text-sm text-graphite-700">
-        <CarIcon className="h-4 w-4 shrink-0 text-graphite-600" />
-        <span>
-          Showing all parts, whatever the vehicle. Your vehicle:{" "}
-          <span className="font-semibold text-slate-900">{label}</span>
-        </span>
-      </p>
-      {count === 0 ? (
-        <p className="text-sm text-graphite-600">
-          No listings here have a compatibility entry for it.
-        </p>
-      ) : (
-        <Link
-          href={buildHref(params, { vehicleConfigId: activeVehicle.configId })}
-          rel="nofollow"
-          className="text-sm font-semibold text-brand-600 transition-colors hover:text-brand-700"
-        >
-          {count === null
-            ? `Show only parts listed for ${label}`
-            : `Show the ${count.toLocaleString()} listed for ${label}`}
-        </Link>
-      )}
-    </div>
+    <p className={className}>
+      <Link href={buildHref(params, { vehicleConfigId: activeVehicle.configId })} rel="nofollow" className="text-link inline-flex min-h-touch items-center gap-2">
+        <CarIcon className="h-5 w-5 shrink-0" />
+        {count === null ? `Only parts listed for your ${label}` : `${count.toLocaleString()} listed for your ${label}`}
+      </Link>
+    </p>
   );
 }

@@ -1,11 +1,8 @@
 import {
   partPath,
-  relatedLinks,
   selectRelated,
-  type SeoInternalLink,
 } from "@repo/catalog-contracts";
 import { RelatedParts } from "@/components/RelatedParts";
-import { SeoLinkCloud } from "@/components/SeoLinkCloud";
 import { getRelatedCandidates } from "@/lib/part-resolve";
 import { toSeoPart } from "@/lib/seo";
 import type { Part } from "@/lib/types";
@@ -50,14 +47,7 @@ export async function RelatedPartsSection({ part }: { part: Part }) {
     .map((entry) => byId.get(entry.candidate.id))
     .filter((candidate): candidate is Part => Boolean(candidate));
 
-  const links: SeoInternalLink[] = relatedLinks(scored).slice(0, 6);
-
-  return (
-    <>
-      <RelatedParts items={items} />
-      <SeoLinkCloud heading="More like this" links={links} />
-    </>
-  );
+  return <RelatedParts items={items} />;
 }
 
 /** Keeps layout stable while the related grid streams in — avoids CLS. */

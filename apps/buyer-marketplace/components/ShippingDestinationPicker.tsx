@@ -1,69 +1,26 @@
-import Link from "next/link";
-import { TruckIcon } from "@repo/ui/icons";
-import { Select } from "@repo/ui/field";
-import { SHIPPING_COUNTRIES } from "@/lib/shipping-destination";
-import type { Part, PartShipping } from "@/lib/types";
+"use client";
 
-/**
- * Single, shared "ships to" control for the buy box — one destination
- * applies to every offer below it, each of which shows its own price +
- * shipping line using the resulting quote.
- */
-export function ShippingDestinationPicker({
-  part,
-  shipping,
-  destination,
-  onDestinationChange,
-}: {
-  part: Part;
-  shipping?: PartShipping | null;
+import { useId } from "react";
+import { CountryOptions } from "@/components/CountryOptions";
+
+/** "Deliver to [country]", inline. */
+export function ShippingDestinationPicker({ destination, onDestinationChange }: {
   destination: string;
   onDestinationChange: (country: string) => void;
 }) {
-  if (shipping?.requiresFreightQuote) {
-    return (
-      <p className="flex items-start gap-2 text-[13px] text-slate-600">
-        <TruckIcon className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-        <span>
-          <span className="font-semibold text-slate-800">Oversized item</span> —
-          this ships as freight rather than courier.{" "}
-          <Link
-            href={`/support?partId=${part.id}&category=FREIGHT_QUOTE&subject=${encodeURIComponent(
-              `Freight quote request: ${part.title}`,
-            )}`}
-            className="font-semibold text-brand-600 hover:text-brand-700"
-          >
-            Request a freight quote
-          </Link>
-          .
-        </span>
-      </p>
-    );
-  }
-
+  const id = useId();
   return (
-    <div
-      id="shipping-destination"
-      className="flex flex-wrap items-center gap-1.5 text-[13px] text-graphite-600"
-    >
-      <TruckIcon className="h-4 w-4 shrink-0 text-slate-400" />
-      Ships to
-      <Select
-        hideLabel
-        label="Destination country"
+    <div id="shipping-destination" className="flex items-center gap-2">
+      <label htmlFor={id} className="shrink-0 text-graphite-700">Deliver to</label>
+      <select
+        id={id}
         value={destination}
-        onChange={(e) => onDestinationChange(e.target.value)}
-        className="!min-h-0 w-auto py-1 pl-2 pr-7 text-[13px]"
+        onChange={(event) => onDestinationChange(event.target.value)}
+        className="min-h-touch w-0 min-w-0 flex-1 cursor-pointer truncate border-0 border-b border-slate-400 bg-transparent py-1 pe-1 font-semibold text-graphite-950 hover:border-brand-600"
       >
-        <option value="" disabled>
-          Select country
-        </option>
-        {SHIPPING_COUNTRIES.map((c) => (
-          <option key={c} value={c}>
-            {c}
-          </option>
-        ))}
-      </Select>
+        <option value="" disabled>Choose country</option>
+        <CountryOptions />
+      </select>
     </div>
   );
 }

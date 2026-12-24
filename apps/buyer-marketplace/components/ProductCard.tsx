@@ -1,259 +1,150 @@
 "use client";
 
-import { useEffect, useRef } from "react";
 import Link from "next/link";
+import { useEffect, useRef } from "react";
+import { cn } from "@repo/ui/cn";
 import { Skeleton } from "@repo/ui/skeleton";
-import { TagIcon, RefreshIcon } from "@repo/ui/icons";
+import { prewarmEnrichment } from "@/lib/enrichment-client";
+import { fitmentForConfig } from "@/lib/fitment";
+import { buyerVisibleOffers } from "@/lib/format";
+import { useGarage, vehicleShortLabel } from "@/lib/garage-context";
+import { describeOffer, ownNumber, partName } from "@/lib/part-view";
 import { partHref } from "@/lib/seo";
-import { PartImage } from "./PartImage";
+import type { Part } from "@/lib/types";
+import { CopyNumber } from "./CopyNumber";
 import { FitmentBadge } from "./FitmentBadge";
+import { PartImage } from "./PartImage";
 import { Price } from "./Price";
 import { WatchlistButton } from "./WatchlistButton";
-import {
-  lowestOfferPrice,
-  offerCurrency,
-  buyerVisibleOffers,
-  humanize,
-} from "@/lib/format";
-import { fitmentForConfig } from "@/lib/fitment";
-import { useGarage, vehicleShortLabel } from "@/lib/garage-context";
-import { prewarmEnrichment } from "@/lib/enrichment-client";
-import type { Part } from "@/lib/types";
-import {
-  partIdentityLabels,
-  partTypeFromLegacy,
-  partTypeLabel,
-} from "@repo/catalog-contracts";
 
 /**
- * Marketplace product card. Shows, in priority order: image, fitment status
- * for the active vehicle, condition + source, title, OE number, seller,
- * price. Fitment badge only renders once the garage has loaded to avoid a
- * badge flash-swap.
- *
- * Hover / viewport entry fires a low-priority enrichment pre-warm so the PDP
- * is more likely to already have a refined weight when the buyer opens it.
+ * One part in a list. A row on phones (photo beside the facts, so about five
+ * parts fit on a screen), a card from 640 px. Reading order: photo, what it
+ * is, its number, condition and fit, price, one action.
  */
 export function ProductCard({
   part,
   fitmentContext = "auto",
+  layout = "responsive",
+  heading: Heading = "h3",
 }: {
   part: Part;
-  /**
-   * "auto": evaluate against the active vehicle (default) ·
-   * "verified": results already filtered to verified fitment (vehicle search) ·
-   * "hidden": never show a fitment badge (e.g. recently viewed rail).
-   */
-  fitmentContext?: "auto" | "verified" | "hidden";
+  /** "hidden" where a vehicle has no bearing (recently viewed). */
+  fitmentContext?: "auto" | "hidden";
+  /** "card" keeps the card shape on phones too, for side-scrolling rows. */
+  layout?: "responsive" | "card";
+  heading?: "h2" | "h3";
 }) {
   const { activeVehicle, ready } = useGarage();
   const rootRef = useRef<HTMLElement | null>(null);
-  const prewarmed = useRef(false);
 
-  const triggerPrewarm = () => {
-    if (prewarmed.current) return;
-    prewarmed.current = true;
-    prewarmEnrichment([part.id]);
-  };
-
+  // Lets the product page open with a refined delivery weight.
   useEffect(() => {
     const node = rootRef.current;
     if (!node || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          triggerPrewarm();
-          observer.disconnect();
-        }
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        prewarmEnrichment([part.id]);
+        observer.disconnect();
       },
       { rootMargin: "120px" },
     );
     observer.observe(node);
     return () => observer.disconnect();
-    // part.id is stable for the life of this card instance.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [part.id]);
 
   const offers = buyerVisibleOffers(part.offers);
-  const price = lowestOfferPrice(offers);
-  const currency = offerCurrency(offers);
-  const offerCount = offers.length;
-  const image = part.imageUrls?.[0];
-  const bestOffer = offers[0];
-  const oeNumber = part.oeNumbers?.[0] || null;
-  // Older index documents carry tier/source only on the offer — fall back
-  // through the chain rather than hiding it. Offer condition outranks the
-  // offer's qualityTier, which has a schema default that can contradict it.
-  const qualityTier =
-    bestOffer?.condition || part.qualityTier || bestOffer?.qualityTier;
-  const partSource = part.partSource || bestOffer?.partSource;
-  // part.partType is the indexed title-derived product-category facet (e.g.
-  // "Engine Mount"), not provenance — only the offer carries genuine/aftermarket.
-  const partType = partTypeFromLegacy(
-    partSource,
-    bestOffer?.partType || part.partType,
-  );
-  const isAftermarket = partType === "AFTERMARKET";
-  // "Genuine make" and "OEM no." only when the part type says so AND the brand
-  // is a vehicle manufacturer; otherwise the neutral "Brand" and "Part no.".
-  const identity = partIdentityLabels(partType, part.brand);
-  // Condition and provenance as one quiet line (Atelier) instead of two
-  // pills — the genuine / used / aftermarket distinction stays explicit.
-  const provenance = [
-    qualityTier ? humanize(qualityTier) : null,
-    partSource || bestOffer?.partType || part.partType ? partTypeLabel(partType) : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const referenceMakes = [
-    ...new Set(
-      (part.oemCrossReferences || [])
-        .map((reference) => reference.make)
-        .filter(Boolean),
-    ),
-  ];
-  const identityNumber = part.manufacturerPartNumber || oeNumber;
-  // Prefer top-level categoryGroup/category (indexed in OpenSearch, available in
-  // browse results) over itemSpecifics (only available on PDP).
-  const inferredProductType =
-    part.categoryGroup ||
-    part.itemSpecifics?.inferredProductType ||
-    part.itemSpecifics?.productType ||
-    null;
-  const inferredSystemCategory =
-    (part.category && part.category !== "General" ? part.category : null) ||
-    part.itemSpecifics?.inferredSystemCategory ||
-    part.itemSpecifics?.systemCategory ||
-    null;
+  const best = offers[0];
+  if (!best) return null;
 
-  if (offerCount === 0) return null;
-
-  const vehicleName = activeVehicle ? vehicleShortLabel(activeVehicle) : null;
+  const view = describeOffer(part, best);
+  const name = partName(part);
+  const number = ownNumber(part, best);
+  // "From" only when a dearer offer exists; two equal prices are one price.
+  const from = offers.some((offer) => offer.price > best.price);
   const fitment =
-    fitmentContext === "hidden"
-      ? null
-      : fitmentContext === "verified"
-        ? "verified"
-        : ready && activeVehicle
-          ? fitmentForConfig(part, activeVehicle.configId, activeVehicle)
-          : null;
+    fitmentContext === "auto" && ready && activeVehicle
+      ? fitmentForConfig(part, activeVehicle.configId, activeVehicle)
+      : null;
+  const responsive = layout === "responsive";
+  const soldOut = best.inStock === false;
 
   return (
     <article
       ref={rootRef}
-      onMouseEnter={triggerPrewarm}
-      onFocus={triggerPrewarm}
-      className="group relative flex min-w-0 flex-col overflow-hidden bg-canvas-raised transition-shadow duration-300 hover:z-10 hover:shadow-card-hover focus-within:z-10"
+      className={cn(
+        "group relative flex min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white transition-[box-shadow,border-color] duration-200 focus-within:border-brand-600 hover:border-slate-300 hover:shadow-card-hover",
+        responsive ? "h-full flex-row sm:flex-col" : "h-full flex-col",
+      )}
     >
-      {" "}
-      <div className="relative aspect-square overflow-hidden bg-canvas-raised">
-        <Link
-          href={partHref(part)}
-          className="absolute inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
-        >
-          <PartImage
-            src={image}
-            alt={part.title}
-            className="object-contain p-4 mix-blend-multiply brightness-[1.07] contrast-[1.06] transition-transform duration-700 ease-out group-hover:scale-[1.03] sm:p-6"
-            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-          />
-          <span className="sr-only">View {part.title}</span>
-        </Link>
-        {offerCount > 1 && (
-          <span className="absolute left-0 top-0 px-3 py-2 text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500">
-            {offerCount} offers
-          </span>
+      <div
+        className={cn(
+          "relative shrink-0 overflow-hidden bg-canvas-raised",
+          responsive ? "w-24 self-stretch xs:w-28 sm:aspect-square sm:w-full" : "aspect-square w-full",
         )}
+      >
+        <PartImage
+          src={part.imageUrls?.[0]}
+          alt=""
+          className="object-contain p-2 mix-blend-multiply sm:p-4"
+          sizes="(max-width: 640px) 33vw, 25vw"
+        />
         <WatchlistButton
           part={part}
           compact
-          className="absolute right-1.5 top-1.5 z-10 bg-white/95 sm:right-2 sm:top-2"
+          className={cn("absolute end-1 top-1 z-10 sm:end-2 sm:top-2", responsive && "hidden sm:inline-flex")}
         />
       </div>
-      <div className="flex min-w-0 flex-1 flex-col p-3 xs:p-3.5 sm:p-4">
-        {/* Fitment for the buyer's vehicle — most important signal. */}
-        {fitment && (
-          <div className="mb-2">
-            <FitmentBadge
-              state={fitment}
-              size="sm"
-              vehicleName={fitment === "verified" ? vehicleName : null}
-            />
-          </div>
-        )}
 
-        {provenance && (
-          <p className="mb-2 text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500">
-            {provenance}
-          </p>
-        )}
-
-        {inferredProductType && (
-          <p className="mb-1 text-[11px] text-slate-500">
-            {inferredProductType}
-            {inferredSystemCategory ? ` · ${inferredSystemCategory}` : ""}
-          </p>
-        )}
-
-        {/* Found via a cross-reference number, not this part's own — say so,
-            so the buyer trusts why a "different" number surfaced this part. */}
-        {part.matchedVia === "interchange" && (
-          <p className="mb-1.5 flex items-start gap-1 text-[11px] font-medium leading-tight text-sky-800">
-            <RefreshIcon className="mt-0.5 h-3 w-3 shrink-0 text-sky-600" />
-            <span>
-              Interchange match
-              {part.matchedNumber ? (
-                <>
-                  {" "}
-                  for <span className="part-number">{part.matchedNumber}</span>
-                </>
-              ) : null}
-            </span>
-          </p>
-        )}
-
-        <h3 className="min-h-10 text-[14px] font-light leading-snug text-graphite-950 underline decoration-transparent underline-offset-4 transition-colors group-hover:decoration-graphite-950/40 xs:text-[15px]">
+      <div className={cn("flex min-w-0 flex-1 flex-col sm:p-4", responsive ? "px-3 py-2.5" : "p-3")}>
+        <Heading className="text-base font-semibold leading-snug">
+          {/* The link covers the card; the copy and save buttons sit above it. */}
           <Link
             href={partHref(part)}
-            className="break-words focus-visible:outline-none focus-visible:underline"
+            className="line-clamp-2 break-words outline-none sm:line-clamp-3 after:absolute after:inset-0 after:content-[''] group-hover:text-brand-700"
+            dir="auto"
           >
-            {part.title}
+            {name}
           </Link>
-        </h3>
-
-        <div className="mt-1.5 flex-1 space-y-1">
-          {part.brand && (
-            <p className="text-xs text-graphite-600">
-              {identity.brand}:{" "}
-              <span className="font-semibold text-slate-700">{part.brand}</span>
-            </p>
-          )}
-          {identityNumber && (
-            <p className="flex items-center gap-1 text-xs text-graphite-600">
-              <TagIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-              <span className="hidden shrink-0 xs:inline">
-                {identity.number}
-              </span>
-              <span className="part-number min-w-0 truncate">
-                {identityNumber}
-              </span>
-            </p>
-          )}
-          {isAftermarket && referenceMakes.length > 0 && (
-            <p className="line-clamp-2 text-xs text-graphite-600">
-              Replaces OEM numbers for: {referenceMakes.join(", ")}
-            </p>
-          )}
+        </Heading>
+        <div className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-2.5 sm:mt-1 sm:block">
+          {number && <CopyNumber value={number.value} className="text-sm" />}
+          {view.summary && <p className="text-sm text-graphite-700 sm:mt-1.5">{view.summary}</p>}
         </div>
-
-        <div className="mt-4 flex flex-wrap items-end justify-between gap-x-3 gap-y-1.5 border-t border-stone-200 pt-3">
-          <Price amount={price} currency={currency} from={offerCount > 1} />
-          <Link
-            href={partHref(part)}
-            className="inline-flex min-h-9 items-center whitespace-nowrap text-[10px] font-medium uppercase tracking-[0.18em] text-graphite-950 underline decoration-transparent underline-offset-4 transition-colors hover:decoration-current"
-          >
-            View listing
-          </Link>
+        {part.matchedVia === "interchange" && (
+          <p className="mt-1 text-sm text-graphite-600">
+            Cross-reference for{" "}
+            <span className="part-number ltr-isolate">{part.matchedNumber ?? "your number"}</span>
+          </p>
+        )}
+        {/* A vehicle with no data to compare is the normal case, not a
+            warning on every card. The product page explains it. */}
+        {fitment && fitment !== "unknown" && (
+          <FitmentBadge
+            state={fitment}
+            vehicleName={fitment === "check" ? null : vehicleShortLabel(activeVehicle!)}
+            className="mt-1.5"
+          />
+        )}
+        <div className="mt-auto flex items-end justify-between gap-x-1 pt-1 sm:gap-x-3 sm:pt-3">
+          <div className={cn("min-w-0", responsive && "flex flex-wrap items-baseline gap-x-1.5 sm:block")}>
+            {soldOut ? (
+              <p className="font-semibold text-graphite-700">Sold out</p>
+            ) : (
+              <Price amount={best.price} currency={best.currency} from={from} />
+            )}
+            <p className="text-sm text-graphite-600">
+              {part.shipping?.requiresFreightQuote ? "Delivery by quote"
+                : offers.length > 1 ? `${offers.length} offers, plus delivery`
+                  : responsive ? <><span className="sm:hidden">+ delivery</span><span className="hidden sm:inline">Plus delivery</span></>
+                    : "Plus delivery"}
+            </p>
+          </div>
+          <span aria-hidden="true" className="hidden shrink-0 text-sm font-semibold text-brand-600 group-hover:underline sm:inline">
+            View part
+          </span>
+          {responsive && <WatchlistButton part={part} compact className="relative z-10 -my-2 -me-2 shrink-0 bg-transparent sm:hidden" />}
         </div>
       </div>
     </article>
@@ -262,16 +153,13 @@ export function ProductCard({
 
 export function ProductCardSkeleton() {
   return (
-    <div className="flex flex-col overflow-hidden bg-canvas-raised">
-      <Skeleton className="aspect-square rounded-none" />
-      <div className="space-y-2.5 p-3.5">
-        <Skeleton className="h-4 w-20 rounded-full" />
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-3/4" />
-        <Skeleton className="h-3.5 w-1/2" />
-        <div className="border-t border-slate-100 pt-2.5">
-          <Skeleton className="h-5 w-24" />
-        </div>
+    <div className="flex overflow-hidden rounded-xl border border-slate-200 bg-white sm:flex-col" aria-hidden="true">
+      <Skeleton className="w-24 shrink-0 rounded-none xs:w-28 sm:aspect-square sm:w-full" />
+      <div className="flex-1 space-y-2 px-3 py-2.5 sm:space-y-2.5 sm:p-4">
+        <Skeleton className="h-5 w-full" />
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="mt-3 h-6 w-24 sm:mt-6" />
       </div>
     </div>
   );

@@ -73,6 +73,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {/* Toast viewport */}
       <div
+        role="region"
         aria-live="polite"
         aria-label="Notifications"
         className="pointer-events-none fixed inset-x-0 bottom-0 z-toast flex flex-col items-center gap-2 gutter pb-[calc(env(safe-area-inset-bottom,0px)+5rem)] sm:items-end sm:pb-6 sm:pr-6"

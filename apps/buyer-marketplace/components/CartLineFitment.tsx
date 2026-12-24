@@ -89,93 +89,27 @@ export function CartLineFitment({
 
   if (!ready) return null;
 
+  const link = "text-link inline-flex min-h-touch items-center";
+  const vehicle = intendedVehicle ? vehicleShortLabel(intendedVehicle) : null;
   return (
-    <div className="space-y-1.5 text-xs">
+    <div className="text-sm">
       {intendedVehicleConfigId ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-graphite-600">
-            For{" "}
-            {intendedVehicle
-              ? vehicleShortLabel(intendedVehicle)
-              : "selected vehicle"}
-            :
-          </span>
-          {state ? (
-            <FitmentBadge
-              state={state}
-              size="sm"
-              vehicleName={
-                intendedVehicle && (state === "verified" || state === "likely")
-                  ? vehicleShortLabel(intendedVehicle)
-                  : null
-              }
-            />
-          ) : (
-            <span role="status" className="text-graphite-600">
-              Checking compatibility…
-            </span>
-          )}
-          {(state === "check" || state === "unknown") && (
-            <span className="text-amber-800">
-              Compatibility is not verified for this vehicle.
-            </span>
-          )}
-          {state === "incompatible" && (
-            <span className="font-medium text-red-700">
-              This item conflicts with the selected vehicle.
-            </span>
-          )}
-          {activeVehicle &&
-            activeVehicle.configId !== intendedVehicleConfigId && (
-              <button
-                type="button"
-                onClick={() => void assignActiveVehicle()}
-                disabled={saving}
-                className="font-semibold text-brand-700 underline underline-offset-2 disabled:opacity-60"
-              >
-                {saving
-                  ? "Updating…"
-                  : `Check against ${vehicleShortLabel(activeVehicle)}`}
-              </button>
-            )}
-          <button
-            type="button"
-            onClick={() => void clearVehicle()}
-            disabled={saving}
-            className="text-graphite-600 underline underline-offset-2 disabled:opacity-60"
-          >
-            Clear vehicle
-          </button>
-        </div>
+        state ? <FitmentBadge state={state} vehicleName={vehicle} /> : <p role="status" className="text-graphite-700">Checking the fit…</p>
       ) : (
-        <div className="flex flex-wrap items-center gap-2 text-graphite-600">
-          <span>No vehicle is assigned to this item.</span>
-          {activeVehicle ? (
-            <button
-              type="button"
-              onClick={() => void assignActiveVehicle()}
-              disabled={saving}
-              className="font-semibold text-brand-700 underline underline-offset-2 disabled:opacity-60"
-            >
-              {saving
-                ? "Checking…"
-                : `Check this item against ${vehicleShortLabel(activeVehicle)}`}
-            </button>
-          ) : (
-            <Link
-              href="/garage"
-              className="font-semibold text-brand-700 underline underline-offset-2"
-            >
-              Add a vehicle
-            </Link>
-          )}
-        </div>
+        <p className="text-graphite-700">Match the number on your part</p>
       )}
-      {error && (
-        <p role="alert" className="text-red-700">
-          {error}
-        </p>
-      )}
+      <p className="flex flex-wrap gap-x-5">
+        {activeVehicle && activeVehicle.configId !== intendedVehicleConfigId && (
+          <button type="button" onClick={() => void assignActiveVehicle()} disabled={saving} className={link}>
+            {saving ? "Checking…" : `Check it against your ${vehicleShortLabel(activeVehicle)}`}
+          </button>
+        )}
+        {!activeVehicle && !intendedVehicleConfigId && <Link href="/garage" className={link}>Check it against your vehicle</Link>}
+        {intendedVehicleConfigId && state !== "verified" && (
+          <button type="button" onClick={() => void clearVehicle()} disabled={saving} className={link}>Not for {vehicle ?? "this vehicle"}</button>
+        )}
+      </p>
+      {error && <p role="alert" className="font-medium text-red-700">{error}</p>}
     </div>
   );
 }

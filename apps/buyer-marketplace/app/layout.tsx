@@ -13,13 +13,21 @@ import { AuthProvider } from "@/lib/auth-context";
 import { CurrencyProvider } from "@/lib/currency-context";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
+import { MobileTabBar } from "@/components/MobileTabBar";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { INTERNAL_API_URL } from "@/lib/api";
 import { categoryGroupPath, categoryPath, siteJsonLd } from "@repo/catalog-contracts";
 import { absoluteUrl, getSiteUrl, INDEX_ROBOTS } from "@/lib/seo";
+import { publicLabel } from "@/lib/part-view";
 import type { FacetsResponse } from "@/lib/types";
 
 type NavCategory = FacetsResponse["categories"][number] & { href: string };
+
+/**
+ * A local preview must not send visits to the real analytics and ad accounts.
+ * Events still go to `window.dataLayer`, where tests can read them.
+ */
+const MEASURED = process.env.NEXT_PUBLIC_LOCAL_PREVIEW !== "1";
 
 /**
  * ChatGPT Ads measurement pixel (OpenAI), as issued by Ads Manager. OpenAI
@@ -61,27 +69,16 @@ const sans = localFont({
   fallback: ["ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
 });
 
-// Atelier (2026-12-08): headings use Inter's light weights rather than the
-// condensed workshop face — the luxury marques all set display type light.
-const display = localFont({
-  src: "./fonts/Inter-latin-var.woff2",
-  weight: "200 800",
-  style: "normal",
-  variable: "--font-display",
-  display: "swap",
-  fallback: ["ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
-});
-
 const siteUrl = getSiteUrl();
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "PartsBazar360 | Exact-fit parts from marketplace sellers",
+    default: "PartsBazar360 | New and used car parts",
     template: "%s",
   },
   description:
-    "Search new, used and OEM automotive parts by vehicle, part number or category with visible fitment evidence and seller terms.",
+    "Search new and used car parts by part number, name or vehicle. See condition, price and delivery before you order.",
   verification: {
     google: "d6ZMoEJKI-bpEj4mmvDKIGkSi0rVs68Kx-PkpLJHGNk",
   },
@@ -94,7 +91,7 @@ export const metadata: Metadata = {
         url: absoluteUrl("/og.png"),
         width: 1728,
         height: 906,
-        alt: "PartsBazar360 — Find the part. Verify the fit. Know the seller.",
+        alt: "PartsBazar360, new and used car parts",
       },
     ],
   },
@@ -121,8 +118,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f4f2ed" },
-    { media: "(prefers-color-scheme: dark)", color: "#0d1519" },
+    { media: "(prefers-color-scheme: light)", color: "#faf9f6" },
   ],
 };
 
@@ -138,7 +134,9 @@ async function getNavCategories(): Promise<NavCategory[]> {
     });
     if (!res.ok) return [];
     const data: FacetsResponse = await res.json();
-    const groups = (data.categoryGroups ?? []).filter(({ name }) => name.toLowerCase() !== "other");
+    const groups = (data.categoryGroups ?? [])
+      .filter(({ name, count }) => publicLabel(name) && count >= 50)
+      .sort((a, b) => b.count - a.count);
     if (groups.length > 0) {
       return groups.map(({ name, count }) => ({ name, count, href: categoryGroupPath(name) }));
     }
@@ -160,25 +158,25 @@ export default async function RootLayout({
       lang="en"
       dir="ltr"
       data-scroll-behavior="smooth"
-      className={`${sans.variable} ${display.variable}`}
+      className={sans.variable}
     >
       <head>
-        <script id="chatgpt-ads-pixel" dangerouslySetInnerHTML={{ __html: CHATGPT_ADS_PIXEL }} />
+        {MEASURED && <script id="chatgpt-ads-pixel" dangerouslySetInnerHTML={{ __html: CHATGPT_ADS_PIXEL }} />}
       </head>
-      <Script id="gtm" strategy="afterInteractive">{`
+      {MEASURED && <Script id="gtm" strategy="afterInteractive">{`
         (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
         new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
         j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
         })(window,document,'script','dataLayer','GTM-5ZKV5KGG');
-      `}</Script>
+      `}</Script>}
       {/* min-h-dvh, not min-h-screen: `100vh` on mobile Safari is the *largest*
           viewport, so a min-h-screen column leaves a scroll gap the height of
           the retracted toolbar under every short page. */}
       <body className="flex min-h-dvh flex-col">
-        <noscript>
+        {MEASURED && <noscript>
           <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-5ZKV5KGG" height="0" width="0" style={{ display: "none", visibility: "hidden" }} />
-        </noscript>
+        </noscript>}
         {/*
           Site-wide Organization + WebSite nodes, emitted once here and
           referenced by `@id` from every page's graph. Generated by the shared
@@ -190,7 +188,7 @@ export default async function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd()) }}
         />
-        <a href="#main-content" className="skip-link">Skip to marketplace content</a>
+        <a href="#main-content" className="skip-link">Skip to content</a>
         <ToastProvider>
           <AuthProvider>
             <CurrencyProvider>
@@ -207,6 +205,7 @@ export default async function RootLayout({
                         <AdvertisingPreferences />
                       </Suspense>
                       <WhatsAppButton />
+                      <MobileTabBar categories={categories} />
                     </ConditionPreferenceProvider>
                   </CartProvider>
                 </WatchlistProvider>

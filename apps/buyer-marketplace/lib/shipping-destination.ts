@@ -237,6 +237,16 @@ export function setShippingCountry(country: string) {
   } catch {
     // ignore quota / private mode
   }
+  window.dispatchEvent(new CustomEvent(CHANGED, { detail: next }));
+}
+
+const CHANGED = "pb360:shipping-country";
+
+/** Called when the destination is changed anywhere on the page. */
+export function onShippingCountryChange(listener: (country: string) => void) {
+  const handle = (event: Event) => listener((event as CustomEvent<string>).detail);
+  window.addEventListener(CHANGED, handle);
+  return () => window.removeEventListener(CHANGED, handle);
 }
 
 const SHIPPING_COUNTRY_SET = new Set(SHIPPING_COUNTRIES);

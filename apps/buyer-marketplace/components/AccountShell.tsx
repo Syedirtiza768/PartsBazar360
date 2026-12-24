@@ -2,64 +2,43 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  CarIcon,
-  HeartIcon,
-  MessageIcon,
-  ReceiptIcon,
-  RotateCcwIcon,
-  SettingsIcon,
-  UserIcon,
-} from "@repo/ui/icons";
 import { cn } from "@repo/ui/cn";
 
 const LINKS = [
-  { href: "/account", label: "Overview", icon: UserIcon },
-  { href: "/account/purchases", label: "Purchases", icon: ReceiptIcon },
-  { href: "/watchlist", label: "Watchlist", icon: HeartIcon },
-  { href: "/garage", label: "Garage", icon: CarIcon },
-  { href: "/account/messages", label: "Messages", icon: MessageIcon },
-  { href: "/account/returns", label: "Returns & issues", icon: RotateCcwIcon },
-  { href: "/account/settings", label: "Settings", icon: SettingsIcon },
+  { href: "/account", label: "Account" },
+  { href: "/account/purchases", label: "Orders" },
+  { href: "/account/returns", label: "Returns" },
+  { href: "/garage", label: "Garage" },
+  { href: "/watchlist", label: "Saved parts" },
+  { href: "/account/settings", label: "Settings" },
 ];
 
 export function AccountShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-
+  const pathname = usePathname() ?? "";
   return (
-    <div className="mx-auto max-w-wide gutter py-7 lg:py-10">
-      <div className="mb-6 border-b-2 border-graphite-950 pb-4">
-        <p className="eyebrow">Buyer account</p>
-        <h1 className="mt-1 font-display text-display-sm font-black tracking-tight text-graphite-950">
-          My PartsBazar
-        </h1>
-      </div>
-      <div className="grid gap-7 lg:grid-cols-[240px_minmax(0,1fr)]">
-        <aside aria-label="Account navigation" className="min-w-0">
-          <nav className="scroll-rail gap-1 border-y border-stone-300 bg-white py-2 lg:block lg:overflow-visible lg:border-0 lg:bg-transparent lg:py-0">
-            {LINKS.map(({ href, label, icon: Icon }) => {
-              const active = href === "/account" ? pathname === href : pathname.startsWith(href);
-              return (
+    <div className="mx-auto max-w-wide gutter pb-16 pt-4 lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-12 lg:pt-10">
+      <nav aria-label="Account" className="-mx-4 mb-6 border-b border-slate-300 sm:-mx-6 lg:mx-0 lg:mb-0 lg:border-0">
+        <ul className="no-scrollbar flex overflow-x-auto px-2 sm:px-4 lg:block lg:p-0">
+          {LINKS.map(({ href, label }) => {
+            const active = href === "/account" ? /^\/account\/?$/.test(pathname) : pathname.startsWith(href);
+            return (
+              <li key={href} className="shrink-0">
                 <Link
-                  key={href}
                   href={href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "flex min-h-touch shrink-0 items-center gap-3 whitespace-nowrap border-l-4 px-3 py-2.5 text-sm font-semibold transition-colors lg:mb-1 lg:whitespace-normal",
-                    active
-                      ? "border-signal-500 bg-graphite-950 text-white"
-                      : "border-transparent text-graphite-700 hover:bg-white hover:text-graphite-950",
+                    "flex min-h-touch items-center border-b-2 px-2.5 lg:border-b-0 lg:border-s-2 lg:px-3",
+                    active ? "border-brand-600 font-semibold text-graphite-950" : "border-transparent hover:text-brand-700",
                   )}
                 >
-                  <Icon className="h-[18px] w-[18px] shrink-0" />
                   {label}
                 </Link>
-              );
-            })}
-          </nav>
-        </aside>
-        <div className="min-w-0">{children}</div>
-      </div>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      <div className="min-w-0">{children}</div>
     </div>
   );
 }

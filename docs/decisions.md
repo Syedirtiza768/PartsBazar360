@@ -2,6 +2,14 @@
 
 **Last reviewed:** 2026-12-24
 
+## 2026-12-24 — The storefront has one reading of a part, its own visual values, and a local preview
+
+**Decision:** Every buyer page shows a part through `lib/part-view.ts`, and leaves out what is not known instead of printing a placeholder. Buying is blocked when a listing contradicts itself, is sold, cannot be delivered or does not fit the chosen vehicle; an unknown fit asks the buyer to match the number. The storefront's look lives in its own Tailwind config, not in the shared preset. A local gateway (`dev/preview-gateway.mjs`) reads the public catalogue and answers cart, checkout, SMS, payment and support itself.
+
+**Why:** Cards, product pages and checkout each read the raw part differently, so one listing could be "Genuine" in one place and "Aftermarket" in another. The portals share the preset and must not change with the shop. There was no way to test a purchase without touching the live shop.
+
+**Revisit when:** The API returns a normalised part, the seller's public name, sold parts, or a quote request with rows. Also when Arabic text is written, or the owner decides between the published 14-day returns and the 30 days an old cart note promised.
+
 ## 2026-12-24 — File prices use a private multiplier; a retired seller can only go off sale
 
 **Decision:** Listing price = file price x `VENDOR_PRICE_MULTIPLIER`, applied once. It replaces the margin divisor (`PRICE_MARGIN_DIVISOR`). The multiplier has no default and is never committed. Salvage is a retired seller: nothing can be put on sale for it by push or pull, but its sold and ended listings still come off sale. A push that goes on sale must state its condition and an `active` status.

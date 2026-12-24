@@ -1,5 +1,6 @@
 "use client";
 
+import { randomId } from "@/lib/uuid";
 import { HeartIcon } from "@repo/ui/icons";
 import { cn } from "@repo/ui/cn";
 import { useWatchlist } from "@/lib/watchlist-context";
@@ -25,7 +26,7 @@ export function WatchlistButton({
     <button
       type="button"
       aria-pressed={watched}
-      aria-label={watched ? "Remove from watchlist" : "Add to watchlist"}
+      aria-label={watched ? "Remove from saved parts" : "Save this part"}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -35,29 +36,27 @@ export function WatchlistButton({
           if (offer?.currency) {
             const price = Number(offer.price);
             trackAdvertising({
-              name: "AddToWishlist", id: crypto.randomUUID(),
+              name: "AddToWishlist", id: randomId(),
               currency: offer.currency.toUpperCase(), value: price,
               items: [{ partId: part.id, offerId: offer.id, name: part.title, price, quantity: 1 }],
             });
           }
         }
         push({
-          title: added ? "Added to watchlist" : "Removed from watchlist",
-          description: added ? "We will keep this listing easy to find." : undefined,
+          title: added ? "Part saved" : "Removed from saved parts",
+          description: added ? "Find it under Saved on this device." : undefined,
           tone: added ? "success" : "info",
         });
       }}
       className={cn(
-        "inline-flex min-h-touch items-center justify-center gap-2 border text-sm font-semibold transition-colors",
-        compact ? "h-11 w-11 border-stone-300 bg-white" : "px-4 py-2.5",
-        watched
-          ? "border-orange-300 bg-orange-50 text-orange-800"
-          : "border-stone-300 bg-white text-slate-700 hover:border-slate-500 hover:text-slate-950",
+        "inline-flex min-h-touch items-center justify-center gap-2 font-medium transition-colors",
+        compact && "h-11 w-11 rounded-full bg-white/90",
+        watched ? "text-brand-700" : "text-graphite-700 hover:text-brand-700",
         className,
       )}
     >
       <HeartIcon className={cn("h-[18px] w-[18px]", watched && "fill-current")} />
-      {!compact && (watched ? "Watching" : "Add to watchlist")}
+      {!compact && (watched ? "Saved" : "Save")}
     </button>
   );
 }

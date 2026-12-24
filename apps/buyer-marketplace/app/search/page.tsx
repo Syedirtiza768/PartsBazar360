@@ -1,3 +1,4 @@
+import { SearchFailureTracker } from "@/components/SearchFailureTracker";
 import { SearchAdvertisingTracker } from "@/components/SearchAdvertisingTracker";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -15,7 +16,8 @@ import {
 } from "@repo/catalog-contracts";
 import { INTERNAL_API_URL } from "@/lib/api";
 import { NOINDEX_ROBOTS } from "@/lib/seo";
-import { ProductCard } from "@/components/ProductCard";
+import { ListingLayout, ListToolbar, ResultList } from "@/components/ListingLayout";
+import { SearchDraftSync } from "@/components/SearchDraftSync";
 import { SortSelect } from "@/components/SortSelect";
 import { PageSizeSelect } from "@/components/PageSizeSelect";
 import { Pagination } from "@/components/Pagination";
@@ -39,7 +41,6 @@ import {
   SearchReadAsVehicle,
 } from "@/components/SearchNoMatch";
 import { FilterDrawer } from "@/components/FilterDrawer";
-import { QuickFilterRow } from "@/components/FilterSectionsClient";
 import {
   ActiveFilterChips,
   countActiveFilters,
@@ -357,12 +358,12 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     : params.q
       ? `Results for “${params.q}”`
       : params.category
-        ? `${params.category} parts`
+        ? params.category.split(",").join(", ")
         : params.categoryGroup
           ? `${params.categoryGroup} parts`
           : params.brand
             ? `${params.brand} parts`
-            : "Shop all parts";
+            : "All parts";
 
   const effectivePageSize = results?.limit || pageSize;
   const rangeStart =
@@ -371,187 +372,96 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     ? Math.min(page * effectivePageSize, results.total)
     : 0;
 
+  const sourceHref = `/support?category=GENERAL&subject=${encodeURIComponent(`Please find: ${params.q ?? "a part"}`)}`;
+
   return (
-    <div className="mx-auto max-w-wide gutter py-6 sm:py-8">
+    <div className="mx-auto max-w-wide gutter pb-12 pt-2 lg:pt-4">
       {results && params.q && <SearchAdvertisingTracker query={params.q} />}
-      <div className="space-y-3">
-        <Breadcrumbs
-          crumbs={searchCrumbs(paramsShape, { vehicleMode: isFitmentMode })}
-        />
-        {isFitmentMode ? (
-          <VehicleModeBanner
-            configId={params.vehicleConfigId!}
-            allPartsHref={buildHref(paramsShape, { vehicleConfigId: undefined })}
-          />
-        ) : (
-          <VehicleScopeLink params={paramsShape} />
-        )}
-        {/* Keeps this page and the header's All / New / Used choice in step.
-            Never applied to a part-number search. */}
-        <ConditionListingSync
-          path="/search"
-          params={paramsShape}
-          applicable={!isIdentifierQuery}
-        />
-        <div className="min-w-0">
-          <h1 className="text-balance text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            {heading}
-          </h1>
-          <p className="mt-1 text-sm text-graphite-600">
-            {results === null ? (
-              "Results unavailable"
-            ) : results.total === 0 ? (
-              isFitmentMode ? (
-                "No listed matches for this vehicle"
-              ) : isIdentifierQuery ? (
-                "No listing carries this part number"
-              ) : (
-                "No matching parts"
-              )
-            ) : (
-              <>
-                Showing{" "}
-                <span className="font-semibold text-slate-900">
-                  {rangeStart.toLocaleString()}–{rangeEnd.toLocaleString()}
-                </span>{" "}
-                of{" "}
-                <span className="font-semibold text-slate-900">
-                  {results.total.toLocaleString()}
-                  {isAtLeast ? "+" : ""}
-                </span>{" "}
-                {isFitmentMode
-                  ? "parts with a compatibility entry for this vehicle"
-                  : results.total === 1
-                    ? "part"
-                    : "parts"}
-              </>
-            )}
-          </p>
-        </div>
+      <SearchDraftSync query={params.q ?? ""} />
+      {/* Keeps this page and the header's All / New / Used choice in step.
+          Never applied to a part-number search. */}
+      <ConditionListingSync path="/search" params={paramsShape} applicable={!isIdentifierQuery} />
+      {/* On a phone the Browse tab leads back up. */}
+      <div className="max-sm:hidden"><Breadcrumbs crumbs={searchCrumbs(paramsShape, { vehicleMode: isFitmentMode })} /></div>
 
-        <div className="sticky top-[7.75rem] z-30 -mx-2 flex min-h-14 items-center justify-between gap-3 border-y border-slate-200 bg-white/95 px-2 py-2 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-white/85 md:top-[6.5rem]">
-          {/* The count never shrinks: on a phone it was cut to "2..". The
-              sort control gives way instead. */}
-          <p className="shrink-0 whitespace-nowrap text-sm font-semibold text-slate-900" aria-live="polite">
-            {results === null
-              ? "Results unavailable"
-              : isFitmentMode
-                ? `${results.total.toLocaleString()} possible ${results.total === 1 ? "match" : "matches"}`
-                : `${results.total.toLocaleString()}${isAtLeast ? "+" : ""} ${results.total === 1 ? "part" : "parts"}`}
-          </p>
-          <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-            {showFilters && (
-              <FilterDrawer
-                activeCount={activeFilterCount}
-                facets={facets}
-                params={paramsShape}
-                resultCount={resultCount}
-              />
-            )}
-            <SortSelect current={sort} />
-            <div className="hidden md:block">
-              <PageSizeSelect current={pageSize} />
-            </div>
-          </div>
-        </div>
+      <header className="mt-1 sm:mt-2">
+        <h1 className="page-title break-words" dir="auto">{heading}</h1>
+        <p className="mt-1 text-graphite-700" role="status">
+          {results === null
+            ? "The results didn't load"
+            : results.total === 0
+              ? "No parts found"
+              : totalPages > 1
+                ? `${rangeStart.toLocaleString()} to ${rangeEnd.toLocaleString()} of ${results.total.toLocaleString()}${isAtLeast ? "+" : ""} parts`
+                : `${results.total.toLocaleString()} ${results.total === 1 ? "part" : "parts"}`}
+        </p>
+      </header>
 
-        <ActiveFilterChips
-          params={paramsShape}
-          vehicleReading={vehicleReading}
-          brandReading={brandReading}
-        />
-        {vehicleReading && (
-          <SearchReadAsVehicle
-            reading={vehicleReading}
-            params={paramsShape}
-            bestMatch={!params.sort || params.sort === "relevance"}
-            asTyped={!brandReading}
-          />
-        )}
-        {brandReading && (
-          <SearchReadAsBrand
-            reading={brandReading}
-            params={paramsShape}
-            bestMatch={!params.sort || params.sort === "relevance"}
-          />
-        )}
-        {readNumbers.length > 0 && results && results.total > 0 && (
-          <p className="text-xs text-graphite-600">
-            Read as part number{readNumbers.length === 1 ? "" : "s"}:{" "}
-            <span className="font-mono font-semibold text-slate-900">
-              {readNumbers.join(", ")}
-            </span>
-            . Spaces, dashes and letter case are ignored.
-          </p>
-        )}
-        {conditionReading && params.was && (
-          <SearchReadAsFilter
-            typed={params.was}
-            words={conditionReading.words}
-            condition={conditionReading.condition}
-            params={paramsShape}
-          />
-        )}
-        {params.q &&
-          results &&
-          (params.synonyms === "off" || (results.synonyms?.length ?? 0) > 0) && (
-            <SearchAlsoSearched
-              synonyms={results.synonyms ?? []}
-              off={params.synonyms === "off"}
-              params={paramsShape}
-            />
+      <ListingLayout facets={showFilters ? facets : null} params={paramsShape} resultCount={resultCount}>
+        <div className="mb-1 empty:hidden lg:mb-2">
+          {isFitmentMode ? (
+            <VehicleModeBanner configId={params.vehicleConfigId!} allPartsHref={buildHref(paramsShape, { vehicleConfigId: undefined })} />
+          ) : (
+            <VehicleScopeLink params={paramsShape} />
           )}
-        {showFilters && (
-          <div className="hidden lg:block">
-            <QuickFilterRow facets={facets} params={paramsShape} resultCount={resultCount} />
-          </div>
+        </div>
+        {results !== null && (showFilters || results.total > 1) && (
+          <ListToolbar>
+            {showFilters && <FilterDrawer activeCount={activeFilterCount} facets={facets} params={paramsShape} resultCount={resultCount} />}
+            {results.total > 1 && <SortSelect current={sort} keyword={hasQuery} />}
+            {totalPages > 1 && <div className="hidden lg:block"><PageSizeSelect current={pageSize} /></div>}
+          </ListToolbar>
         )}
-        {isAdjusted && relaxation && params.q && (
-          <SearchAdjustedNotice
-            typed={params.q}
-            relaxation={relaxation}
-            params={paramsShape}
-          />
-        )}
-      </div>
-
-      <div className="pt-6">
-        <div className="min-w-0">
+        <div className="mb-3 mt-1 space-y-2 empty:hidden lg:mb-4">
+          <ActiveFilterChips params={paramsShape} vehicleReading={vehicleReading} brandReading={brandReading} />
+          {vehicleReading && (
+            <SearchReadAsVehicle reading={vehicleReading} params={paramsShape} bestMatch={!params.sort || params.sort === "relevance"} asTyped={!brandReading} />
+          )}
+          {brandReading && (
+            <SearchReadAsBrand reading={brandReading} params={paramsShape} bestMatch={!params.sort || params.sort === "relevance"} />
+          )}
+          {readNumbers.length > 0 && results && results.total > 0 && (
+            <p className="text-sm text-graphite-700">
+              Searched for {readNumbers.length === 1 ? "number" : "numbers"}{" "}
+              <span className="part-number ltr-isolate font-semibold text-graphite-950">{readNumbers.join(", ")}</span>, with or without spaces and dashes.
+            </p>
+          )}
+          {conditionReading && params.was && (
+            <SearchReadAsFilter typed={params.was} words={conditionReading.words} condition={conditionReading.condition} params={paramsShape} />
+          )}
+          {params.q && results && (params.synonyms === "off" || (results.synonyms?.length ?? 0) > 0) && (
+            <SearchAlsoSearched synonyms={results.synonyms ?? []} off={params.synonyms === "off"} params={paramsShape} />
+          )}
+          {isAdjusted && relaxation && params.q && <SearchAdjustedNotice typed={params.q} relaxation={relaxation} params={paramsShape} />}
           {results && results.items.length === 0 && params.condition && (
-            <AllConditionsLink
-              countParams={paramsShape}
-              href={buildHref(paramsShape, { condition: undefined })}
-              condition={params.condition}
-              className="mb-4"
-            />
+            <AllConditionsLink countParams={paramsShape} href={buildHref(paramsShape, { condition: undefined })} condition={params.condition} />
           )}
+        </div>
+        <div>
+          {results?.items.length === 0 && params.q && <SearchFailureTracker query={params.q} isNumber={isIdentifierQuery} />}
           {results === null ? (
-            <EmptyState
+            <EmptyState heading="h2"
               variant="page"
               icon={<SearchIcon />}
-              title="We couldn't load results"
-              description="Something went wrong on our side. Reload the page or try again in a moment."
+              title="The results didn't load"
+              description="The problem is on our side. Your search is still here."
             >
-              <Link
-                href={buildHref(paramsShape, {})}
-                className={buttonClasses({ variant: "outline" })}
-              >
-                Try again
-              </Link>
+              <a href={`/buyer${buildHref(paramsShape, {})}`} className={buttonClasses()}>Try again</a>
+              <Link href={sourceHref} className={buttonClasses({ variant: "outline" })}>Ask us to find the part</Link>
             </EmptyState>
           ) : results.items.length === 0 && brandReading?.wider?.length ? (
             <SearchNoBrandMatch
               reading={brandReading}
               vehicleLabel={vehicleReading?.label}
               params={paramsShape}
-              sourceHref={`/support?category=GENERAL&subject=${encodeURIComponent(`Source request: ${params.q}`)}`}
+              sourceHref={sourceHref}
             />
           ) : results.items.length === 0 &&
             vehicleReading?.wider?.length ? (
             <SearchNoVehicleMatch
               reading={vehicleReading}
               params={paramsShape}
-              sourceHref={`/support?category=GENERAL&subject=${encodeURIComponent(`Source request: ${params.q}`)}`}
+              sourceHref={sourceHref}
             />
           ) : results.items.length === 0 &&
             relaxation &&
@@ -564,28 +474,28 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               inVehicleMode={isFitmentMode}
             />
           ) : results.items.length === 0 ? (
-            <EmptyState
+            <EmptyState heading="h2"
               variant="page"
               icon={isFitmentMode ? <CarIcon /> : <SearchIcon />}
               title={
                 isFitmentMode
-                  ? "No listed matches for this vehicle"
+                  ? "No listing names this vehicle"
                   : isIdentifierQuery
-                    ? `No listing carries ${readNumbers.join(", ") || "this number"}`
+                    ? `No listing has ${readNumbers.join(", ") || "this number"}`
                     : "No parts match"
               }
               description={
                 isFitmentMode
-                  ? "Only parts with a compatibility entry for this exact vehicle are listed here. Many listings have no fitment data yet, so the full catalog may still hold the part: search it by part name or OE number, or ask us to check."
+                  ? "Many listings don't name vehicles, so your part may still be here. Search by part name or by the number on your old part."
                   : isIdentifierQuery
                     ? numberSuggestions.length > 0
-                      ? "No listing carries exactly this number. It may be incomplete: the numbers below are listed and start with it."
-                      : "We looked for this number as a manufacturer number, an OE number and a cross-reference, ignoring spaces, dashes and case. Check the number, or ask us to source it."
-                  : interchangeOff && params.q
-                    ? "Interchange matching is off, so only this part's own number was searched. A superseded or cross-reference number won't match — try turning interchange on."
-                    : params.q
-                      ? "That number or term didn't match a listing. If it's a superseded or cross-reference number, we can still source it for you."
-                      : "Try removing a filter or searching by part name or OE number."
+                      ? "The number may be incomplete. These listed numbers start with it."
+                      : "We also looked at replacement numbers, and ignored spaces and dashes. Check the number on your part, or ask us to find it."
+                    : interchangeOff && params.q
+                      ? "Only this exact number was searched. Include replacement numbers to find more."
+                      : params.q
+                        ? "Try fewer words, or the number on your part. We can also look for it."
+                        : "Remove a filter, or search by part name or number."
               }
             >
               {isFitmentMode ? (
@@ -598,10 +508,10 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                     {params.q ? "Search all parts" : "Browse all parts"}
                   </Link>
                   <Link
-                    href="/support"
+                    href="/support?category=FITMENT"
                     className={buttonClasses({ variant: "outline" })}
                   >
-                    Ask support
+                    Ask us
                   </Link>
                 </>
               ) : (
@@ -620,39 +530,31 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                       })}
                       className={buttonClasses()}
                     >
-                      Include interchange numbers
+                      Include replacement numbers
                     </Link>
                   )}
                   {params.q && (
                     <Link
-                      href={`/support?category=GENERAL&subject=${encodeURIComponent(`Source request: ${params.q}`)}`}
+                      href={sourceHref}
                       className={buttonClasses({
                         variant: interchangeOff ? "outline" : "primary",
                       })}
                     >
-                      Ask us to source “{params.q}”
+                      Ask us to find it
                     </Link>
                   )}
                   <Link
                     href="/search"
                     className={buttonClasses({ variant: "outline" })}
                   >
-                    Clear search &amp; filters
+                    Browse all parts
                   </Link>
                 </>
               )}
             </EmptyState>
           ) : (
             <>
-              <div className="grid grid-cols-1 gap-3 xs:grid-cols-2 sm:gap-4 md:grid-cols-3 xl:grid-cols-4 3xl:grid-cols-5">
-                {results.items.map((part) => (
-                  <ProductCard
-                    key={part.id}
-                    part={part}
-                  fitmentContext="auto"
-                  />
-                ))}
-              </div>
+              <ResultList items={results.items} />
 
               <Pagination
                 page={page}
@@ -662,7 +564,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
             </>
           )}
         </div>
-      </div>
+      </ListingLayout>
     </div>
   );
 }

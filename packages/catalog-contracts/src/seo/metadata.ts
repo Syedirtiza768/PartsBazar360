@@ -13,6 +13,8 @@
  */
 
 import { seoConfig } from './config';
+import { partTypeFromLegacy } from '../index';
+import { partIdentityLabels } from '../part-identity';
 import { purchasableOffers } from './indexability';
 import { dominantVehicle, primaryPartNumber } from './slug';
 import {
@@ -160,8 +162,14 @@ export function partH1(part: SeoPartInput): string {
   const lead = dedupeWords(joinParts([subjectPrefix(part), name])) || text(part.title);
   if (!lead) return clip(partTitle(part), limits.h1);
   // "OEM 86401-12020" only when the number really is an OE number; an
-  // aftermarket MPN is labelled "Part No." so the page never overclaims.
-  const isOem = Boolean(
+  // aftermarket MPN is labelled "Part No." so the page never overclaims. Some
+  // imports copy an aftermarket maker's own number into `oeNumbers`, so the
+  // part's identity is checked first.
+  const { kind } = partIdentityLabels(
+    partTypeFromLegacy(part.partSource, part.partType),
+    part.brand,
+  );
+  const isOem = kind !== 'aftermarket' && Boolean(
     text(part.genuineOemPartNumber) ||
       (part.oeNumbers || []).some(
         (value) => normalizeIdentifier(value) === normalizeIdentifier(number),

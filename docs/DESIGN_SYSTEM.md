@@ -1,6 +1,89 @@
 # PartsBazar360 Design System
 
-## Workshop Ledger direction
+**Last reviewed:** 2026-12-24
+
+## Buyer storefront
+
+Since 2026-12-24 the storefront has its own values, in `apps/buyer-marketplace/tailwind.config.cjs`
+and `app/globals.css`. Token names are the preset's, so a component reads the same in every app.
+The seller, admin and workshop portals keep the preset values described under "Visual tokens"
+below. For the storefront this section wins.
+
+### Colour
+
+| Role | Token | Value | Contrast |
+|---|---|---|---|
+| Page ground, porcelain | `canvas` | `#f3f1ec` | |
+| Photo wells, header, paper | `canvas-raised` | `#faf9f6` | |
+| Cards, forms, evidence | `white` | `#ffffff` | |
+| Headings and prices, graphite | `graphite-950` | `#182126` | |
+| Body text | `graphite-700` | `#36444c` | |
+| Secondary text | `graphite-600` | `#53616a` | 6.4:1 on white, 5.7:1 on porcelain |
+| Action petrol: buttons, links, focus | `brand-600` | `#075c60` | 7.7:1 on white, 6.8:1 on porcelain |
+| Vehicle marker only | `signal-500` | `#e3b04b` | Never text, a price or an error |
+
+One filled button per view: the next step. Green, amber and red mean confirmed, check and wrong,
+and always come with words.
+
+### Type and shape
+
+Body 16 px. Secondary 14 px. 13 px for labels only. Page headings use three fluid sizes:
+20 px on a phone then `display-sm` up to 30 px, `display` 28 to 36 px, `display-lg` 34 to 52 px (home only). Part numbers
+use tabular figures and have a copy button. Corners are 4 to 8 px. Cards have a one-pixel border and
+no shadow until hovered. Content is 1320 px wide at most.
+
+### States
+
+| State | What the page does |
+|---|---|
+| Loading | Holds the space with plain blocks, so nothing jumps |
+| No photo, or a photo that fails | Camera mark and "No photo" |
+| Buying on a phone | Price and "Add to cart" are on the first screen of a part |
+| No result | Says which word was not found, then offers the closest searches and a person |
+| Sold | "Find another one" replaces the buy buttons |
+| Listing contradicts itself | "Ask us to check this listing" replaces the buy buttons |
+| Fit confirmed / wrong / not known | "Fits your …" / "Doesn't fit your …", with "Find one that fits" instead of the buy buttons / "Match the number on your part" |
+| Delivery needs a quote | "Get a delivery quote" |
+| Error | Says what did not load, keeps what was typed, offers one way on |
+
+### Words
+
+- Say what it is, in the buyer's words: "Used · Genuine, off a vehicle".
+- Leave out what is not known. Never print "General", "Unclassified", "undefined" or an id.
+- "Genuine" and "OE number" only when the part type supports it. An aftermarket number is a
+  "Manufacturer part number".
+- No countdowns, crossed-out prices, "only 1 left", or savings claims without a source.
+- An error says what to do next.
+
+### Accessibility
+
+WCAG 2.2 AA. Main controls are at least 44 px on touch; small inline ones at least 24 px. One `<h1>` per page, no
+skipped heading levels. Sheets keep focus inside, close with Escape and give focus back. Layout uses
+logical properties (`ps-`, `ms-`, `start-`), so it mirrors for Arabic; seller text sets its own
+direction. The Arabic text itself is not written yet.
+
+## Buyer photography
+
+Only photos of stock that has been listed on this site, taken from the listing, cropped and
+converted to WebP. No stock photography and no generated images. Files are in
+`apps/buyer-marketplace/public/photos/`; `lib/part-photos.ts` maps them to categories.
+
+| File | Listing (`/parts/…`) |
+|---|---|
+| `hero-headlight-1200` (home) | `rolls-royce-cullinan-…-63119853198-1fzsgp` |
+| `hero-headlight-front-1200` (/luxury), `lighting` | `rolls-royce-cullinan-…-1a5ulv` |
+| `tail-light` | `bmw-tail-light-18361112-12l0px` |
+| `brakes` | `bmw-front-brake-caliper-5422294` |
+| `suspension` | `2018-nissan-altima-strut-shock-absorber-543039hs0a-1th3cm` |
+| `engine` | `2011-engine-325i-assembly-11002336488-used` |
+| `electrical` | `audi-keyless-entry-control-module-4e0907181c-1exak8` |
+| `cooling` | `bmw-2011-528i-engine-radiator-8mk376777304` |
+| `interior` | `audi-speedometer-instrument-cluster-8j0920930c-used` |
+
+Use a new photo only if the part is ours, fills the frame and shows no person, number plate or
+address. Record it here.
+
+## Workshop Ledger direction (shared preset and portals)
 
 PartsBazar360 uses a precise, editorial visual language inspired by parts counters, workshop job cards, technical catalogs, and industrial labeling. The interface is automotive without relying on racing cliches, carbon fibre, decorative gears, neon gradients, glass effects, or dashboard graphics.
 

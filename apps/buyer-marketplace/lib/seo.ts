@@ -24,6 +24,8 @@ import {
   type SeoPartInput,
   type SeoTaxonomyInput,
 } from "@repo/catalog-contracts";
+import { descriptionText } from "@/lib/description-text";
+import { publicLabel } from "@/lib/part-view";
 import type { Part } from "@/lib/types";
 
 export { absoluteUrl, partPath, searchPath } from "@repo/catalog-contracts";
@@ -55,11 +57,13 @@ export function toSeoPart(part: Part): SeoPartInput {
     id: part.id,
     slug: part.slug ?? null,
     title: part.title,
-    description: part.description ?? null,
+    // The part's own words only: the imported text also carries eBay's terms.
+    description: descriptionText(part.description, part.title) || null,
     brand: part.brand ?? null,
     manufacturer: part.manufacturer ?? null,
-    category: part.category ?? null,
-    categoryGroup: part.categoryGroup ?? null,
+    // "General" and "Other" are import leftovers, not categories.
+    category: publicLabel(part.category),
+    categoryGroup: publicLabel(part.categoryGroup),
     partType: part.partType ?? null,
     partSource: part.partSource ?? null,
     qualityTier: part.qualityTier ?? null,
@@ -81,9 +85,7 @@ export function toSeoPart(part: Part): SeoPartInput {
       condition: offer.condition,
       partSource: offer.partSource ?? null,
       qualityTier: offer.qualityTier ?? null,
-      // An offer row reaching the storefront has already been filtered for
-      // stock and seller status by the API, so its presence means buyable.
-      inStock: true,
+      inStock: offer.inStock !== false,
     })),
     compatibleVehicles: (part.compatibleVehicles ?? []).map((vehicle) => ({
       make: vehicle.make,

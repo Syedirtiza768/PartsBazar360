@@ -12,20 +12,20 @@ export const metadata: Metadata = {
 
 export default function PrivacyPolicyPage() {
   return (
-    <div className="mx-auto max-w-3xl gutter py-8 sm:py-12">
+    <div className="mx-auto max-w-3xl gutter pb-16 pt-6 lg:pt-10">
       <header>
-        <h1 className="text-balance text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+        <h1 className="page-title">
           Privacy Policy
         </h1>
-        <p className="mt-2 text-sm text-graphite-600">
+        <p className="mt-2 text-graphite-700">
           Effective date: August 2026 &middot; Operated by Superior New &amp; Used Auto Spare Parts
           LLC
         </p>
       </header>
 
-      <div className="mt-8 space-y-10 text-sm leading-relaxed text-graphite-700">
+      <div className="mt-8 max-w-[68ch] space-y-8 break-words text-graphite-800">
         <section>
-          <h2 className="font-display text-lg font-black uppercase tracking-tight text-slate-950">
+          <h2 className="text-xl font-semibold text-graphite-950">
             1. Who we are
           </h2>
           <p className="mt-3">
@@ -38,7 +38,7 @@ export default function PrivacyPolicyPage() {
         </section>
 
         <section>
-          <h2 className="font-display text-lg font-black uppercase tracking-tight text-slate-950">
+          <h2 className="text-xl font-semibold text-graphite-950">
             2. Information we collect
           </h2>
           <p className="mt-3">
@@ -51,7 +51,7 @@ export default function PrivacyPolicyPage() {
         </section>
 
         <section>
-          <h2 className="font-display text-lg font-black uppercase tracking-tight text-slate-950">
+          <h2 className="text-xl font-semibold text-graphite-950">
             3. How we use your information
           </h2>
           <p className="mt-3">
@@ -62,7 +62,7 @@ export default function PrivacyPolicyPage() {
         </section>
 
         <section>
-          <h2 className="font-display text-lg font-black uppercase tracking-tight text-slate-950">
+          <h2 className="text-xl font-semibold text-graphite-950">
             4. Information sharing
           </h2>
           <p className="mt-3">
@@ -77,7 +77,7 @@ export default function PrivacyPolicyPage() {
           <div className="flex items-start gap-3">
             <ShieldCheckIcon className="mt-0.5 h-6 w-6 shrink-0 text-brand-600" />
             <div>
-              <h2 className="font-display text-lg font-black uppercase tracking-tight text-slate-950">
+              <h2 className="text-xl font-semibold text-graphite-950">
                 5. SMS Communication &amp; Messaging Policy
               </h2>
               <p className="mt-3 text-graphite-800">
@@ -93,7 +93,7 @@ export default function PrivacyPolicyPage() {
         </section>
 
         <section>
-          <h2 className="font-display text-lg font-black uppercase tracking-tight text-slate-950">
+          <h2 className="text-xl font-semibold text-graphite-950">
             6. Data security
           </h2>
           <p className="mt-3">
@@ -105,7 +105,7 @@ export default function PrivacyPolicyPage() {
         </section>
 
         <section>
-          <h2 className="font-display text-lg font-black uppercase tracking-tight text-slate-950">
+          <h2 className="text-xl font-semibold text-graphite-950">
             7. Data retention
           </h2>
           <p className="mt-3">
@@ -116,13 +116,13 @@ export default function PrivacyPolicyPage() {
         </section>
 
         <section>
-          <h2 className="font-display text-lg font-black uppercase tracking-tight text-slate-950">
+          <h2 className="text-xl font-semibold text-graphite-950">
             8. Your rights
           </h2>
           <p className="mt-3">
             You may request access to, correction of, or deletion of your personal data by
             contacting us at{" "}
-            <a href="mailto:info@partsbazar360.com" className="font-semibold text-brand-600 hover:text-brand-700">
+            <a href="mailto:info@partsbazar360.com" className="text-link">
               info@partsbazar360.com
             </a>
             . We will respond to verified requests within a reasonable timeframe.
@@ -130,7 +130,7 @@ export default function PrivacyPolicyPage() {
         </section>
 
         <section>
-          <h2 className="font-display text-lg font-black uppercase tracking-tight text-slate-950">
+          <h2 className="text-xl font-semibold text-graphite-950">
             9. Changes to this policy
           </h2>
           <p className="mt-3">
@@ -141,17 +141,17 @@ export default function PrivacyPolicyPage() {
         </section>
 
         <section>
-          <h2 className="font-display text-lg font-black uppercase tracking-tight text-slate-950">
+          <h2 className="text-xl font-semibold text-graphite-950">
             10. Contact us
           </h2>
           <p className="mt-3">
             For questions about this policy or your personal data, contact{" "}
             <strong>Superior New &amp; Used Auto Spare Parts LLC</strong> at{" "}
-            <a href="mailto:info@partsbazar360.com" className="font-semibold text-brand-600 hover:text-brand-700">
+            <a href="mailto:info@partsbazar360.com" className="text-link">
               info@partsbazar360.com
             </a>{" "}
             or visit our{" "}
-            <Link href="/contact" className="font-semibold text-brand-600 hover:text-brand-700">
+            <Link href="/contact" className="text-link">
               Contact Us
             </Link>{" "}
             page for full corporate details.

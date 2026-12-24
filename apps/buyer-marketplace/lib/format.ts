@@ -111,3 +111,9 @@ export function humanize(value?: string | null): string {
   const spaced = value.replace(/_/g, " ").toLowerCase();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
+
+/** "02 to 04 Business Days" as people write it: "2 to 4 business days". */
+export function leadTimeText(value: string | null | undefined): string | null {
+  const text = value?.trim();
+  return text ? text.replace(/\b0+(?=\d)/g, "").toLowerCase() : null;
+}

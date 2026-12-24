@@ -48,12 +48,12 @@ export const FILTER_GROUPS: Array<{
   { id: "category", title: "Category", quick: true },
   // Named for what it filters: provenance (genuine, used genuine, aftermarket),
   // not the kind of part. "Part Type" sent buyers looking for brake pads here.
-  { id: "partType", title: "Genuine / Aftermarket", quick: true },
+  { id: "partType", title: "Genuine or aftermarket", quick: true },
   { id: "brand", title: "Brand", quick: true },
-  { id: "make", title: "Vehicle Make", quick: true },
-  { id: "sourceTag", title: "Inventory", quick: true },
+  { id: "make", title: "Vehicle make", quick: true },
+  { id: "sourceTag", title: "Stock", quick: true },
   { id: "price", title: "Price", quick: true },
-  { id: "interchange", title: "Part Number Matching", quick: false },
+  { id: "interchange", title: "Number matching", quick: false },
 ];
 
 export type FilterState = Record<FacetField, string[]> & {
@@ -297,7 +297,7 @@ export function groupSelectionSummary(
     case "price":
       return priceStateLabel(state) ?? empty;
     case "interchange":
-      return state.includeInterchange ? "Interchange included" : "Exact only";
+      return state.includeInterchange ? "Replacement numbers included" : "Exact number only";
     case "condition":
       return summarize(state.condition, "condition");
     case "partType":

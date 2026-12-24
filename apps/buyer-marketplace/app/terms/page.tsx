@@ -19,7 +19,7 @@ function Section({
 }) {
   return (
     <section>
-      <h2 className="font-display text-lg font-black uppercase tracking-tight text-slate-950">
+      <h2 className="text-xl font-semibold text-graphite-950">
         {number}. {title}
       </h2>
       <div className="mt-3 space-y-3">{children}</div>
@@ -29,20 +29,17 @@ function Section({
 
 export default function TermsPage() {
   return (
-    <div className="mx-auto max-w-3xl gutter py-8 sm:py-12">
+    <div className="mx-auto max-w-3xl gutter pb-16 pt-6 lg:pt-10">
       <header>
-        <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-600">
-          Buyer policies
-        </p>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+        <h1 className="page-title">
           Terms and Conditions
         </h1>
-        <p className="mt-2 text-sm text-graphite-600">
+        <p className="mt-2 text-graphite-700">
           Effective date: August 2026 &middot; PartsBazar360 is operated by Superior
           New &amp; Used Auto Spare Parts LLC.
         </p>
       </header>
-      <div className="mt-8 space-y-9 text-sm leading-relaxed text-graphite-700">
+      <div className="mt-8 max-w-[68ch] space-y-8 break-words text-graphite-800">
         <Section number="1" title="About these terms">
           <p>
             These terms govern access to PartsBazar360 and use of its
@@ -94,14 +91,14 @@ export default function TermsPage() {
             See the{" "}
             <Link
               href="/shipping-policy"
-              className="font-semibold text-brand-600 hover:text-brand-700"
+              className="text-link"
             >
               Shipping Policy
             </Link>{" "}
             for the 2:00 PM GST cutoff and handling estimates, and the{" "}
             <Link
               href="/return-policy"
-              className="font-semibold text-brand-600 hover:text-brand-700"
+              className="text-link"
             >
               Return Policy
             </Link>{" "}
@@ -150,14 +147,14 @@ export default function TermsPage() {
             Questions can be sent to{" "}
             <a
               href="mailto:info@partsbazar360.com"
-              className="font-semibold text-brand-600 hover:text-brand-700"
+              className="text-link"
             >
               info@partsbazar360.com
             </a>{" "}
             or raised through our{" "}
             <Link
               href="/contact"
-              className="font-semibold text-brand-600 hover:text-brand-700"
+              className="text-link"
             >
               Contact Us
             </Link>{" "}

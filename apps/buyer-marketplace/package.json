@@ -5,9 +5,12 @@
   "private": true,
   "scripts": {
     "dev": "next dev --port 3000",
+    "preview:gateway": "node dev/preview-gateway.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint --max-warnings 0",
+    "test": "node --import ./tests/register.mjs --test \"tests/*.test.ts\"",
+    "test:preview": "node tests/preview/regression.mjs",
     "check-types": "next typegen && tsc --noEmit"
   },
   "dependencies": {

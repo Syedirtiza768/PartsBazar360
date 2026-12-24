@@ -1,5 +1,6 @@
 "use client";
 
+import { randomId } from "@/lib/uuid";
 import { useEffect, useRef } from "react";
 import { safeSearchTerm, trackAdvertising } from "@/lib/advertising";
 
@@ -10,7 +11,7 @@ export function SearchAdvertisingTracker({ query }: { query: string }) {
     tracked.current = query;
     const search = safeSearchTerm(query);
     if (search)
-      trackAdvertising({ name: "Search", search, id: crypto.randomUUID() });
+      trackAdvertising({ name: "Search", search, id: randomId() });
   }, [query]);
   return null;
 }

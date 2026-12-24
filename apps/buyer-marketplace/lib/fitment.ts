@@ -133,42 +133,46 @@ export function fitmentForConfig(
   return "unknown";
 }
 
+/**
+ * Evidence → words. "Fits" is said only for confirmed evidence; everything
+ * else tells the buyer what to do next.
+ */
 export const FITMENT_COPY: Record<
   FitmentState,
-  { label: string; withVehicle?: (name: string) => string; explainer: string }
+  { label: string; withVehicle: (name: string) => string; explainer: string }
 > = {
   verified: {
-    label: "Verified fit",
+    label: "Fit confirmed",
     withVehicle: (name) => `Fits your ${name}`,
-    explainer:
-      "Confirmed by structured, high-confidence compatibility evidence for this exact configuration.",
+    explainer: "Confirmed for this exact vehicle.",
   },
   likely: {
-    label: "Likely fit",
-    withVehicle: (name) => `Likely fits your ${name}`,
+    label: "Check engine and trim",
+    withVehicle: (name) => `Listed for your ${name}`,
     explainer:
-      "Compatibility evidence exists for this configuration but hasn't reached verified confidence. Confirm engine and trim before ordering.",
+      "This part is listed for your vehicle, but the exact version is not confirmed. Check the engine and trim, or match the number on your part.",
   },
   check: {
-    label: "Fitment",
-    withVehicle: (name) => `Not verified for your ${name}`,
+    label: "Match the number on your part",
+    withVehicle: (name) => `Not confirmed for your ${name}`,
     explainer:
-      "This part has verified fitment for other vehicles, but not for this configuration. Match the OE number or ask us to verify.",
+      "We can't confirm this part for your vehicle. Match the number on your part, or ask us to check.",
   },
   incompatible: {
     label: "Doesn't fit",
     withVehicle: (name) => `Doesn't fit your ${name}`,
-    explainer:
-      "This part is not compatible with the selected vehicle configuration.",
+    explainer: "This part is not made for the vehicle you chose.",
   },
   universal: {
     label: "Universal part",
+    withVehicle: () => "Universal part",
     explainer:
-      "Designed to fit a wide range of vehicles. Check dimensions and connectors before ordering.",
+      "Made for many vehicles. Check the size and connector before you order.",
   },
   unknown: {
-    label: "Compatibility information",
+    label: "Match the number on your part",
+    withVehicle: (name) => `Not confirmed for your ${name}`,
     explainer:
-      "No structured compatibility data is available yet. Match the OE number or ask support to verify before ordering.",
+      "This listing has no vehicle information. Match the number on your part, or ask us to check.",
   },
 };

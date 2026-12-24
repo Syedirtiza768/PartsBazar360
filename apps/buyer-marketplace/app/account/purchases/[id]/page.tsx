@@ -4,17 +4,21 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { buttonClasses } from "@repo/ui/button";
-import { ArrowLeftIcon, CheckCircleIcon, MessageIcon, PackageIcon, RotateCcwIcon, TruckIcon } from "@repo/ui/icons";
+import { Skeleton } from "@repo/ui/skeleton";
+import { CopyNumber } from "@/components/CopyNumber";
+import { PartImage } from "@/components/PartImage";
+import { cartLineView } from "@/lib/cart-line";
+import { orderDate, paymentLabel, shipmentLabel } from "@/lib/order-status";
+import { partHref } from "@/lib/seo";
 import {
   getStoredOrders,
   orderMoneyBreakdown,
   type StoredOrder,
 } from "@/lib/order-history";
-import { formatPrice, humanize } from "@/lib/format";
+import { formatPrice } from "@/lib/format";
 import { API_BASE_URL } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { loadCheckoutToken } from "@/lib/checkout-session";
-import { partTypeFromLegacy, partTypeLabel } from "@repo/catalog-contracts";
 import { buyerPaymentStatus } from "@/lib/payment-options";
 
 type Shipment = StoredOrder["sellerOrders"][number];
@@ -33,49 +37,12 @@ function safeTrackingUrl(value?: string | null) {
   }
 }
 
-function ShipmentTracking({ shipments, live }: { shipments: Shipment[]; live: boolean }) {
-  return (
-    <div className="border-2 border-slate-950 bg-white p-4">
-      <p className="eyebrow">Shipments & tracking</p>
-      <ul className="mt-3 space-y-3 text-sm">
-        {shipments.map((shipment, index) => {
-          const url = safeTrackingUrl(shipment.trackingUrl);
-          return (
-            <li key={shipment.id || index} className="border-t border-stone-200 pt-3 first:border-t-0 first:pt-0">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-slate-950">Shipment {index + 1}</span>
-                {shipment.status && <span className="text-xs font-bold uppercase text-graphite-600">{humanize(shipment.status)}</span>}
-              </div>
-              {shipment.trackingNumber ? (
-                <dl className="mt-2 space-y-1">
-                  {shipment.carrier && (
-                    <div className="flex justify-between gap-3"><dt className="text-graphite-600">Carrier</dt><dd className="font-medium text-slate-900">{shipment.carrier}</dd></div>
-                  )}
-                  <div className="flex justify-between gap-3"><dt className="text-graphite-600">Tracking ID</dt><dd className="part-number break-anywhere text-right font-medium text-slate-900">{shipment.trackingNumber}</dd></div>
-                  {url && (
-                    <a href={url} target="_blank" rel="noopener noreferrer" className={`${buttonClasses({ variant: "outline", size: "sm" })} mt-2 w-full`}><TruckIcon className="h-4 w-4" />Track shipment</a>
-                  )}
-                </dl>
-              ) : (
-                <p className="mt-1 text-xs text-graphite-600">
-                  {live
-                    ? "Tracking appears here once the seller dispatches this shipment. We also send it by SMS and email."
-                    : "Sign in to see live tracking here. We also send it by SMS and email when the seller dispatches."}
-                </p>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
-
 export default function PurchaseDetailsPage() {
   const params = useParams<{ id: string }>();
   const { isAuthenticated, authHeaders, ready } = useAuth();
   const [order, setOrder] = useState<StoredOrder | null | undefined>(undefined);
   const [live, setLive] = useState(false);
+  const [looking, setLooking] = useState(true);
   useEffect(() => {
     const orderId = decodeURIComponent(params.id);
     const local = getStoredOrders().find((item) => item.id === orderId) || null;
@@ -83,7 +50,10 @@ export default function PurchaseDetailsPage() {
     if (!ready) return;
     const checkoutSessionId = local?.checkoutSessionId || null;
     const checkoutToken = checkoutSessionId ? loadCheckoutToken(checkoutSessionId) : null;
-    if (!isAuthenticated && !checkoutToken) return;
+    if (!isAuthenticated && !checkoutToken) {
+      setLooking(false);
+      return;
+    }
 
     let cancelled = false;
     fetch(`${API_BASE_URL}/checkout/orders/${encodeURIComponent(orderId)}`, {
@@ -116,71 +86,128 @@ export default function PurchaseDetailsPage() {
           vehicle: current?.vehicle ?? null,
         }));
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setLooking(false);
+      });
     return () => {
       cancelled = true;
     };
   }, [params.id, ready, isAuthenticated, authHeaders]);
 
-  if (order === undefined) return <div className="h-80 animate-pulse bg-white" aria-label="Loading order" />;
-  if (!order) return <div className="border-2 border-slate-950 bg-white p-8"><h2 className="font-display text-2xl font-black uppercase text-slate-950">Order not found on this device</h2><p className="mt-2 text-sm text-slate-600">Open purchase history from the same browser used at checkout, or contact support with your confirmation email.</p><Link href="/account/purchases" className={`${buttonClasses({ variant: "outline" })} mt-5`}><ArrowLeftIcon className="h-4 w-4" />Purchase history</Link></div>;
+  if (order === undefined || (order === null && looking)) {
+    return <div role="status" aria-label="Opening your order"><Skeleton className="h-9 w-56" /><Skeleton className="mt-5 h-64 w-full rounded-xl" /></div>;
+  }
+  if (!order) {
+    return (
+      <>
+        <h1 className="page-title">We can&apos;t show this order here</h1>
+        <p className="mt-2 max-w-[54ch] text-graphite-700">Open it on the device you ordered from, or sign in to the account you used.</p>
+        <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2">
+          {!isAuthenticated && <Link href="/login?next=/account/purchases" className={buttonClasses()}>Sign in</Link>}
+          <Link href="/support?category=ORDER_ISSUE" className="text-link inline-flex min-h-touch items-center">Ask us about it</Link>
+        </div>
+      </>
+    );
+  }
 
   const breakdown = orderMoneyBreakdown(order);
-  const displayOrderNumber = order.orderNumber || order.id;
+  const number = order.orderNumber;
+  const about = (category: string, subject: string) =>
+    `/support?orderId=${encodeURIComponent(order.id)}&category=${category}&subject=${encodeURIComponent(number ? `${subject} ${number}` : subject)}`;
+  const several = order.sellerOrders.length > 1;
+  const address = order.shippingAddress;
+  // Offers a discount only when the record itself shows one.
+  const discount = Math.round((breakdown.itemsSubtotal + breakdown.shippingTotal - breakdown.totalAmount) * 100) / 100;
 
   return (
-    <section>
-      <Link href="/account/purchases" className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-slate-950"><ArrowLeftIcon className="h-4 w-4" />All purchases</Link>
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b-2 border-graphite-950 pb-4"><div className="min-w-0"><p className="eyebrow">Order detail</p><h2 className="part-number mt-1 break-anywhere text-base font-bold text-graphite-950 sm:text-xl">{displayOrderNumber}</h2><p className="mt-1 text-sm text-graphite-600">Placed {new Date(order.createdAt).toLocaleString()}</p></div><p className="price text-2xl">{formatPrice(order.totalAmount, order.currency)}</p></div>
+    <>
+      <p><Link href="/account/purchases" className="text-link inline-flex min-h-touch items-center">All orders</Link></p>
+      <h1 className="page-title">{number ? <>Order <span className="part-number ltr-isolate break-anywhere">{number}</span></> : "Your order"}</h1>
+      <p className="mt-1 text-lg text-graphite-800">{orderDate(order.createdAt)}, {paymentLabel(order).toLowerCase()}</p>
 
-      <ol className="mt-5 grid border-l border-t border-stone-300 sm:grid-cols-3" aria-label="Order status">
-        {[
-          [CheckCircleIcon, "Order placed", "Checkout received"],
-          [PackageIcon, "Payment", humanize(order.paymentStatus)],
-          [TruckIcon, "Tracking", order.sellerOrders.some((shipment) => shipment.trackingNumber) ? `Added for ${order.sellerOrders.filter((shipment) => shipment.trackingNumber).length} of ${order.sellerOrders.length} shipment${order.sellerOrders.length === 1 ? "" : "s"}` : "Added by each seller after dispatch"],
-        ].map(([Icon, title, detail]) => { const StatusIcon = Icon as typeof CheckCircleIcon; return <li key={title as string} className="border-b border-r border-stone-300 bg-white p-4"><StatusIcon className="h-5 w-5 text-brand-700" /><p className="mt-3 text-sm font-black uppercase text-slate-950">{title as string}</p><p className="mt-1 text-xs text-graphite-600">{detail as string}</p></li>; })}
-      </ol>
-
-      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="mt-5 grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-4">
-          {order.items.map((item) => (
-            <article key={item.id} className="flex gap-4 border border-stone-300 bg-white p-4"><div className="h-20 w-20 shrink-0 bg-stone-100" /> <div className="min-w-0 flex-1"><Link href={item.sellerOffer.canonicalPart?.id ? `/part/${item.sellerOffer.canonicalPart.id}` : "/search"} className="line-clamp-2 text-sm font-bold text-slate-950 hover:text-brand-700">{item.sellerOffer.canonicalPart?.title || "Marketplace part"}</Link><p className="mt-1 text-xs text-graphite-600">{(() => { const pt = partTypeFromLegacy(item.sellerOffer.partSource || item.sellerOffer.canonicalPart?.partSource, item.sellerOffer.partType || item.sellerOffer.canonicalPart?.partType); return [partTypeLabel(pt), pt !== 'GENUINE_OEM' ? humanize(item.sellerOffer.condition || "") || null : null, `Quantity ${item.quantity}`].filter(Boolean).join(" · "); })()}</p><p className="mt-2 text-sm font-semibold text-slate-700">{item.sellerOffer.shipmentLabel || "Marketplace shipment"}</p></div><p className="price text-sm">{formatPrice(item.sellerOffer.price * item.quantity, item.sellerOffer.currency)}</p></article>
-          ))}
+          <section aria-labelledby="delivery" className="panel">
+            <h2 id="delivery" className="px-4 pt-4 text-lg font-semibold sm:px-5">Delivery</h2>
+            <ul className="divide-y divide-slate-200">
+              {order.sellerOrders.map((shipment, index) => {
+                const url = safeTrackingUrl(shipment.trackingUrl);
+                const state = shipmentLabel(shipment.status);
+                return (
+                  <li key={shipment.id || index} className="px-4 py-4 sm:px-5">
+                    <p className="font-semibold text-graphite-950">{[several && `Shipment ${index + 1}`, state].filter(Boolean).join(": ") || "Waiting for news"}</p>
+                    {!live && <p className="mt-1 text-graphite-700">From the last time this device checked. {isAuthenticated ? "We can't reach the order right now." : "Sign in to see the latest."}</p>}
+                    {shipment.trackingNumber ? (
+                      <p className="mt-1 flex flex-wrap items-center gap-x-4">
+                        <span>{shipment.carrier ?? "Tracking number"}</span>
+                        <CopyNumber value={shipment.trackingNumber} />
+                        {url && <a href={url} target="_blank" rel="noopener noreferrer" className="text-link inline-flex min-h-touch items-center">Track it<span className="sr-only"> (opens in a new tab)</span></a>}
+                      </p>
+                    ) : shipment.status === "DELIVERED" || shipment.status === "CANCELLED" || !live ? null : (
+                      <p className="mt-1 text-graphite-700">The tracking number shows here once it ships.</p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+
+          <section aria-labelledby="parts" className="panel">
+            <h2 id="parts" className="px-4 pt-4 text-lg font-semibold sm:px-5">Parts</h2>
+            <ul className="divide-y divide-slate-200">
+              {order.items.map((item) => {
+                const view = cartLineView(item);
+                const part = item.sellerOffer.canonicalPart;
+                return (
+                  <li key={item.id} className="grid grid-cols-[4rem_minmax(0,1fr)] gap-4 px-4 py-4 sm:px-5">
+                    <span className="relative h-16 w-16 overflow-hidden rounded-lg border border-slate-200 bg-white">
+                      <PartImage src={part?.imageUrls?.[0]} alt="" className="object-contain p-1" />
+                    </span>
+                    <div className="min-w-0 sm:flex sm:justify-between sm:gap-4">
+                      <div className="min-w-0">
+                        <h3 className="break-words font-semibold" dir="auto">
+                          {item.quantity > 1 ? `${item.quantity} × ` : ""}
+                          {part?.id ? <Link href={partHref(part)} className="inline-block py-0.5 hover:text-brand-700">{view.name}</Link> : view.name}
+                        </h3>
+                        {view.number && <CopyNumber value={view.number} className="text-sm" />}
+                        {view.summary && <p className="text-sm text-graphite-700">{view.summary}</p>}
+                      </div>
+                      <p className="price mt-1 shrink-0 sm:mt-0">{formatPrice(item.sellerOffer.price * item.quantity, item.sellerOffer.currency)}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         </div>
+
         <aside className="space-y-4">
-          {order.sellerOrders.length > 0 && <ShipmentTracking shipments={order.sellerOrders} live={live} />}
-          <div className="border-2 border-slate-950 bg-white p-4">
-            <p className="eyebrow">Order totals</p>
-            <dl className="mt-3 space-y-2 text-sm">
-              <div className="flex justify-between gap-3">
-                <dt className="text-graphite-600">Items</dt>
-                <dd className="price text-sm">{formatPrice(breakdown.itemsSubtotal, order.currency)}</dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-graphite-600">Shipping</dt>
-                <dd className="price text-sm">{formatPrice(breakdown.shippingTotal, order.currency)}</dd>
-              </div>
-              {order.sellerOrders.length > 1 && (
-                <ul className="space-y-1 border-t border-stone-200 pt-2 text-xs text-graphite-600">
-                  {order.sellerOrders.map((so, index) => (
-                    <li key={so.id || index} className="flex justify-between gap-2">
-                      <span>Shipment {index + 1}</span>
-                      <span>{formatPrice(so.shippingTotal || 0, order.currency)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="flex justify-between gap-3 border-t border-stone-200 pt-2 text-base">
-                <dt className="font-semibold text-slate-950">Total</dt>
-                <dd className="price">{formatPrice(breakdown.totalAmount, order.currency)}</dd>
-              </div>
+          <div className="panel p-4 sm:p-5">
+            <h2 className="text-lg font-semibold">{order.paymentStatus === "CASH_ON_DELIVERY" ? "To pay in cash" : "Total"}</h2>
+            <dl className="mt-3 space-y-2">
+              <div className="flex justify-between gap-4"><dt>Parts</dt><dd className="price">{formatPrice(breakdown.itemsSubtotal, order.currency)}</dd></div>
+              <div className="flex justify-between gap-4"><dt>Delivery</dt><dd className="price">{formatPrice(breakdown.shippingTotal, order.currency)}</dd></div>
+              {discount > 0 && <div className="flex justify-between gap-4"><dt>Discount code</dt><dd className="price">−{formatPrice(discount, order.currency)}</dd></div>}
+              <div className="flex justify-between gap-4 border-t border-slate-200 pt-3 text-lg font-semibold"><dt>Total</dt><dd className="price">{formatPrice(breakdown.totalAmount, order.currency)}</dd></div>
             </dl>
           </div>
-          <div className="border-2 border-slate-950 bg-white p-4"><p className="eyebrow">Delivery address</p><p className="mt-3 text-sm leading-relaxed text-slate-700">{order.shippingAddress.name}<br />{order.shippingAddress.line1}{order.shippingAddress.line2 ? `, ${order.shippingAddress.line2}` : ""}<br />{order.shippingAddress.city} {order.shippingAddress.postalCode}<br />{order.shippingAddress.country}</p></div>
-          <Link href={`/support?orderId=${encodeURIComponent(order.id)}&category=ORDER_ISSUE&subject=${encodeURIComponent(`Question about order ${displayOrderNumber}`)}`} className={`${buttonClasses()} w-full`}><MessageIcon className="h-4 w-4" />Contact seller / support</Link>
-          <Link href={`/support?orderId=${encodeURIComponent(order.id)}&category=RETURNS&subject=${encodeURIComponent(`Return request for order ${displayOrderNumber}`)}`} className={`${buttonClasses({ variant: "outline" })} w-full`}><RotateCcwIcon className="h-4 w-4" />Start a return</Link>
+          {address?.line1 && (
+            <div className="panel p-4 sm:p-5">
+              <h2 className="text-lg font-semibold">Delivery address</h2>
+              <address className="mt-2 break-words not-italic">
+                {address.name}<br />
+                {[address.line1, address.line2].filter(Boolean).join(", ")}<br />
+                {[address.city, address.postalCode].filter(Boolean).join(", ")}, {address.country}
+              </address>
+            </div>
+          )}
+          <p className="flex flex-wrap gap-x-6">
+            <Link href={about("ORDER_ISSUE", "Question about order")} className="text-link inline-flex min-h-touch items-center">Ask about this order</Link>
+            <Link href={about("RETURNS", "Return for order")} className="text-link inline-flex min-h-touch items-center">Return a part</Link>
+          </p>
         </aside>
       </div>
-    </section>
+    </>
   );
 }

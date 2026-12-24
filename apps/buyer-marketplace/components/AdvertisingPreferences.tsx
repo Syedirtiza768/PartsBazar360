@@ -1,5 +1,6 @@
 "use client";
 
+import { randomId } from "@/lib/uuid";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -49,7 +50,7 @@ export function AdvertisingPreferences() {
     const page = pathname + "?" + search;
     if (lastPage.current === page) return;
     lastPage.current = page;
-    trackAdvertising({ name: "PageView", id: crypto.randomUUID() });
+    trackAdvertising({ name: "PageView", id: randomId() });
   }, [pathname, search, status.granted]);
 
   useEffect(() => {

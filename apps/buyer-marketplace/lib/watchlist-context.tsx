@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useHydrated } from "./use-hydrated";
 import type { Part } from "./types";
 import { fetchLivePart } from "./live-part";
 
@@ -97,8 +98,11 @@ export function WatchlistProvider({ children }: { children: ReactNode }) {
   return <WatchlistContext.Provider value={value}>{children}</WatchlistContext.Provider>;
 }
 
+const notWatched = () => false;
+
 export function useWatchlist() {
+  const hydrated = useHydrated();
   const value = useContext(WatchlistContext);
   if (!value) throw new Error("useWatchlist must be used within WatchlistProvider");
-  return value;
+  return hydrated ? value : { ...value, items: [], count: 0, ready: false, isWatched: notWatched };
 }
