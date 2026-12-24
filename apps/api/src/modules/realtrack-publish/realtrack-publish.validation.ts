@@ -45,10 +45,35 @@ export function validatePushedListing(
     return 'quantity must be a non-negative integer';
   }
 
+  const status =
+    typeof listing.listingStatus === 'string'
+      ? listing.listingStatus.trim().toLowerCase()
+      : '';
+  if (status !== 'active' && status !== 'ended') {
+    return 'listingStatus must be active or ended';
+  }
+
+  // Condition decides the seller, the badge and the buyer's rights, so it is
+  // never guessed either. A message that takes an offer off sale is always
+  // accepted: a missing fact must not keep a sold part on sale.
+  const condition = listing.condition;
+  if (isGoingOnSale(listing) && (typeof condition !== 'string' || !condition.trim())) {
+    return 'condition is required';
+  }
+
   const images = listing.imageUrls;
   if (images !== undefined && !Array.isArray(images)) {
     return 'imageUrls must be an array';
   }
 
   return null;
+}
+
+/** True when a pushed listing asks to be sellable: active, with stock. */
+export function isGoingOnSale(listing: Record<string, unknown>): boolean {
+  return (
+    typeof listing.listingStatus === 'string' &&
+    listing.listingStatus.trim().toLowerCase() === 'active' &&
+    Number(listing.quantityAvailable ?? listing.quantity) > 0
+  );
 }

@@ -31,6 +31,24 @@ function build(offers: unknown[]) {
 }
 
 describe('MerchantUploadsService.repriceFromFilePrices', () => {
+  const saved = process.env.VENDOR_PRICE_MULTIPLIER;
+  beforeEach(() => {
+    process.env.VENDOR_PRICE_MULTIPLIER = '1.5'; // a test value
+  });
+  afterAll(() => {
+    if (saved === undefined) delete process.env.VENDOR_PRICE_MULTIPLIER;
+    else process.env.VENDOR_PRICE_MULTIPLIER = saved;
+  });
+
+  it('changes nothing when the multiplier is not set', async () => {
+    delete process.env.VENDOR_PRICE_MULTIPLIER;
+    const { service, prisma } = build([]);
+    await expect(service.repriceFromFilePrices('s1')).rejects.toThrow(
+      /VENDOR_PRICE_MULTIPLIER/,
+    );
+    expect(prisma.sellerOffer.findMany).not.toHaveBeenCalled();
+  });
+
   it('queues a browse rebuild of every part with a file price, not only the parts whose price changed', async () => {
     const { service, legacyBrowse } = build([
       offer({
@@ -42,7 +60,7 @@ describe('MerchantUploadsService.repriceFromFilePrices', () => {
       offer({
         id: 'o2',
         canonicalPartId: 'p2',
-        price: 100,
+        price: 105,
         sellerBasePrice: 70,
       }),
       offer({
@@ -64,7 +82,7 @@ describe('MerchantUploadsService.repriceFromFilePrices', () => {
       offer({
         id: 'o1',
         canonicalPartId: 'p1',
-        price: 100,
+        price: 105,
         sellerBasePrice: 70,
       }),
     ]);

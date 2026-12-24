@@ -21,6 +21,10 @@ import {
   parseVehicleFromTitle,
 } from '../ingestion/listing-parser.util';
 import type { ParsedVehicle } from '../ingestion/listing-parser.util';
+import {
+  vendorPriceMultiplier,
+  vendorSellingPrice,
+} from '../pricing/vendor-price.util';
 import { PricingService } from '../pricing/pricing.service';
 import { createHash } from 'node:crypto';
 import { SpreadsheetParserService, type ImportTemplate } from '../catalog-import/spreadsheet-parser.service';
@@ -232,6 +236,7 @@ export class MerchantUploadsService {
     },
   ) {
     if (!sellerId) throw new BadRequestException('sellerId is required');
+    vendorPriceMultiplier(); // refuse the file now, not row by row
     const seller = await this.prisma.seller.findUnique({
       where: { id: sellerId },
       include: { warehouses: true },
@@ -915,10 +920,7 @@ export class MerchantUploadsService {
           ? raw.priceAed || raw.price || raw.priceUsd || ''
           : raw.priceAed || raw.priceUsd || raw.price || '';
     const rawPrice = priceText ? Number(String(priceText).replace(/[$,\s]/g, '')) : 0;
-    const MARGIN_DIVISOR = Number(process.env.PRICE_MARGIN_DIVISOR || '0.7');
-    const price = MARGIN_DIVISOR > 0 && MARGIN_DIVISOR < 1
-      ? Math.round((rawPrice / MARGIN_DIVISOR) * 100) / 100
-      : rawPrice;
+    const price = Number(vendorSellingPrice(rawPrice) ?? 0);
     const stockSharjah =
       raw.stockSharjah === undefined || raw.stockSharjah === ''
         ? null
@@ -1403,8 +1405,8 @@ export class MerchantUploadsService {
       row.sheetName,
       row.rowNumber,
     );
-    // Listing price is ALWAYS filePrice / margin divisor (default 0.7).
-    // This is enforced regardless of any pricing policy to maintain consistent margins.
+    // Listing price is ALWAYS the vendor's file price x the multiplier (vendorSellingPrice).
+    // This is enforced regardless of any pricing policy so the markup is applied once.
     const listingPrice = Number.isFinite(price) && price > 0 ? price : 0;
     const marketplaceFee = Math.round((listingPrice - rawFilePrice) * 100) / 100;
     const offerData = {
@@ -1737,20 +1739,14 @@ export class MerchantUploadsService {
   }
 
   /**
-   * Reprice all existing offers for a seller so that listingPrice = filePrice / 0.7.
+   * Reprice all existing offers for a seller so that listingPrice = filePrice x VENDOR_PRICE_MULTIPLIER.
    *
    * Uses the OfferPrice table (which stores the original file prices) to recalculate
-   * the listing price with the correct margin. This fixes discrepancies where pricing
-   * policies may have inflated prices beyond the intended 30% margin.
+   * the listing price from the vendor price. An offer with no usable file price is
+   * skipped: its current price already carries a markup and must not be used as a base.
    */
   async repriceFromFilePrices(sellerId: string) {
-    const MARGIN_DIVISOR = Number(process.env.PRICE_MARGIN_DIVISOR || '0.7');
-    if (MARGIN_DIVISOR <= 0 || MARGIN_DIVISOR >= 1) {
-      throw new BadRequestException(
-        'PRICE_MARGIN_DIVISOR must be between 0 and 1 (exclusive)',
-      );
-    }
-
+    vendorPriceMultiplier(); // refuse before any offer is read or changed
     // Offers whose price staff locked by hand (admin Listings) are left alone.
     const offers = await this.prisma.sellerOffer.findMany({
       where: { sellerId, priceLockedAt: null },
@@ -1779,8 +1775,7 @@ export class MerchantUploadsService {
       }
       pricedPartIds.push(offer.canonicalPartId);
 
-      const listingPrice =
-        Math.round((rawFilePrice / MARGIN_DIVISOR) * 100) / 100;
+      const listingPrice = Number(vendorSellingPrice(rawFilePrice));
       const marketplaceFee =
         Math.round((listingPrice - rawFilePrice) * 100) / 100;
 

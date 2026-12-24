@@ -5,6 +5,8 @@ const valid = () => ({
   price: '120.50',
   currency: 'USD',
   quantityAvailable: 2,
+  condition: 'Used',
+  listingStatus: 'active',
   imageUrls: ['https://example.com/a.jpg'],
 });
 
@@ -37,11 +39,24 @@ describe('validatePushedListing', () => {
       /currency must be USD/,
     ],
     ['fractional quantity', { ...valid(), quantityAvailable: 1.5 }, /quantity/],
+    ['missing condition', { ...valid(), condition: ' ' }, /condition/],
+    ['missing status', { ...valid(), listingStatus: null }, /listingStatus/],
+    ['unknown status', { ...valid(), listingStatus: 'paused' }, /listingStatus/],
     ['non-array images', { ...valid(), imageUrls: 'x' }, /imageUrls/],
   ])('rejects %s', (_label, listing, message) => {
     expect(validatePushedListing(listing as Record<string, unknown>)).toMatch(
       message,
     );
+  });
+
+  it('still accepts an ended listing with no condition, so it comes off sale', () => {
+    expect(
+      validatePushedListing({
+        ...valid(),
+        listingStatus: 'ended',
+        condition: null,
+      }),
+    ).toBeNull();
   });
 
   it('treats an explicit zero quantity as valid (it means "ended")', () => {
