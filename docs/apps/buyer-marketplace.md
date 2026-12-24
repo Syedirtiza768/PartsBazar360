@@ -333,6 +333,15 @@ secondary tiles). Config lives in `lib/luxury-campaign.ts`; client pieces in
   Card and Tamara only: Tabby is not integrated even though the ad creatives
   show its badge.
 
+## 2026-12-24 lighter listing photos
+
+`lib/listing-image.ts` builds every listing photo address. eBay photos are asked
+for as WebP under `/images/g/<id>/s-l<width>.webp`, whichever way the feed named
+them; `PartImage` falls back to the seller's own file and then to the
+placeholder. On a part page the browser chooses between 640 and 1600 px from
+`STAGE_SIZES`, and the thumbnails and neighbouring photos wait until the main
+photo has settled (`onSettled`). The enlarged view still opens the original.
+
 ## 2026-10-12 listing image delivery
 
 Buyer listing images continue to use the same `/img-proxy/` URLs. Requests for

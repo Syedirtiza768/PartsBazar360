@@ -167,6 +167,23 @@ const reading = {
     assert.ok((await page.getByText("No photo").count()) > 0);
     await close(page);
   },
+  "without the light version, a photo shows the seller's own file": async () => {
+    const page = await visit("/contact/");
+    const pixel = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="#075C60"/></svg>';
+    await page.route(/img-proxy|ebayimg/, (route) => (route.request().url().endsWith(".webp")
+      ? route.fulfill({ status: 404 })
+      : route.fulfill({ contentType: "image/svg+xml", body: pixel })));
+    for (const path of ["/search/?q=radiator", "/parts/bmw-radiator-17118743664-18j0xk/"]) {
+      await page.goto(SITE + path, { waitUntil: "load" });
+      await page.waitForTimeout(1200);
+      const shown = await page.evaluate(() => [...document.querySelectorAll("main img")].filter((img) => img.naturalWidth > 0).map((img) => img.currentSrc));
+      assert.ok(shown.length > 0, path);
+      assert.ok(shown.every((src) => !src.endsWith(".webp")), path);
+    }
+    // The small photos wait for the main one; a failed first try must not strand them.
+    assert.ok((await page.getByRole("group", { name: "Photos" }).locator("img").count()) > 1);
+    await close(page);
+  },
   "an outage is not shown as a missing page": async () => {
     for (const [path, status, words] of [
       ["/parts/preview-down/", 500, /didn.t load/],

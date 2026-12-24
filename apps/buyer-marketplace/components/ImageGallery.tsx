@@ -5,17 +5,15 @@ import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "@repo/ui/icons";
 import { cn } from "@repo/ui/cn";
 import { useBodyScrollLock } from "@repo/ui/use-body-scroll-lock";
 import { useFocusTrap } from "@repo/ui/use-focus-trap";
+import { originalPhoto } from "@/lib/listing-image";
 import { PartImage } from "./PartImage";
 
-const IMG_PROXY_BASE = process.env.NEXT_PUBLIC_IMG_PROXY_BASE || "/img-proxy/";
-
-function fullSizeUrl(src: string): string {
-  if (!src.startsWith("http")) return src;
-  const upgraded = src
-    .replace(/\/s-l\d+\.(jpg|jpeg|png|webp)$/i, "/s-l1600.$1")
-    .replace(/(i\.ebayimg\.com\/.*\/)\$_\d+\.(?=jpe?g|png|webp)/i, (_all, path: string) => `${path}$_57.`);
-  return `${IMG_PROXY_BASE}?url=${upgraded}`;
-}
+/**
+ * The photo has a margin and rarely fills its frame, so a phone needs less than
+ * the full width: the 640 px file, or 800 px on a very sharp screen. Tapping
+ * the photo opens the full-size one.
+ */
+const STAGE_SIZES = "(max-width: 639px) and (min-resolution: 2.5dppx) 65vw, (max-width: 639px) 80vw, (max-width: 1023px) 100vw, 720px";
 
 /**
  * Normalize an image URL for deduplication: strip query params, upgrade
@@ -73,8 +71,8 @@ export function ImageGallery({
 
   const [index, setIndex] = useState(0);
   const [lightbox, setLightbox] = useState(false);
-  // On a slow phone a strip of 16 small photos delays the large one, so only
-  // the first few load with the page and the rest follow it.
+  // On a slow phone the small photos delay the large one, so they and the
+  // neighbouring photos wait until it is there.
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     if (document.readyState === "complete") { setLoaded(true); return; }
@@ -82,6 +80,7 @@ export function ImageGallery({
     window.addEventListener("load", done, { once: true });
     return () => window.removeEventListener("load", done);
   }, []);
+  const showRest = useCallback(() => setLoaded(true), []);
   const lightboxRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const touchX = useRef<number | null>(null);
@@ -142,7 +141,7 @@ export function ImageGallery({
               // Only the photo on screen exists for a keyboard or screen reader.
               <div key={image} aria-hidden={i === clamped ? undefined : true} className="relative h-full w-full shrink-0 snap-center snap-always">
                 {(i === clamped || (loaded && Math.abs(i - clamped) <= 1)) && (
-                  <PartImage src={image} alt={i === clamped ? imageAlt || title : ""} className="object-contain p-2 sm:p-4" priority={i === 0} imageSize={1600} sizes="(max-width: 1023px) 100vw, 720px" />
+                  <PartImage src={image} alt={i === clamped ? imageAlt || title : ""} className="object-contain p-2 sm:p-4" priority={i === 0} imageSize={1600} sizes={STAGE_SIZES} onSettled={showRest} />
                 )}
                 <button
                   type="button"
@@ -155,7 +154,7 @@ export function ImageGallery({
             ))}
           </div>
         ) : (
-          <PartImage src={undefined} alt={imageAlt || title} className="object-contain p-4" priority imageSize={1600} sizes="(max-width: 1023px) 100vw, 720px" />
+          <PartImage src={undefined} alt={imageAlt || title} className="object-contain p-4" priority imageSize={1600} sizes={STAGE_SIZES} />
         )}
 
         {uniqueImages.length > 1 && (
@@ -198,7 +197,7 @@ export function ImageGallery({
                 i === clamped ? "border-brand-600 ring-1 ring-brand-600" : "border-slate-300 hover:border-slate-500",
               )}
             >
-              {(loaded || i < 6) && <PartImage src={img} alt="" className="object-contain p-1" imageSize={140} />}
+              {loaded && <PartImage src={img} alt="" className="object-contain p-1" imageSize={140} />}
             </button>
           ))}
         </div>
@@ -250,7 +249,7 @@ export function ImageGallery({
             {/* The proxy requests the original high-resolution asset for the zoom surface. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={fullSizeUrl(active)}
+              src={originalPhoto(active, 1600).src}
               alt={imageAlt || title}
               className="absolute inset-0 h-full w-full object-contain p-4 sm:p-10"
             />
