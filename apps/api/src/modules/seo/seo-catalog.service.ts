@@ -53,10 +53,14 @@ const INDEXABLE_PART_SQL = Prisma.sql`
   AND EXISTS (
     SELECT 1 FROM "SellerOffer" so
     JOIN "Seller" s ON s."id" = so."sellerId"
+    LEFT JOIN "Inventory" i ON i."offerId" = so."id"
     WHERE so."canonicalPartId" = cp."id"
       AND so."status" = 'ACTIVE'
       AND so."price" > 0
       AND s."onboardingStatus" = 'ACTIVE'
+      -- Sold out is not listed. Same rule as partPageOffers(): no stock rows, or
+      -- one with units left. As a join, not two sub-queries, which took 3x longer.
+      AND (i."id" IS NULL OR (i."quantity" > 0 AND i."status" <> 'OUT_OF_STOCK'))
   )
 `;
 
@@ -374,18 +378,7 @@ export class SeoCatalogService implements OnModuleInit {
         JOIN "VehicleGeneration" vg   ON vg."id" = vc."generationId"
         JOIN "VehicleModel" vm        ON vm."id" = vg."modelId"
         JOIN "VehicleMake" vmk        ON vmk."id" = vm."makeId"
-        WHERE cp."slug" IS NOT NULL
-          AND array_length(cp."imageUrls", 1) > 0
-          AND (cp."seo" IS NULL OR cp."seo"->>'robots' IS DISTINCT FROM 'noindex')
-          AND (cp."itemSpecifics" IS NULL OR cp."itemSpecifics"->>'_hiddenFromCatalog' IS DISTINCT FROM 'true')
-          AND EXISTS (
-            SELECT 1 FROM "SellerOffer" so
-            JOIN "Seller" s ON s."id" = so."sellerId"
-            WHERE so."canonicalPartId" = cp."id"
-              AND so."status" = 'ACTIVE'
-              AND so."price" > 0
-              AND s."onboardingStatus" = 'ACTIVE'
-          )
+        WHERE ${INDEXABLE_PART_SQL}
         GROUP BY GROUPING SETS ((vmk."name"), (vmk."name", vm."name"))
       `;
 

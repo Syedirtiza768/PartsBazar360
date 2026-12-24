@@ -659,6 +659,9 @@ createServer(async (req, res) => {
       if (part) {
         if (m[2] === "/shipping-quote")
           return send(res, 200, { ...part.__shipping, destinationCountry: url.searchParams.get("country") });
+        // As the API does: a sold-out part is only returned to a caller that asks for it.
+        const sold = part.offers.every((offer) => offer.inStock === false);
+        if (!m[2] && sold && url.searchParams.get("soldOut") !== "1") return fail(res, 404, "no active offers");
         return send(res, 200, part);
       }
     }

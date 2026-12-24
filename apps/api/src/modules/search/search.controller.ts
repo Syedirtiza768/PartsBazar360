@@ -21,9 +21,9 @@ import { SeoSlugService } from '../seo/seo-slug.service';
 import { FebestWebsiteService } from './febest-website.service';
 import { MvlOeCatalogService } from './mvl-oe-catalog.service';
 import {
-  applySuperiorPriority,
   sanitizeBuyerSpecifics,
   listingPartNumbers,
+  partPageOffers,
   sanitizeBuyerText,
   sanitizeSearchItems,
 } from './buyer-visible-offers.util';
@@ -524,8 +524,16 @@ export class SearchController implements OnModuleDestroy {
 
   // Direct canonical-part lookup for product detail pages, bypassing
   // fitment-first search since the buyer already knows the exact part id.
+  //
+  // A part whose offers have all sold out is a 404, which is how carts, saved
+  // parts and other callers learn that it is gone. The product page passes
+  // `soldOut=1` to get the part anyway, its offers marked out of stock, so a
+  // buyer with an old link sees "Sold out" and a way on.
   @Get('parts/:id')
-  async getPart(@Param('id') id: string) {
+  async getPart(
+    @Param('id') id: string,
+    @Query('soldOut') showSoldOut?: string,
+  ) {
     const part = await this.prisma.canonicalPart.findUnique({
       where: { id },
       include: {
@@ -570,26 +578,10 @@ export class SearchController implements OnModuleDestroy {
       throw new NotFoundException(`Part ${id} not found`);
     }
 
-    // RealTrack salvage sometimes has empty inventory while still ACTIVE —
-    // keep those. Spreadsheet offers carry inventory: hide zero-stock rows.
-    // Also drop offers with no usable price so no tile/PDP renders price-less.
-    let buyerOffers = part.offers.filter((offer) => {
-      if (
-        offer.price === null ||
-        offer.price === undefined ||
-        Number(offer.price) <= 0
-      )
-        return false;
-      const inv = offer.inventory || [];
-      if (inv.length === 0) return true;
-      return inv.some(
-        (row) => row.quantity > 0 && row.status !== 'OUT_OF_STOCK',
-      );
-    });
-
-    // When a Superior offer exists, hide Blackline and Salvage offers —
-    // Superior is the preferred seller and takes priority.
-    buyerOffers = applySuperiorPriority(buyerOffers);
+    const { offers: buyerOffers, soldOut } = partPageOffers(
+      part.offers,
+      showSoldOut === '1',
+    );
     if (buyerOffers.length === 0) {
       throw new NotFoundException(`Part ${id} has no active offers`);
     }
@@ -923,10 +915,13 @@ export class SearchController implements OnModuleDestroy {
     // waits on it. Not awaited, and the service swallows its own failures.
     // Cache-aside: this view is what triggers enrichment, but the response never
     // waits on it. PDP uses top queue priority and promotes any existing prewarm.
-    void this.enrichment.requestEnrichment(part, {
-      reason: 'pdp_view',
-      priority: 1,
-    });
+    // A sold-out part is not worth the work.
+    if (!soldOut) {
+      void this.enrichment.requestEnrichment(part, {
+        reason: 'pdp_view',
+        priority: 1,
+      });
+    }
 
     // The location diagram and SVG infographic lead the gallery. sortOrder
     // already puts them first in the common case, but the FEBEST live path
@@ -1040,7 +1035,7 @@ export class SearchController implements OnModuleDestroy {
         qualityTier: offer.qualityTier,
         moq: offer.moq,
         leadTimeDays: offer.leadTimeDays,
-        inStock: true,
+        inStock: !soldOut,
       })),
       fitments: (_privateFitments || []).map((fitment: any) => ({
         vehicleConfigId: fitment.vehicleConfigId,

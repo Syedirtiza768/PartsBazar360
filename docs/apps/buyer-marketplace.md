@@ -70,6 +70,15 @@ nothing in the catalogue supports it. WhatsApp is in the bottom bar on phones an
 `components/atelier/`, three `components/luxury/` parts and `lib/sanitize-html.ts` (descriptions are
 now plain text, `lib/description-text.ts`).
 
+### 2026-12-24 sold-out parts
+
+A part whose offers have all sold out opens as a page that says "Sold out" and links to similar
+parts. It is `noindex` and not in the sitemap. Before, it was "We can't find that page", and search
+still listed 1,541 such parts from index entries written before the stock rule (2026-12-21). The page
+asks the API with `soldOut=1` (`getPartById` in `lib/part-resolve.ts`); without it the API still
+answers 404, which is how the cart, saved and recently viewed parts drop a sold part. A part whose
+offers were withdrawn stays a 404.
+
 ### Local preview and tests
 
 | Command (in `apps/buyer-marketplace`) | What it does |

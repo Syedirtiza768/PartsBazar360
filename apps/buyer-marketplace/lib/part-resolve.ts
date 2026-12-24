@@ -72,9 +72,9 @@ export async function resolvePartSegment(
   throw new CatalogueDownError("resolve");
 }
 
-/** Load a part by id for rendering. */
+/** Load a part by id for rendering. A sold-out part comes back with its offers marked so. */
 export async function getPartById(id: string): Promise<Part | null> {
-  return fetchCatalogue<Part>(`${INTERNAL_API_URL}/search/parts/${id}`, {
+  return fetchCatalogue<Part>(`${INTERNAL_API_URL}/search/parts/${id}?soldOut=1`, {
     next: { revalidate: 45, tags: [`part:${id}`] },
     signal: AbortSignal.timeout(20_000),
   });

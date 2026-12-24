@@ -102,6 +102,7 @@ const reading = {
     assert.match(await main(page), /Sold out/);
     assert.equal(await page.getByRole("button", { name: /Add to cart|Buy now/ }).count(), 0);
     assert.ok(await page.getByRole("link", { name: "Find another one" }).count());
+    assert.match(await page.locator("meta[name=robots]").getAttribute("content"), /noindex/);
     await close(page);
     const search = await visit("/search/?q=3W0419093L");
     assert.ok((await main(search)).length > 40);

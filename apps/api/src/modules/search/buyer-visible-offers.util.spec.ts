@@ -4,6 +4,7 @@
 import {
   applySuperiorPriority,
   isBuyerVisibleIndexedOffer,
+  partPageOffers,
   sanitizeSearchItem,
   sanitizeSearchItems,
   type SearchItemLike,
@@ -184,5 +185,58 @@ describe('buyer-visible-offers', () => {
         },
       ]),
     ).toEqual([]);
+  });
+});
+
+describe('partPageOffers', () => {
+  const offer = (id: string, quantity: number | null, more: object = {}) => ({
+    id,
+    price: 10,
+    sellerName: 'Some Seller',
+    inventory: quantity === null ? [] : [{ quantity, status: 'AVAILABLE' }],
+    ...more,
+  });
+  const ids = (result: { offers: { id: string }[] }) =>
+    result.offers.map((entry) => entry.id);
+
+  it('drops sold-out and unpriced offers, and keeps one with no stock rows', () => {
+    const result = partPageOffers([
+      offer('sold', 0),
+      offer('free', 5, { price: 0 }),
+      offer('flagged', 5, { inventory: [{ quantity: 5, status: 'OUT_OF_STOCK' }] }),
+      offer('salvage', null),
+      offer('stocked', 2),
+    ]);
+    expect(ids(result)).toEqual(['salvage', 'stocked']);
+    expect(result.soldOut).toBe(false);
+  });
+
+  it('returns nothing for a sold-out part unless asked', () => {
+    expect(partPageOffers([offer('sold', 0)])).toEqual({
+      offers: [],
+      soldOut: true,
+    });
+    const asked = partPageOffers([offer('sold', 0)], true);
+    expect(ids(asked)).toEqual(['sold']);
+    expect(asked.soldOut).toBe(true);
+  });
+
+  it('never mixes sold-out offers with one that can be bought', () => {
+    const result = partPageOffers([offer('sold', 0), offer('stocked', 1)], true);
+    expect(ids(result)).toEqual(['stocked']);
+    expect(result.soldOut).toBe(false);
+  });
+
+  it('sells the other seller when Superior has none left', () => {
+    const superior = offer('superior', 0, { sellerName: 'Superior Auto Parts' });
+    const blackline = offer('blackline', 1, { sellerName: 'Blackline Auto Parts' });
+    expect(ids(partPageOffers([superior, blackline], true))).toEqual(['blackline']);
+  });
+
+  it('is not sold out when no offer has a price', () => {
+    expect(partPageOffers([offer('free', 0, { price: 0 })], true)).toEqual({
+      offers: [],
+      soldOut: false,
+    });
   });
 });

@@ -897,6 +897,10 @@ Owns the SEO _lifecycle_ — the [[../SEO_ARCHITECTURE|engine]] itself lives in
   `regenerateSlug` retires the old slug to `CanonicalPartSlug` so an old URL
   301s in one hop; `resolve()` maps a current slug, a retired slug, or a legacy
   UUID to a part plus a redirect instruction.
+- Sold-out parts (2026-12-24): `partPageOffers()` in `search/buyer-visible-offers.util.ts` decides which
+  offers a part page shows. `GET /search/parts/:id` is a 404 when nothing is in stock, unless `soldOut=1`,
+  which returns the offers with `inStock: false`. `INDEXABLE_PART_SQL` applies the same stock rule, so
+  sitemaps and taxonomy counts leave sold-out parts out.
 - `SeoCatalogService` — sitemap chunks (cached windowed chunk boundaries, so
   chunk N is one bounded keyset read rather than N queries) and taxonomy
   aggregation with index-eligibility. Cold-cache callers share one in-flight

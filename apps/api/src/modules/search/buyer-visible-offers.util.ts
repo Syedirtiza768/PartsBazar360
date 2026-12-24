@@ -75,6 +75,37 @@ export function applySuperiorPriority<T extends OfferSellerLike>(
 }
 
 /**
+ * The offers a product page shows, from a part's ACTIVE offers of ACTIVE sellers.
+ *
+ * Offers with no usable price are dropped, so no page renders without one. An offer
+ * with stock rows needs one with units left; RealTrack salvage can be ACTIVE with no
+ * stock rows at all, and is kept. When nothing is left to buy, `showSoldOut` returns
+ * the sold-out offers instead, for the page to say so.
+ *
+ * `INDEXABLE_PART_SQL` in seo-catalog.service.ts states the same rule for sitemaps.
+ */
+export function partPageOffers<
+  T extends OfferSellerLike & {
+    price?: unknown;
+    inventory?: { quantity: number; status?: string | null }[] | null;
+  },
+>(offers: T[], showSoldOut = false): { offers: T[]; soldOut: boolean } {
+  const priced = offers.filter((offer) => Number(offer.price ?? 0) > 0);
+  const inStock = priced.filter((offer) => {
+    const rows = offer.inventory ?? [];
+    return (
+      rows.length === 0 ||
+      rows.some((row) => row.quantity > 0 && row.status !== 'OUT_OF_STOCK')
+    );
+  });
+  const soldOut = inStock.length === 0 && priced.length > 0;
+  return {
+    offers: applySuperiorPriority(soldOut && showSoldOut ? priced : inStock),
+    soldOut,
+  };
+}
+
+/**
  * Units a buyer can take from an offer: the sum of its stock rows, which is the
  * total the cart checks before it takes an order. An offer loaded without its
  * stock rows throws, rather than being taken for in stock or out of stock.
