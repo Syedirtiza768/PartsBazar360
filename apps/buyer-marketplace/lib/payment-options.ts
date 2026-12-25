@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { API_BASE_URL } from "@/lib/api";
+import { translator, type T } from "@/lib/i18n";
 import { tamaraMarket } from "@/lib/tamara";
 
 export type PaymentProvider = "stripe" | "tamara" | "cod";
@@ -48,20 +49,22 @@ export function codUnavailableReason(
   options: CashOnDeliveryOptions,
   country: string,
   totalAed: number | null,
+  t: T = translator("en"),
 ): string | null {
-  if (!options.enabled) return "Cash on delivery is not available right now.";
+  if (!options.enabled) return t("checkout.codNotAvailable");
   if (!isUaeCountry(country)) {
-    return "Cash on delivery is available for UAE deliveries only.";
+    return t("checkout.codUaeOnly");
   }
   if (totalAed != null && totalAed > options.maxOrderAed) {
-    return `Cash on delivery is available for orders up to AED ${options.maxOrderAed.toLocaleString("en-US")}.`;
+    return t("checkout.codOrderLimit", { amount: options.maxOrderAed.toLocaleString("en-US") });
   }
   return null;
 }
 
-export function providerLabel(provider: PaymentProvider): string {
+/** Stripe and Tamara are names, and read the same in both languages. */
+export function providerLabel(provider: PaymentProvider, t: T = translator("en")): string {
   if (provider === "tamara") return "Tamara";
-  if (provider === "cod") return "Cash on delivery";
+  if (provider === "cod") return t("checkout.payCod");
   return "Stripe";
 }
 

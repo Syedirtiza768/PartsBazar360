@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronLeftIcon, ChevronRightIcon } from "@repo/ui/icons";
 import { cn } from "@repo/ui/cn";
+import { getT } from "@/lib/i18n/server";
 
 /** Windowed page list: 1 … (p-1) p (p+1) … N */
 function pageWindow(current: number, total: number): Array<number | "…"> {
@@ -20,7 +21,7 @@ function pageWindow(current: number, total: number): Array<number | "…"> {
 function DoubleChevron({ side }: { side: "left" | "right" }) {
   return (
     <svg
-      className="h-4 w-4"
+      className="h-4 w-4 rtl:rotate-180"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -36,7 +37,7 @@ function DoubleChevron({ side }: { side: "left" | "right" }) {
   );
 }
 
-export function Pagination({
+export async function Pagination({
   page,
   totalPages,
   hrefFor,
@@ -46,6 +47,7 @@ export function Pagination({
   hrefFor: (page: number) => string;
 }) {
   if (totalPages <= 1) return null;
+  const t = await getT();
 
   // Show first/last jump buttons only when they are not already adjacent, so
   // they never clutter the controls near the edges of the result set.
@@ -56,9 +58,9 @@ export function Pagination({
     "flex h-11 min-w-11 items-center justify-center rounded-lg border px-2 text-sm font-medium transition-colors";
 
   return (
-    <nav aria-label="Pagination" className="mt-10 flex flex-wrap items-center justify-center gap-1.5">
+    <nav aria-label={t("listing.pagination")} className="mt-10 flex flex-wrap items-center justify-center gap-1.5">
       <span className="sr-only">
-        Page {page} of {totalPages}
+        {t("listing.pageOf", { page, total: totalPages })}
       </span>
 
       {showFirst && (
@@ -66,7 +68,7 @@ export function Pagination({
           href={hrefFor(1)}
           rel="nofollow"
           className={cn(itemBase, "border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-50")}
-          aria-label="First page"
+          aria-label={t("listing.firstPage")}
         >
           <DoubleChevron side="left" />
         </Link>
@@ -77,13 +79,13 @@ export function Pagination({
           href={hrefFor(page - 1)}
           rel="nofollow"
           className={cn(itemBase, "border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-50")}
-          aria-label="Previous page"
+          aria-label={t("listing.previousPage")}
         >
-          <ChevronLeftIcon className="h-4 w-4" />
+          <ChevronLeftIcon className="h-4 w-4 rtl:rotate-180" />
         </Link>
       ) : (
         <span className={cn(itemBase, "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-300")} aria-hidden="true">
-          <ChevronLeftIcon className="h-4 w-4" />
+          <ChevronLeftIcon className="h-4 w-4 rtl:rotate-180" />
         </span>
       )}
 
@@ -119,13 +121,13 @@ export function Pagination({
           href={hrefFor(page + 1)}
           rel="nofollow"
           className={cn(itemBase, "border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-50")}
-          aria-label="Next page"
+          aria-label={t("listing.nextPage")}
         >
-          <ChevronRightIcon className="h-4 w-4" />
+          <ChevronRightIcon className="h-4 w-4 rtl:rotate-180" />
         </Link>
       ) : (
         <span className={cn(itemBase, "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-300")} aria-hidden="true">
-          <ChevronRightIcon className="h-4 w-4" />
+          <ChevronRightIcon className="h-4 w-4 rtl:rotate-180" />
         </span>
       )}
 
@@ -134,7 +136,7 @@ export function Pagination({
           href={hrefFor(totalPages)}
           rel="nofollow"
           className={cn(itemBase, "border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-50")}
-          aria-label="Last page"
+          aria-label={t("listing.lastPage")}
         >
           <DoubleChevron side="right" />
         </Link>

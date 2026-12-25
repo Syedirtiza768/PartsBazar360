@@ -11,6 +11,7 @@ import {
 } from "react";
 import { CheckCircleIcon, AlertCircleIcon, InfoIcon, XIcon } from "@repo/ui/icons";
 import { cn } from "@repo/ui/cn";
+import { useT } from "./i18n/client";
 
 export type ToastTone = "success" | "error" | "info";
 
@@ -50,6 +51,7 @@ const TONE_STYLES: Record<ToastTone, { icon: ReactNode; bar: string }> = {
 const DISMISS_MS = 4500;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const t = useT();
   const [toasts, setToasts] = useState<Toast[]>([]);
   const counter = useRef(0);
 
@@ -75,8 +77,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         role="region"
         aria-live="polite"
-        aria-label="Notifications"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-toast flex flex-col items-center gap-2 gutter pb-[calc(env(safe-area-inset-bottom,0px)+5rem)] sm:items-end sm:pb-6 sm:pr-6"
+        aria-label={t("account.toastRegion")}
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-toast flex flex-col items-center gap-2 gutter pb-[calc(env(safe-area-inset-bottom,0px)+5rem)] sm:items-end sm:pb-6 sm:pe-6"
       >
         {toasts.map((toast) => {
           const tone = TONE_STYLES[toast.tone ?? "info"];
@@ -84,9 +86,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <div
               key={toast.id}
               role="status"
-              className="pointer-events-auto relative flex w-full max-w-sm animate-slide-up items-start gap-3 overflow-hidden rounded-xl border border-slate-200 bg-white p-4 pl-5 shadow-overlay"
+              className="pointer-events-auto relative flex w-full max-w-sm animate-slide-up items-start gap-3 overflow-hidden rounded-xl border border-slate-200 bg-white p-4 ps-5 shadow-overlay"
             >
-              <span className={cn("absolute inset-y-0 left-0 w-1", tone.bar)} aria-hidden="true" />
+              <span className={cn("absolute inset-y-0 start-0 w-1", tone.bar)} aria-hidden="true" />
               <span className="shrink-0">{tone.icon}</span>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-slate-900">{toast.title}</p>
@@ -109,7 +111,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={() => dismiss(toast.id)}
-                aria-label="Dismiss notification"
+                aria-label={t("account.toastDismiss")}
                 className="shrink-0 rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
               >
                 <XIcon className="h-4 w-4" />

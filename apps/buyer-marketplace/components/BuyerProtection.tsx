@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { cn } from "@repo/ui/cn";
+import { useT } from "@/lib/i18n/client";
 import { useCashOnDeliveryOptions, isUaeCountry } from "@/lib/payment-options";
 import { fitCheckMessage, warrantyText } from "@/lib/protection";
 import { tamaraMarket } from "@/lib/tamara";
 import { whatsappHref } from "@/lib/whatsapp";
-import { RETURNS_SENTENCE } from "./ReturnsPolicyNote";
 
 /**
  * What a buyer can rely on, beside the buttons: a person checks the fit,
@@ -21,40 +21,41 @@ export function BuyerProtection({ name, number, isUsed, destination, className }
   destination: string;
   className?: string;
 }) {
+  const t = useT();
   const cod = useCashOnDeliveryOptions();
   const warranty = warrantyText(isUsed);
   const payment = [
-    "card",
-    tamaraMarket(destination) ? "Tamara instalments" : null,
-    cod.enabled && isUaeCountry(destination) ? "cash on delivery" : null,
+    t("part.payCard"),
+    tamaraMarket(destination) ? t("part.payTamara") : null,
+    cod.enabled && isUaeCountry(destination) ? t("part.payCod") : null,
   ].filter(Boolean);
 
   return (
-    <ul aria-label="Before you buy" className={cn("space-y-2 text-sm text-graphite-800", className)}>
+    <ul aria-label={t("part.beforeYouBuy")} className={cn("space-y-2 text-sm text-graphite-800", className)}>
       <li>
-        <strong className="font-semibold text-graphite-950">We check the fit for you.</strong>{" "}
+        <strong className="font-semibold text-graphite-950">{t("part.weCheckFit")}</strong>{" "}
         <a
-          href={whatsappHref(fitCheckMessage(name, number))}
+          href={whatsappHref(fitCheckMessage(name, number, t))}
           target="_blank"
           rel="noopener noreferrer"
           data-pb-ad="whatsapp"
           className="text-link"
         >
-          Send your chassis number on WhatsApp
+          {t("part.sendChassisWhatsApp")}
         </a>{" "}
-        before you order.
+        {t("part.beforeYouOrder")}
       </li>
       <li>
-        <strong className="font-semibold text-graphite-950">Returns.</strong>{" "}
-        {RETURNS_SENTENCE}{" "}
-        <Link href="/return-policy" className="text-link">Returns policy</Link>
+        <strong className="font-semibold text-graphite-950">{t("part.returnsStrong")}</strong>{" "}
+        {t("part.returnsSentence")}{" "}
+        <Link href="/return-policy" className="text-link">{t("part.returnsPolicy")}</Link>
       </li>
       {warranty && (
-        <li><strong className="font-semibold text-graphite-950">Warranty.</strong> {warranty}</li>
+        <li><strong className="font-semibold text-graphite-950">{t("part.warrantyStrong")}</strong> {warranty}</li>
       )}
       <li>
-        <strong className="font-semibold text-graphite-950">Pay by</strong>{" "}
-        {payment.length > 1 ? `${payment.slice(0, -1).join(", ")} or ${payment[payment.length - 1]}` : payment[0]}.
+        <strong className="font-semibold text-graphite-950">{t("part.payBy")}</strong>{" "}
+        {payment.length > 1 ? `${payment.slice(0, -1).join(t("part.joinComma"))}${t("part.joinOr")}${payment[payment.length - 1]}` : payment[0]}.
       </li>
     </ul>
   );

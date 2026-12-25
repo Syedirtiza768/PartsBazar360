@@ -25,13 +25,16 @@ import { getTaxonomy } from "@/lib/taxonomy";
 import type { BrowseResponse, FacetsResponse, Part } from "@/lib/types";
 
 // Dynamic, so builds do not need a live API; the data itself is cached.
+import { numberLocale, translator, type MessageKey } from "@/lib/i18n";
+import { groupLabel } from "@/lib/i18n/groups";
+import { getLang } from "@/lib/i18n/server";
+
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   alternates: { canonical: absoluteUrl("/") },
 };
 
-const count = new Intl.NumberFormat("en-US");
 
 async function read<T>(path: string, revalidate: number, timeout = 8_000): Promise<T | null> {
   try {
@@ -52,13 +55,16 @@ function presentable(part: Part) {
   return Boolean(photo && !/\.svg(\?|$)/i.test(photo) && offer && !describeOffer(part, offer).conflict);
 }
 
-const CONDITION_PATHS = [
-  { query: "condition=USED", name: "Used parts", text: "Taken off a vehicle. Photos show the part or its donor vehicle." },
-  { query: "condition=NEW&partType=GENUINE_OEM", name: "New genuine parts", text: "Sold under the vehicle maker's own brand." },
-  { query: "condition=NEW&partType=AFTERMARKET", name: "New aftermarket parts", text: "Made by brands such as FEBEST and Delphi." },
+const CONDITION_PATHS: Array<{ query: string; name: MessageKey; text: MessageKey }> = [
+  { query: "condition=USED", name: "home.usedName", text: "home.usedText" },
+  { query: "condition=NEW&partType=GENUINE_OEM", name: "home.genuineName", text: "home.genuineText" },
+  { query: "condition=NEW&partType=AFTERMARKET", name: "home.aftermarketName", text: "home.aftermarketText" },
 ];
 
 export default async function Home() {
+  const lang = await getLang();
+  const t = translator(lang);
+  const count = new Intl.NumberFormat(numberLocale(lang));
   const [recent, facets, vehicleMakes, makeNodes, ...conditionCounts] = await Promise.all([
     read<BrowseResponse>("/search/parts?sort=newest&limit=24", 60),
     read<FacetsResponse>("/search/facets", 300),
@@ -90,9 +96,9 @@ export default async function Home() {
       <section className="border-b border-slate-200 bg-canvas-raised">
         <div className="mx-auto grid max-w-wide items-center gutter lg:grid-cols-12 lg:gap-6">
           <div className="min-w-0 pb-3 pt-5 sm:pb-6 sm:pt-7 lg:col-span-6 lg:py-16">
-            <h1 className="text-display-lg">Find new and used car parts</h1>
+            <h1 className="text-display-lg">{t("home.title")}</h1>
             <p className="mt-2 max-w-[46ch] text-graphite-700 lg:mt-3 lg:text-lg">
-              Search by part name or number, or choose your vehicle.
+              {t("home.lead")}
             </p>
             <div className="mt-4 lg:mt-7">
               <HomeSearch makes={vehicleMakes?.length ? vehicleMakes : undefined} />
@@ -105,7 +111,7 @@ export default async function Home() {
             <source media="(min-width: 1024px)" srcSet={photoSrc("hero-headlight-1200")} />
             <img
               src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="
-              alt="Back of a used headlamp, with its connectors and part label"
+              alt={t("home.heroAlt")}
               fetchPriority="high"
               className="absolute inset-0 h-full w-full object-cover object-center mix-blend-multiply"
             />
@@ -117,8 +123,8 @@ export default async function Home() {
 
       <section aria-labelledby="by-part" className="mx-auto max-w-wide gutter pt-5 sm:pt-10 lg:pt-16">
         <div className="flex items-baseline justify-between gap-4">
-          <h2 id="by-part" className="section-title">Browse by part</h2>
-          <Link href="/search" className="text-link min-h-touch content-center">All parts</Link>
+          <h2 id="by-part" className="section-title">{t("common.browseByPart")}</h2>
+          <Link href="/search" className="text-link min-h-touch content-center">{t("common.allParts")}</Link>
         </div>
         {withPhoto.length ? (
           <>
@@ -130,7 +136,7 @@ export default async function Home() {
                       <Image src={photoSrc(CATEGORY_PHOTOS[group.name]!)} alt="" fill unoptimized sizes="(max-width: 767px) 50vw, 25vw" className="object-contain p-2 mix-blend-multiply sm:p-3" />
                     </span>
                     <span className="flex flex-1 flex-wrap items-baseline justify-between gap-x-2 px-2 py-2 max-sm:justify-center max-sm:text-center sm:px-4 sm:py-3">
-                      <span className="font-semibold text-graphite-950 group-hover:text-brand-700 max-sm:text-sm">{group.name}</span>
+                      <span className="font-semibold text-graphite-950 group-hover:text-brand-700 max-sm:text-sm">{groupLabel(t, group.name)}</span>
                       <span className="hidden text-sm tabular-nums text-graphite-600 sm:inline">{count.format(group.count)}</span>
                     </span>
                   </Link>
@@ -139,7 +145,7 @@ export default async function Home() {
               {/* The ninth tile, where the tiles are three across. */}
               <li className="md:hidden">
                 <Link href="/search" className="flex h-full flex-col items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white p-2 text-sm font-semibold text-graphite-950 hover:border-slate-400">
-                  <GridIcon className="h-7 w-7 text-brand-600" />All parts
+                  <GridIcon className="h-7 w-7 text-brand-600" />{t("common.allParts")}
                 </Link>
               </li>
             </ul>
@@ -148,7 +154,7 @@ export default async function Home() {
                 {others.map((group) => (
                   <li key={group.name}>
                     <Link href={categoryGroupPath(group.name)} className="text-link inline-flex min-h-touch items-center gap-1.5">
-                      {group.name}<span className="text-sm font-normal tabular-nums text-graphite-600">{count.format(group.count)}</span>
+                      {groupLabel(t, group.name)}<span className="text-sm font-normal tabular-nums text-graphite-600">{count.format(group.count)}</span>
                     </Link>
                   </li>
                 ))}
@@ -156,20 +162,20 @@ export default async function Home() {
             )}
           </>
         ) : (
-          <p className="mt-3 text-graphite-700">Categories aren&apos;t loading right now. You can still search every part.</p>
+          <p className="mt-3 text-graphite-700">{t("home.categoriesDown")}</p>
         )}
       </section>
 
       <section aria-labelledby="by-condition" className="mx-auto max-w-wide gutter pt-10 lg:pt-16">
-        <h2 id="by-condition" className="section-title">New or used</h2>
-        <ul className="panel mt-4 grid divide-y divide-slate-200 lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+        <h2 id="by-condition" className="section-title">{t("home.newOrUsed")}</h2>
+        <ul className="panel mt-4 grid divide-y divide-slate-200 lg:grid-cols-3 lg:divide-x lg:divide-y-0 rtl:lg:divide-x-reverse">
           {paths.map((path) => (
-            <li key={path.name}>
+            <li key={path.query}>
               <Link href={`/search?${path.query}`} rel="nofollow" className="group flex h-full items-center gap-4 p-4 sm:p-5">
                 <span className="min-w-0 flex-1">
-                  <span className="font-semibold text-graphite-950 group-hover:text-brand-700">{path.name}</span>
+                  <span className="font-semibold text-graphite-950 group-hover:text-brand-700">{t(path.name)}</span>
                   {path.total !== null && <span className="ms-2 text-sm tabular-nums text-graphite-600">{count.format(path.total)}</span>}
-                  <span className="mt-0.5 block text-sm text-graphite-600">{path.text}</span>
+                  <span className="mt-0.5 block text-sm text-graphite-600">{t(path.text)}</span>
                 </span>
                 <ChevronRightIcon className="h-4 w-4 shrink-0 text-graphite-600 rtl:rotate-180" />
               </Link>
@@ -180,8 +186,8 @@ export default async function Home() {
 
       <section aria-labelledby="new-in" className="mx-auto max-w-wide gutter pt-10 lg:pt-16">
         <div className="flex items-baseline justify-between gap-4">
-          <h2 id="new-in" className="section-title">Just added</h2>
-          <Link href="/search?sort=newest" rel="nofollow" className="text-link min-h-touch content-center">See more</Link>
+          <h2 id="new-in" className="section-title">{t("home.justAdded")}</h2>
+          <Link href="/search?sort=newest" rel="nofollow" className="text-link min-h-touch content-center">{t("home.seeMore")}</Link>
         </div>
         {feed.length ? (
           <ul className="mt-3 grid gap-3 sm:grid-cols-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 lg:gap-6">
@@ -192,29 +198,29 @@ export default async function Home() {
             ))}
           </ul>
         ) : (
-          <p className="mt-3 text-graphite-700">The latest parts aren&apos;t loading right now. <Link href="/search" className="text-link">Open all parts</Link></p>
+          <p className="mt-3 text-graphite-700">{t("home.feedDown")} <Link href="/search" className="text-link">{t("home.openAll")}</Link></p>
         )}
       </section>
 
       <div className="mx-auto max-w-wide gutter pt-10 empty:hidden lg:pt-16"><RecentlyViewed /></div>
 
       <section aria-labelledby="help" className="mx-auto max-w-wide gutter pt-10 lg:pt-16">
-        <div className="grid overflow-hidden rounded-xl border border-slate-200 bg-white md:grid-cols-2 md:divide-x md:divide-slate-200">
+        <div className="grid overflow-hidden rounded-xl border border-slate-200 bg-white md:grid-cols-2 md:divide-x md:divide-slate-200 rtl:md:divide-x-reverse">
           <div className="p-5 sm:p-8">
-            <h2 id="help" className="section-title">Can&apos;t name the part?</h2>
-            <p className="mt-2 max-w-[48ch] text-graphite-700">Send a photo of the old part and any number on it. We&apos;ll tell you what it is and whether we have it.</p>
+            <h2 id="help" className="section-title">{t("home.cantName")}</h2>
+            <p className="mt-2 max-w-[48ch] text-graphite-700">{t("home.cantNameText")}</p>
             <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2">
-              <a href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent("Hello, can you help me identify this part?")}`} target="_blank" rel="noopener noreferrer" data-pb-ad="whatsapp" className={buttonClasses({ variant: "outline" })}>
-                <WhatsAppGlyph className="h-5 w-5 text-[#128c4b]" />Send a photo
+              <a href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(t("home.whatsappHello"))}`} target="_blank" rel="noopener noreferrer" data-pb-ad="whatsapp" className={buttonClasses({ variant: "outline" })}>
+                <WhatsAppGlyph className="h-5 w-5 text-[#128c4b]" />{t("home.sendPhoto")}
               </a>
-              <Link href="/support?category=FITMENT" className="text-link inline-flex min-h-touch items-center">Write to us instead</Link>
+              <Link href="/support?category=FITMENT" className="text-link inline-flex min-h-touch items-center">{t("home.writeInstead")}</Link>
             </div>
           </div>
           <div className="border-t border-slate-200 p-5 sm:p-8 md:border-t-0">
-            <h2 className="section-title">Buying for a workshop?</h2>
-            <p className="mt-2 max-w-[48ch] text-graphite-700">Paste your part numbers and quantities. We&apos;ll reply with what is in stock, the price and delivery.</p>
-            <Link href="/support/parts-list" className={`${buttonClasses({ variant: "outline" })} mt-5`}>Send a parts list</Link>
-            <p className="mt-3"><Link href="/account/trade" className="text-link inline-flex min-h-touch items-center">Open a trade account</Link></p>
+            <h2 className="section-title">{t("home.workshopTitle")}</h2>
+            <p className="mt-2 max-w-[48ch] text-graphite-700">{t("home.workshopText")}</p>
+            <Link href="/support/parts-list" className={`${buttonClasses({ variant: "outline" })} mt-5`}>{t("home.sendList")}</Link>
+            <p className="mt-3"><Link href="/account/trade" className="text-link inline-flex min-h-touch items-center">{t("home.openTrade")}</Link></p>
           </div>
         </div>
       </section>
@@ -222,8 +228,8 @@ export default async function Home() {
       {(makes.length > 0 || brands.length > 0) && (
         <section aria-labelledby="by-make" className="mx-auto max-w-wide gutter py-10 lg:py-16">
           <div className="flex items-baseline justify-between gap-4">
-            <h2 id="by-make" className="section-title">Browse by vehicle make</h2>
-            <Link href="/vehicles" className="text-link min-h-touch content-center">All makes and models</Link>
+            <h2 id="by-make" className="section-title">{t("home.byMake")}</h2>
+            <Link href="/vehicles" className="text-link min-h-touch content-center">{t("home.allMakes")}</Link>
           </div>
           <ul className="mt-2 grid grid-cols-2 gap-x-6 sm:grid-cols-3 lg:grid-cols-4">
             {makes.map((make) => (
@@ -237,7 +243,7 @@ export default async function Home() {
           </ul>
           {brands.length > 0 && (
             <>
-              <h3 className="mt-8 font-semibold">Parts brands</h3>
+              <h3 className="mt-8 font-semibold">{t("home.brands")}</h3>
               <ul className="flex flex-wrap gap-x-6">
                 {brands.map((brand) => (
                   <li key={brand.name}><Link href={brandPath(brand.name)} className="text-link inline-flex min-h-touch items-center">{brand.name}</Link></li>

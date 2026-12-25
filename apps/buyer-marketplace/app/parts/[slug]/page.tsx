@@ -16,6 +16,7 @@ import { SalvagePanel } from "@/components/SalvagePanel";
 import { isCatalogHidden, partPath } from "@repo/catalog-contracts";
 import { descriptionParagraphs } from "@/lib/description-text";
 import { buyerVisibleOffers } from "@/lib/format";
+import { getT } from "@/lib/i18n/server";
 import { describeOffer, partHeading, referenceNumbers } from "@/lib/part-view";
 import { getPartById, resolvePartSegment } from "@/lib/part-resolve";
 import { partSeo, toMetadata } from "@/lib/seo";
@@ -90,10 +91,11 @@ export default async function ProductDetailsPage({ params }: PartPageProps) {
   const part = await loadPart(slug);
   if (!part) notFound();
 
+  const t = await getT();
   const seo = partSeo(part);
   // One name everywhere on the page; an editor's own heading wins.
-  const heading = part.seo?.h1?.trim() || partHeading(part);
-  const specifications = productSpecifications(part);
+  const heading = part.seo?.h1?.trim() || partHeading(part, t);
+  const specifications = productSpecifications(part, t);
   const description = descriptionParagraphs(part.description, part.title);
   const references = referenceNumbers(part);
   const isUsed = describeOffer(part, buyerVisibleOffers(part.offers)[0]).isUsed;
@@ -119,7 +121,7 @@ export default async function ProductDetailsPage({ params }: PartPageProps) {
         {isUsed && <SalvagePanel units={part.salvageUnits ?? []} className={DETAIL} />}
 
         <section aria-labelledby="details" className={DETAIL}>
-          <h2 id="details" className="section-title">Part details</h2>
+          <h2 id="details" className="section-title">{t("part.detailsHeading")}</h2>
           <dl className="mt-3">
             {specifications.map((spec) => (
               <div key={spec.label} className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-x-4 border-b border-slate-200 py-2.5 last:border-0 sm:grid-cols-[14rem_minmax(0,1fr)]">
@@ -136,8 +138,8 @@ export default async function ProductDetailsPage({ params }: PartPageProps) {
 
         {references.length > 0 && (
           <section id="numbers" aria-labelledby="numbers-heading" className={`${DETAIL} lg:scroll-mt-32`}>
-            <h2 id="numbers-heading" className="section-title">Other numbers for this part</h2>
-            <p className="mt-1 text-graphite-700">If one of these is on your old part, this may replace it.</p>
+            <h2 id="numbers-heading" className="section-title">{t("part.otherNumbersHeading")}</h2>
+            <p className="mt-1 text-graphite-700">{t("part.otherNumbersNote")}</p>
             <ul className="mt-3 grid gap-x-6 gap-y-1 sm:grid-cols-2">
               {references.map((value) => (
                 <li key={value} className="part-number ltr-isolate break-anywhere py-1 text-graphite-950">{value}</li>
@@ -156,7 +158,7 @@ export default async function ProductDetailsPage({ params }: PartPageProps) {
 
         {description.length > 0 && (
           <section aria-labelledby="description" className={DETAIL}>
-            <h2 id="description" className="section-title">From the seller</h2>
+            <h2 id="description" className="section-title">{t("part.fromSellerHeading")}</h2>
             <div className="mt-3 max-w-[68ch] space-y-3 break-words" dir="auto">
               {description.slice(0, 12).map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
             </div>
@@ -164,7 +166,7 @@ export default async function ProductDetailsPage({ params }: PartPageProps) {
         )}
 
         <p className={DETAIL}>
-          Something wrong on this page? <Link href={report} className="text-link">Tell us</Link>
+          {t("part.somethingWrong")} <Link href={report} className="text-link">{t("part.tellUs")}</Link>
         </p>
       </PartDetailLive>
 
@@ -172,7 +174,7 @@ export default async function ProductDetailsPage({ params }: PartPageProps) {
         <RelatedPartsSection part={part} />
       </Suspense>
       <div className="mt-12 empty:hidden"><RecentlyViewed excludeId={part.id} /></div>
-      <SeoLinkCloud heading="Browse more" links={seo.internalLinks} className="mt-12" />
+      <SeoLinkCloud heading={t("part.browseMore")} links={seo.internalLinks} className="mt-12" />
     </article>
   );
 }

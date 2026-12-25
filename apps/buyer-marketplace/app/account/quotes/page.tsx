@@ -7,10 +7,13 @@ import { Skeleton } from "@repo/ui/skeleton";
 import { PhoneSignIn } from "@/components/PhoneSignIn";
 import { API_BASE_URL } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useLang, useT } from "@/lib/i18n/client";
 import { orderDate } from "@/lib/order-status";
 import type { QuoteSummary } from "@/lib/trade";
 
 export default function QuotesPage() {
+  const t = useT();
+  const lang = useLang();
   const { isAuthenticated, ready, authHeaders } = useAuth();
   const [quotes, setQuotes] = useState<QuoteSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -27,23 +30,23 @@ export default function QuotesPage() {
 
   return (
     <>
-      <h1 className="page-title">Quotes</h1>
-      <p className="mt-2 max-w-[60ch] text-graphite-700">Each parts list you send while signed in is kept here. Open one to see today&apos;s prices and put what is in stock in your cart in one step.</p>
+      <h1 className="page-title">{t("account.quotes")}</h1>
+      <p className="mt-2 max-w-[60ch] text-graphite-700">{t("account.quotesIntro")}</p>
       {!ready ? (
-        <div role="status" aria-label="Opening your quotes" className="mt-5"><Skeleton className="h-24 w-full rounded-xl" /></div>
+        <div role="status" aria-label={t("account.quotesOpening")} className="mt-5"><Skeleton className="h-24 w-full rounded-xl" /></div>
       ) : !isAuthenticated ? (
         <div className="panel mt-5 max-w-md p-4 sm:p-5">
-          <h2 className="text-lg font-semibold">Sign in to see your quotes</h2>
+          <h2 className="text-lg font-semibold">{t("account.quotesSignIn")}</h2>
           <div className="mt-4"><PhoneSignIn onSignedIn={() => undefined} /></div>
         </div>
       ) : failed ? (
-        <p role="alert" className="mt-5 font-medium text-red-700">Your quotes aren&apos;t loading. Try again in a moment.</p>
+        <p role="alert" className="mt-5 font-medium text-red-700">{t("account.quotesFailed")}</p>
       ) : !quotes ? (
-        <div role="status" aria-label="Opening your quotes" className="mt-5"><Skeleton className="h-24 w-full rounded-xl" /></div>
+        <div role="status" aria-label={t("account.quotesOpening")} className="mt-5"><Skeleton className="h-24 w-full rounded-xl" /></div>
       ) : quotes.length === 0 ? (
         <div className="mt-5">
-          <p className="text-graphite-800">You have no quotes yet.</p>
-          <Link href="/support/parts-list" className={`${buttonClasses()} mt-4`}>Send a parts list</Link>
+          <p className="text-graphite-800">{t("account.quotesNone")}</p>
+          <Link href="/support/parts-list" className={`${buttonClasses()} mt-4`}>{t("account.sendPartsList")}</Link>
         </div>
       ) : (
         <>
@@ -55,12 +58,12 @@ export default function QuotesPage() {
                   {quote.reference && <span className="ms-3 font-normal text-graphite-800" dir="auto">{quote.reference}</span>}
                 </h2>
                 <p className="text-graphite-700">
-                  {orderDate(quote.createdAt)}, {quote.lineCount} {quote.lineCount === 1 ? "part" : "parts"}, {quote.matchedCount} listed on the site
+                  {t(quote.lineCount === 1 ? "account.quoteSummaryOne" : "account.quoteSummaryMany", { date: orderDate(quote.createdAt, lang), n: quote.lineCount, matched: quote.matchedCount })}
                 </p>
               </li>
             ))}
           </ul>
-          <Link href="/support/parts-list" className={`${buttonClasses({ variant: "outline" })} mt-5`}>Send another parts list</Link>
+          <Link href="/support/parts-list" className={`${buttonClasses({ variant: "outline" })} mt-5`}>{t("account.sendAnotherPartsList")}</Link>
         </>
       )}
     </>

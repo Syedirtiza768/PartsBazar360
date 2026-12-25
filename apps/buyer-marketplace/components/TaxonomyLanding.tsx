@@ -30,6 +30,8 @@ import {
   ConditionListingSync,
 } from "@/components/ConditionControl";
 import { guidesForGroup } from "@/lib/guides";
+import { numberLocale, translator } from "@/lib/i18n";
+import { getLang } from "@/lib/i18n/server";
 import { taxonomySeo } from "@/lib/seo";
 import type { FacetsResponse } from "@/lib/types";
 import {
@@ -190,6 +192,10 @@ export async function TaxonomyLanding({
   const hasFacets = Object.values(facets).some((values) => values.length > 0);
 
   const filtered = countActiveFilters(rawFilterParams) > 0;
+  const lang = await getLang();
+  const t = translator(lang);
+  // Counts read as they did in English; Arabic keeps Western digits.
+  const num = (value: number) => (lang === "en" ? value.toLocaleString() : value.toLocaleString(numberLocale(lang)));
   // Buying guides written for this part of the car.
   const guides = guidesForGroup(
     node.kind === "categoryGroup"
@@ -208,7 +214,13 @@ export async function TaxonomyLanding({
       <Breadcrumbs
         crumbs={seo.breadcrumbs.map((crumb, index) => ({
           ...(index < seo.breadcrumbs.length - 1 ? { href: crumb.path } : {}),
-          label: crumb.name,
+          // The trail's own two words; every other step is a catalogue name.
+          label:
+            index === 0 && crumb.path === "/"
+              ? t("listing.home")
+              : page > 1 && index === seo.breadcrumbs.length - 1 && crumb.name === `Page ${page}`
+                ? t("listing.crumbPage", { page })
+                : crumb.name,
         }))}
       />
       {/* Keeps this page and the header's All / New / Used choice in step. The
@@ -216,12 +228,13 @@ export async function TaxonomyLanding({
       <ConditionListingSync path={taxonomyBasePath} params={rawFilterParams} applicable />
 
       <header className="sm:mt-2">
-        <h1 className="page-title">{seo.h1}{page > 1 ? `, page ${page}` : ""}</h1>
+        <h1 className="page-title">{seo.h1}{page > 1 ? t("listing.pageSuffix", { page }) : ""}</h1>
         <p className="mt-1 text-graphite-700" role="status">
           {totalPages > 1
-            ? `${rangeStart.toLocaleString()} to ${rangeEnd.toLocaleString()} of ${results.total.toLocaleString()} parts`
-            : `${results.total.toLocaleString()} ${results.total === 1 ? "part" : "parts"}`}
-          {filtered ? " with your filters" : ""}
+            ? t(filtered ? "listing.rangeOfPartsFiltered" : "listing.rangeOfParts", { start: num(rangeStart), end: num(rangeEnd), total: num(results.total) })
+            : results.total === 1
+              ? t(filtered ? "listing.partsCountOneFiltered" : "listing.partsCountOne", { n: num(results.total) })
+              : t(filtered ? "listing.partsCountManyFiltered" : "listing.partsCountMany", { n: num(results.total) })}
         </p>
       </header>
 
@@ -230,7 +243,7 @@ export async function TaxonomyLanding({
           later page starts with its list. */}
       {marque && <MarqueShelf node={node} facets={facets} basePath={taxonomyBasePath} />}
 
-      <ListingLayout facets={hasFacets ? facets : null} params={filterParams} resultCount={results.total} path={taxonomyBasePath}>
+      <ListingLayout facets={hasFacets ? facets : null} params={filterParams} resultCount={results.total} path={taxonomyBasePath} t={t}>
         {/* Only for a buyer with a saved vehicle. The link goes to /search,
             so this page's canonical URL never gains a vehicle. */}
         <div className="mb-1 empty:hidden lg:mb-2"><VehicleScopeLink params={filterParams} /></div>
@@ -263,9 +276,9 @@ export async function TaxonomyLanding({
                 className="mb-4"
               />
             )}
-            <EmptyState heading="h2" variant="page" icon={<SearchIcon />} title="No parts match these filters" description="Remove one, or clear them all.">
-              <Link href={taxonomyBasePath} className={buttonClasses()}>Clear filters</Link>
-              <Link href="/search" className={buttonClasses({ variant: "outline" })}>Browse all parts</Link>
+            <EmptyState heading="h2" variant="page" icon={<SearchIcon />} title={t("listing.noMatchFilters")} description={t("listing.noMatchFiltersHelp")}>
+              <Link href={taxonomyBasePath} className={buttonClasses()}>{t("listing.clearFilters")}</Link>
+              <Link href="/search" className={buttonClasses({ variant: "outline" })}>{t("listing.browseAllParts")}</Link>
             </EmptyState>
           </>
         ) : (
@@ -285,14 +298,14 @@ export async function TaxonomyLanding({
       {page === 1 && <p className="mt-12 max-w-[68ch] text-graphite-700">{seo.description}</p>}
       {page === 1 && guides.length > 0 && (
         <p className="mt-4 flex flex-wrap gap-x-6 text-graphite-700">
-          <span className="inline-flex min-h-touch items-center">Guides:</span>
+          <span className="inline-flex min-h-touch items-center">{t("listing.guides")}</span>
           {guides.map((guide) => (
             <Link key={guide.slug} href={`/blog/${guide.slug}`} className="text-link inline-flex min-h-touch items-center">{guide.title}</Link>
           ))}
         </p>
       )}
       <SeoLinkCloud
-        heading={`Other ${node.kind === "brand" ? "brands" : node.kind === "make" || node.kind === "model" ? "vehicles" : "parts"}`}
+        heading={t(node.kind === "brand" ? "listing.otherBrands" : node.kind === "make" || node.kind === "model" ? "listing.otherVehicles" : "listing.otherParts")}
         links={siblingLinks}
         className="mt-8"
       />

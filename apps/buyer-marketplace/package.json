@@ -11,6 +11,7 @@
     "lint": "eslint --max-warnings 0",
     "test": "node --import ./tests/register.mjs --test \"tests/*.test.ts\"",
     "test:preview": "node tests/preview/regression.mjs",
+    "i18n:sheet": "node --import ./tests/register.mjs dev/arabic-review-sheet.ts",
     "check-types": "next typegen && tsc --noEmit"
   },
   "dependencies": {

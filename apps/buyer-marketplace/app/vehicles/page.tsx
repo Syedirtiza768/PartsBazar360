@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { absoluteUrl, makePath, modelPath, titleCase } from "@repo/catalog-contracts";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { numberLocale, translator } from "@/lib/i18n";
+import { getLang } from "@/lib/i18n/server";
 import { getMarques, modelsOfMake } from "@/lib/marque";
 import { getTaxonomy } from "@/lib/taxonomy";
 
@@ -22,7 +24,6 @@ export const metadata: Metadata = {
   alternates: { canonical: absoluteUrl("/vehicles/") },
 };
 
-const count = new Intl.NumberFormat("en-US");
 const FEATURED = 10;
 const MODELS_EACH = 6;
 
@@ -34,15 +35,19 @@ export default async function VehiclesPage() {
   const listed = makes.filter((make) => make.indexable);
   const featured = listed.slice(0, FEATURED);
   const rest = listed.slice(FEATURED).sort((a, b) => a.name.localeCompare(b.name));
+  const lang = await getLang();
+  const t = translator(lang);
+  // "en-US" in English, as before; Western digits in Arabic.
+  const count = new Intl.NumberFormat(numberLocale(lang));
 
   return (
     <div className="mx-auto max-w-wide gutter pb-16 pt-0 sm:pt-2 lg:pt-4">
-      <Breadcrumbs crumbs={[{ href: "/", label: "Home" }, { label: "Makes" }]} />
-      <h1 className="page-title sm:mt-2">Parts by make and model</h1>
-      <p className="mt-1 max-w-[60ch] text-graphite-700">Choose the make, then the model. Each page shows what we hold for that car.</p>
+      <Breadcrumbs crumbs={[{ href: "/", label: t("listing.home") }, { label: t("listing.makes") }]} />
+      <h1 className="page-title sm:mt-2">{t("listing.vehiclesHeading")}</h1>
+      <p className="mt-1 max-w-[60ch] text-graphite-700">{t("listing.vehiclesIntro")}</p>
 
       {listed.length === 0 ? (
-        <p className="mt-6">The list of makes isn&apos;t loading right now. <Link href="/search" className="text-link">Search every part</Link></p>
+        <p className="mt-6">{t("listing.makesNotLoading")} <Link href="/search" className="text-link">{t("listing.searchEveryPart")}</Link></p>
       ) : (
         <>
           <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
@@ -52,7 +57,7 @@ export default async function VehiclesPage() {
                 <li key={make.slug} className="panel p-4 sm:p-5">
                   <h2 className="flex items-baseline justify-between gap-3 text-lg font-semibold">
                     <Link href={makePath(make.name)} className="hover:text-brand-700">{titleCase(make.name)}</Link>
-                    <span className="text-sm font-normal tabular-nums text-graphite-600">{count.format(make.productCount)} parts</span>
+                    <span className="text-sm font-normal tabular-nums text-graphite-600">{t("listing.partsCountMany", { n: count.format(make.productCount) })}</span>
                   </h2>
                   {top.length > 0 && (
                     <ul className="mt-1 flex flex-wrap gap-x-5">
@@ -63,7 +68,7 @@ export default async function VehiclesPage() {
                       ))}
                     </ul>
                   )}
-                  <p><Link href={makePath(make.name)} className="text-link inline-flex min-h-touch items-center">All {titleCase(make.name)} parts</Link></p>
+                  <p><Link href={makePath(make.name)} className="text-link inline-flex min-h-touch items-center">{t("listing.allNamedParts", { name: titleCase(make.name) })}</Link></p>
                 </li>
               );
             })}
@@ -71,7 +76,7 @@ export default async function VehiclesPage() {
 
           {rest.length > 0 && (
             <section aria-labelledby="more-makes" className="mt-10">
-              <h2 id="more-makes" className="section-title">More makes</h2>
+              <h2 id="more-makes" className="section-title">{t("listing.moreMakes")}</h2>
               <ul className="mt-2 grid grid-cols-2 gap-x-6 sm:grid-cols-3 lg:grid-cols-4">
                 {rest.map((make) => (
                   <li key={make.slug}>

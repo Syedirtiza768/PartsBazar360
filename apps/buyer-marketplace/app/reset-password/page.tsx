@@ -6,8 +6,10 @@ import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/field";
 import { AuthPage, FormError } from "@/components/AuthPage";
 import { API_BASE_URL } from "@/lib/api";
+import { useT } from "@/lib/i18n/client";
 
 function ResetPasswordForm() {
+  const t = useT();
   const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get("token") || "";
@@ -23,15 +25,15 @@ function ResetPasswordForm() {
     setError(null);
 
     if (password !== confirmPassword) {
-      setError("The two passwords are different.");
+      setError(t("account.resetMismatch"));
       return;
     }
     if (password.length < 8) {
-      setError("Use at least 8 characters.");
+      setError(t("account.resetTooShort"));
       return;
     }
     if (!token) {
-      setError("Invalid or missing reset token. Please request a new link.");
+      setError(t("account.resetNoToken"));
       return;
     }
 
@@ -47,12 +49,12 @@ function ResetPasswordForm() {
         throw new Error(
           typeof data.message === "string"
             ? data.message
-            : "Request failed. Please try again.",
+            : t("account.requestFailed"),
         );
       }
       setSuccess(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Your password wasn't changed. Try again.");
+      setError(err instanceof Error ? err.message : t("account.resetFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -60,36 +62,37 @@ function ResetPasswordForm() {
 
   if (success) {
     return (
-      <AuthPage title="Password changed" intro="Sign in with your new password.">
-        <Button size="lg" fullWidth onClick={() => router.push("/login")}>Sign in</Button>
+      <AuthPage title={t("account.resetDoneTitle")} intro={t("account.resetDoneIntro")}>
+        <Button size="lg" fullWidth onClick={() => router.push("/login")}>{t("common.signIn")}</Button>
       </AuthPage>
     );
   }
 
   if (!token) {
     return (
-      <AuthPage title="This link doesn't work" intro="It may be old, or already used. Ask for a new one.">
-        <Button size="lg" fullWidth onClick={() => router.push("/forgot-password")}>Get a new link</Button>
+      <AuthPage title={t("account.resetBadLinkTitle")} intro={t("account.resetBadLinkIntro")}>
+        <Button size="lg" fullWidth onClick={() => router.push("/forgot-password")}>{t("account.resetGetNewLink")}</Button>
       </AuthPage>
     );
   }
 
   return (
-    <AuthPage title="Choose a new password">
+    <AuthPage title={t("account.chooseNewPassword")}>
       <form onSubmit={onSubmit} className="space-y-4">
-        <Input label="New password" type="password" autoComplete="new-password" required hint="At least 8 characters" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} />
-        <Input label="New password again" type="password" autoComplete="new-password" required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} minLength={8} />
+        <Input label={t("account.resetNewPassword")} type="password" autoComplete="new-password" required hint={t("account.passwordHint")} value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} />
+        <Input label={t("account.resetNewPasswordAgain")} type="password" autoComplete="new-password" required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} minLength={8} />
         <FormError>{error}</FormError>
-        <Button type="submit" size="lg" fullWidth loading={submitting}>Save password</Button>
+        <Button type="submit" size="lg" fullWidth loading={submitting}>{t("account.resetSubmit")}</Button>
       </form>
     </AuthPage>
   );
 }
 
 export default function ResetPasswordPage() {
+  const t = useT();
   return (
     <Suspense
-      fallback={<p className="gutter py-16">Opening…</p>}
+      fallback={<p className="gutter py-16">{t("account.opening")}</p>}
     >
       <ResetPasswordForm />
     </Suspense>

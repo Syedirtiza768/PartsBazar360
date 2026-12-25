@@ -14,6 +14,7 @@ import { API_BASE_URL } from "./api";
 import { useCurrency } from "./currency-context";
 import { ecommerceMoney, pushAddToCart } from "./ecommerce-tracking";
 import { trackAdvertising, type AdvertisingEvent } from "./advertising";
+import { useT } from "./i18n/client";
 
 const SESSION_STORAGE_KEY = "pb360_session_id";
 
@@ -88,6 +89,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const { currency, convert } = useCurrency();
+  const t = useT();
 
   const refresh = useCallback(async () => {
     const sessionId = getSessionId();
@@ -134,7 +136,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.message || "Failed to add item to cart");
+          throw new Error(err.message || t("checkout.cartAddFailed"));
         }
 
         const data = (await res.json()) as {
@@ -179,7 +181,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     },
-    [convert, currency, ensureCartId],
+    [convert, currency, ensureCartId, t],
   );
 
   const updateQuantity = useCallback(
@@ -197,7 +199,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         );
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.message || "Failed to update item");
+          throw new Error(err.message || t("checkout.cartUpdateFailed"));
         }
         const data = await res.json();
         setCart({ id: data.id, items: data.items ?? [] });
@@ -205,7 +207,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     },
-    [ensureCartId],
+    [ensureCartId, t],
   );
 
   const removeItem = useCallback(
@@ -217,14 +219,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
           `${API_BASE_URL}/cart/${cartId}/items/${itemId}`,
           { method: "DELETE" },
         );
-        if (!res.ok) throw new Error("Failed to remove item");
+        if (!res.ok) throw new Error(t("checkout.cartRemoveFailed"));
         const data = await res.json();
         setCart({ id: data.id, items: data.items ?? [] });
       } finally {
         setLoading(false);
       }
     },
-    [ensureCartId],
+    [ensureCartId, t],
   );
 
   const setIntendedVehicle = useCallback(
@@ -241,13 +243,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error(
-          err.message || "Failed to update vehicle for this item",
+          err.message || t("checkout.cartVehicleFailed"),
         );
       }
       const data = await res.json();
       setCart({ id: data.id, items: data.items ?? [] });
     },
-    [ensureCartId],
+    [ensureCartId, t],
   );
 
   const itemCount = useMemo(

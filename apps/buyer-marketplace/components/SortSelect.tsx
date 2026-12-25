@@ -1,13 +1,15 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
+import type { MessageKey } from "@/lib/i18n";
+import { useT } from "@/lib/i18n/client";
 
-const OPTIONS = [
-  { value: "relevance", label: "Best match" },
-  { value: "recommended", label: "Recommended" },
-  { value: "newest", label: "Newest arrivals" },
-  { value: "price_asc", label: "Price: low to high" },
-  { value: "price_desc", label: "Price: high to low" },
+const OPTIONS: Array<{ value: string; label: MessageKey }> = [
+  { value: "relevance", label: "listing.sortBestMatch" },
+  { value: "recommended", label: "listing.sortRecommended" },
+  { value: "newest", label: "listing.sortNewest" },
+  { value: "price_asc", label: "listing.sortPriceAsc" },
+  { value: "price_desc", label: "listing.sortPriceDesc" },
 ];
 
 /**
@@ -25,6 +27,7 @@ export function SortSelect({
   path?: string;
   keyword?: boolean;
 }) {
+  const t = useT();
   const router = useRouter();
   const searchParams = useSearchParams();
   const options = OPTIONS.filter((option) => option.value !== (keyword ? "recommended" : "relevance"));
@@ -38,8 +41,8 @@ export function SortSelect({
 
   return (
     <label className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
-      <span className="hidden text-sm text-graphite-600 sm:inline">Sort</span>
-      <span className="sr-only sm:hidden">Sort results</span>
+      <span className="hidden text-sm text-graphite-600 sm:inline">{t("listing.sort")}</span>
+      <span className="sr-only sm:hidden">{t("listing.sortResults")}</span>
       <div className="relative min-w-0 flex-1 sm:flex-none">
         <select
           value={current}
@@ -48,7 +51,7 @@ export function SortSelect({
         >
           {options.map((opt) => (
             <option key={opt.value} value={opt.value}>
-              {opt.label}
+              {t(opt.label)}
             </option>
           ))}
         </select>

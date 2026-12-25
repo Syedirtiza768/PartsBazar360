@@ -19,6 +19,10 @@ import { INTERNAL_API_URL } from "@/lib/api";
 import { categoryGroupPath, categoryPath, siteJsonLd } from "@repo/catalog-contracts";
 import { absoluteUrl, getSiteUrl, INDEX_ROBOTS } from "@/lib/seo";
 import { publicLabel } from "@/lib/part-view";
+import { dirOf, translator } from "@/lib/i18n";
+import { LanguageProvider } from "@/lib/i18n/client";
+import { getLang } from "@/lib/i18n/server";
+import { AppInstall } from "@/components/AppInstall";
 import type { FacetsResponse } from "@/lib/types";
 
 type NavCategory = FacetsResponse["categories"][number] & { href: string };
@@ -100,6 +104,8 @@ export const metadata: Metadata = {
     images: [absoluteUrl("/og.png")],
   },
   robots: INDEX_ROBOTS,
+  // Lets "Add to Home Screen" on an iPhone open the site in its own window.
+  appleWebApp: { capable: true, title: "PartsBazar360", statusBarStyle: "default" },
 };
 
 /**
@@ -151,12 +157,13 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const categories = await getNavCategories();
+  const [categories, lang] = await Promise.all([getNavCategories(), getLang()]);
+  const t = translator(lang);
 
   return (
     <html
-      lang="en"
-      dir="ltr"
+      lang={lang}
+      dir={dirOf(lang)}
       data-scroll-behavior="smooth"
       className={sans.variable}
     >
@@ -188,7 +195,8 @@ export default async function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd()) }}
         />
-        <a href="#main-content" className="skip-link">Skip to content</a>
+        <a href="#main-content" className="skip-link">{t("common.skip")}</a>
+        <LanguageProvider lang={lang}>
         <ToastProvider>
           <AuthProvider>
             <CurrencyProvider>
@@ -200,12 +208,13 @@ export default async function RootLayout({
                       <main id="main-content" className="flex-1">
                         {children}
                       </main>
-                      <Footer />
+                      <Footer lang={lang} />
                       <Suspense fallback={null}>
                         <AdvertisingPreferences />
                       </Suspense>
                       <WhatsAppButton />
                       <MobileTabBar categories={categories} />
+                      <AppInstall />
                     </ConditionPreferenceProvider>
                   </CartProvider>
                 </WatchlistProvider>
@@ -213,6 +222,7 @@ export default async function RootLayout({
             </CurrencyProvider>
           </AuthProvider>
         </ToastProvider>
+        </LanguageProvider>
       </body>
     </html>
   );

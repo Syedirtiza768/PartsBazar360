@@ -1,10 +1,12 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
+import { useT } from "@/lib/i18n/client";
 
 const SIZES = [75, 150, 200];
 
 export function PageSizeSelect({ current }: { current: number }) {
+  const t = useT();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -18,8 +20,8 @@ export function PageSizeSelect({ current }: { current: number }) {
 
   return (
     <label className="flex shrink-0 items-center gap-2">
-      <span className="hidden text-sm text-graphite-600 sm:inline">Per page</span>
-      <span className="sr-only sm:hidden">Results per page</span>
+      <span className="hidden text-sm text-graphite-600 sm:inline">{t("listing.perPage")}</span>
+      <span className="sr-only sm:hidden">{t("listing.resultsPerPage")}</span>
       <div className="relative">
         <select
           value={String(current)}

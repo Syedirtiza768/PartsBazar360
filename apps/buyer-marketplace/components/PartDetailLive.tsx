@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, type ReactNode } from "react";
+import { useT } from "@/lib/i18n/client";
 import type { Part } from "@/lib/types";
 import { useEnrichmentReconcile } from "@/lib/use-enrichment-reconcile";
 import { BuyBox, PartIdentity, StickyBuyBar } from "./BuyBox";
@@ -22,6 +23,7 @@ export function PartDetailLive({ part, imageAlt, isUsed, heading, aside, childre
   aside?: ReactNode;
   children?: ReactNode;
 }) {
+  const t = useT();
   const { shipping, images } = useEnrichmentReconcile(part);
   const actionRef = useRef<HTMLDivElement>(null);
   const livePart: Part = { ...part, shipping, imageUrls: images };
@@ -36,10 +38,10 @@ export function PartDetailLive({ part, imageAlt, isUsed, heading, aside, childre
         <div className="min-w-0 lg:col-span-7 lg:col-start-1 lg:row-span-2 lg:row-start-1">
           <ImageGallery images={images} title={heading} imageAlt={imageAlt} />
           {isUsed && images.length > 1 && (
-            <p className="mt-2 text-sm text-graphite-600">Some photos may show the vehicle the part came from.</p>
+            <p className="mt-2 text-sm text-graphite-600">{t("part.photosMayShowVehicle")}</p>
           )}
         </div>
-        <section aria-label="Price and delivery" className="min-w-0 self-start lg:col-span-5 lg:col-start-8 lg:row-span-2 lg:row-start-2">
+        <section aria-label={t("part.priceAndDelivery")} className="min-w-0 self-start lg:col-span-5 lg:col-start-8 lg:row-span-2 lg:row-start-2">
           <BuyBox part={livePart} actionRef={actionRef} />
           {aside}
         </section>

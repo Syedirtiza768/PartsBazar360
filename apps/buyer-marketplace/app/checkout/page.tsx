@@ -1,10 +1,11 @@
 "use client";
 
+import { ltr, withNodes } from "@/lib/i18n/rich";
 import { randomId } from "@/lib/uuid";
 import { setAdvertisingCustomer, trackAdvertising } from "@/lib/advertising";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   getCountries,
   getCountryCallingCode,
@@ -22,9 +23,11 @@ import { useCart, type CartItem } from "@/lib/cart-context";
 import { useGarage } from "@/lib/garage-context";
 import { useAuth } from "@/lib/auth-context";
 import { API_BASE_URL } from "@/lib/api";
-import { cartLineView, groupByShipment } from "@/lib/cart-line";
+import { cartLineView, groupByShipment, shipmentName } from "@/lib/cart-line";
 import { useCurrency } from "@/lib/currency-context";
 import { leadTimeText } from "@/lib/format";
+import type { Lang, MessageKey, T } from "@/lib/i18n";
+import { useLang, useT } from "@/lib/i18n/client";
 import { convertAmount } from "@/lib/currency";
 import { CartLineFitment } from "@/components/CartLineFitment";
 import { ReturnsPolicyNote } from "@/components/ReturnsPolicyNote";
@@ -89,41 +92,41 @@ const EMPTY_FORM: FormState = {
   postalCode: "",
 };
 
-const REQUIRED: Array<keyof FormState> = [
-  "name",
-  "phone",
-  "line1",
-  "city",
-  "country",
+/** The fields an order can't go without, and what each says when it is empty. */
+const REQUIRED: Array<[keyof FormState, MessageKey]> = [
+  ["name", "checkout.enterName"],
+  ["phone", "checkout.enterPhone"],
+  ["line1", "checkout.enterAddress"],
+  ["city", "checkout.enterCity"],
+  ["country", "checkout.enterCountry"],
 ];
 
 /** Sending a new code invalidates the previous one, so throttle resends. */
 const RESEND_COOLDOWN_SECONDS = 45;
 const CHECKOUT_OTP_BYPASS = process.env.NEXT_PUBLIC_CHECKOUT_OTP_BYPASS === "1";
-const REGION_NAMES = new Intl.DisplayNames(["en"], { type: "region" });
-const PHONE_COUNTRY_OPTIONS = getCountries()
-  .map((code) => ({
-    code,
-    dialCode: "+" + getCountryCallingCode(code),
-    name: REGION_NAMES.of(code) ?? code,
-    flag: code
-      .split("")
-      .map((letter) => String.fromCodePoint(letter.charCodeAt(0) + 127397))
-      .join(""),
-  }))
-  .sort((left, right) => left.name.localeCompare(right.name));
+/** Countries for the dial code, named and sorted in the buyer's language. */
+function phoneCountryOptions(lang: Lang) {
+  const regionNames = new Intl.DisplayNames([lang], { type: "region" });
+  return getCountries()
+    .map((code) => ({
+      code,
+      dialCode: "+" + getCountryCallingCode(code),
+      name: regionNames.of(code) ?? code,
+      flag: code
+        .split("")
+        .map((letter) => String.fromCodePoint(letter.charCodeAt(0) + 127397))
+        .join(""),
+    }))
+    .sort((left, right) => (lang === "en" ? left.name.localeCompare(right.name) : left.name.localeCompare(right.name, lang)));
+}
+const PHONE_COUNTRY_OPTIONS = { en: phoneCountryOptions("en"), ar: phoneCountryOptions("ar") };
 
-const LABELS: Record<keyof FormState, string> = {
-  name: "Full name",
-  email: "Email",
-  phone: "Mobile number",
-  line1: "Address",
-  line2: "Address line 2",
-  city: "City",
-  region: "State or emirate",
-  country: "Country",
-  postalCode: "Postal code",
-};
+/** "Delivery AED 25.00, 2 to 4 business days": the price, and how long it takes when the courier says. */
+function deliveryLine(t: T, amount: string, leadTime: string | null): ReactNode {
+  return leadTime
+    ? withNodes(t("checkout.deliveryAmountLeadTime"), { amount: ltr(amount), leadTime: <bdi>{leadTime}</bdi> })
+    : withNodes(t("checkout.deliveryAmount"), { amount: ltr(amount) });
+}
 
 function phoneCandidate(phone: string, countryCode: string): string {
   const trimmed = phone.trim();
@@ -134,21 +137,21 @@ function phoneCandidate(phone: string, countryCode: string): string {
 function validate(
   form: FormState,
   phoneCountryCode: string,
+  t: T,
 ): Partial<Record<keyof FormState, string>> {
   const errors: Partial<Record<keyof FormState, string>> = {};
-  for (const field of REQUIRED) {
-    if (!form[field].trim()) errors[field] = `Enter your ${LABELS[field].toLowerCase()}.`;
+  for (const [field, message] of REQUIRED) {
+    if (!form[field].trim()) errors[field] = t(message);
   }
   if (
     !CHECKOUT_OTP_BYPASS &&
     !errors.phone &&
     !isValidPhoneNumber(phoneCandidate(form.phone, phoneCountryCode))
   ) {
-    errors.phone = "Check the number. We send a code to it.";
+    errors.phone = t("checkout.checkNumber");
   }
   if (form.email.trim() && !/^\S+@\S+\.\S+$/.test(form.email.trim())) {
-    errors.email =
-      "Check the email address, or leave it empty.";
+    errors.email = t("checkout.checkEmail");
   }
   return errors;
 }
@@ -196,47 +199,48 @@ function OrderSummary({ items, subtotal, currency, quote, quoting, coupon, open 
   open?: boolean;
 }) {
   const { format } = useCurrency();
+  const t = useT();
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
   const total = quote?.available && quote.totalAmount != null ? Math.max(0, quote.totalAmount - (coupon?.discountAmount ?? 0)) : null;
   const body = (
     <>
       <ul className="space-y-3">
         {items.map((item) => {
-          const view = cartLineView(item);
+          const view = cartLineView(item, t);
           return (
             <li key={item.id} className="flex justify-between gap-4">
               <span className="min-w-0">
                 <span className="block break-words" dir="auto">{item.quantity > 1 ? `${item.quantity} × ` : ""}{view.name}</span>
                 {view.number && <span className="part-number ltr-isolate break-anywhere block text-sm text-graphite-600">{view.number}</span>}
               </span>
-              <span className="price shrink-0">{format(item.sellerOffer.price * item.quantity, item.sellerOffer.currency)}</span>
+              <span className="price shrink-0">{ltr(format(item.sellerOffer.price * item.quantity, item.sellerOffer.currency))}</span>
             </li>
           );
         })}
       </ul>
       <dl className="mt-4 space-y-2 border-t border-slate-200 pt-4">
-        <div className="flex justify-between gap-4"><dt>{count} {count === 1 ? "part" : "parts"}</dt><dd className="price">{format(subtotal, currency)}</dd></div>
+        <div className="flex justify-between gap-4"><dt>{t(count === 1 ? "checkout.partsCountOne" : "checkout.partsCountMany", { n: count })}</dt><dd className="price">{ltr(format(subtotal, currency))}</dd></div>
         {coupon && (
-          <div className="flex justify-between gap-4 text-emerald-800"><dt>Code {coupon.code}</dt><dd className="price">−{format(coupon.discountAmount, coupon.currency)}</dd></div>
+          <div className="flex justify-between gap-4 text-emerald-800"><dt>{t("checkout.summaryCode", { code: coupon.code })}</dt><dd className="price">{ltr(<>−{format(coupon.discountAmount, coupon.currency)}</>)}</dd></div>
         )}
         <div className="flex justify-between gap-4">
-          <dt>Delivery</dt>
-          <dd className="price">{quoting ? "Getting the price…" : quote?.available && quote.shippingTotal != null ? format(quote.shippingTotal, quote.currency) : quote ? "By quote" : "Choose a country"}</dd>
+          <dt>{t("common.delivery")}</dt>
+          <dd className="price">{quoting ? t("checkout.gettingPrice") : quote?.available && quote.shippingTotal != null ? ltr(format(quote.shippingTotal, quote.currency)) : quote ? t("checkout.byQuote") : t("checkout.chooseCountry")}</dd>
         </div>
         {total !== null && (
-          <div className="flex items-baseline justify-between gap-4 border-t border-slate-200 pt-3 text-lg font-semibold"><dt>Total</dt><dd className="price text-xl">{format(total, quote!.currency)}</dd></div>
+          <div className="flex items-baseline justify-between gap-4 border-t border-slate-200 pt-3 text-lg font-semibold"><dt>{t("common.total")}</dt><dd className="price text-xl">{ltr(format(total, quote!.currency))}</dd></div>
         )}
       </dl>
       <ReturnsPolicyNote className="mt-4" />
     </>
   );
-  if (open) return <div className={SECTION}><h2 className="mb-4 text-lg font-semibold">Your order</h2>{body}</div>;
+  if (open) return <div className={SECTION}><h2 className="mb-4 text-lg font-semibold">{t("checkout.yourOrder")}</h2>{body}</div>;
   return (
     <details className="panel group">
       <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2 px-4 [&::-webkit-details-marker]:hidden">
-        <span className="font-semibold">Your order, {count} {count === 1 ? "part" : "parts"}</span>
+        <span className="font-semibold">{t(count === 1 ? "checkout.yourOrderCountOne" : "checkout.yourOrderCountMany", { n: count })}</span>
         <ChevronDownIcon className="h-4 w-4 transition-transform group-open:rotate-180" />
-        <span className="price ms-auto text-lg">{total !== null ? format(total, quote!.currency) : format(subtotal, currency)}</span>
+        <span className="price ms-auto text-lg">{ltr(total !== null ? format(total, quote!.currency) : format(subtotal, currency))}</span>
       </summary>
       <div className="border-t border-slate-200 p-4">{body}</div>
     </details>
@@ -256,6 +260,8 @@ function CheckoutContent() {
     currency: displayCurrency,
     ready: currencyReady,
   } = useCurrency();
+  const t = useT();
+  const lang = useLang();
 
   const [step, setStep] = useState<1 | 2>(1);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
@@ -351,6 +357,7 @@ function CheckoutContent() {
     codOptions,
     form.country,
     payableCurrency === "AED" ? payableTotal : null,
+    t,
   );
   const codOffered = codOptions.enabled && isUaeCountry(form.country);
   // Moving the delivery outside the UAE takes COD off the table.
@@ -475,6 +482,7 @@ function CheckoutContent() {
       cart.id,
       toCheckoutDraft(initial, "stripe", ""),
       checkoutCurrencyRef.current,
+      t,
     )
       .then(({ checkoutSessionId: sessionId, otpRequired: requiresOtp, advertising }) => {
         if (advertising) trackAdvertising(advertising, { once: true });
@@ -498,7 +506,7 @@ function CheckoutContent() {
           setServerError(
             error instanceof Error
               ? error.message
-              : "Checkout could not start.",
+              : t("checkout.couldNotStart"),
           );
         }
       })
@@ -508,7 +516,7 @@ function CheckoutContent() {
     return () => {
       cancelled = true;
     };
-  }, [cart.id, checkoutReady, user]);
+  }, [cart.id, checkoutReady, user, t]);
 
   useEffect(() => {
     if (!cart.id || !checkoutSessionId || !idempotencyKey) return;
@@ -529,7 +537,7 @@ function CheckoutContent() {
     };
     saveCheckoutState(cart.id, state);
     const timer = window.setTimeout(() => {
-      void persistCheckoutDraft(checkoutSessionId, state.draft).catch(
+      void persistCheckoutDraft(checkoutSessionId, state.draft, t).catch(
         () => undefined,
       );
     }, 450);
@@ -547,6 +555,7 @@ function CheckoutContent() {
     otpRequired,
     paymentProvider,
     phoneVerified,
+    t,
   ]);
 
   useEffect(() => {
@@ -576,7 +585,7 @@ function CheckoutContent() {
     const normalizedCode = couponCode.trim().toUpperCase();
     if (!normalizedCode) {
       setCouponQuote(null);
-      setCouponError("Enter a coupon code first.");
+      setCouponError(t("checkout.couponEnterFirst"));
       return;
     }
     setCouponCode(normalizedCode);
@@ -599,7 +608,7 @@ function CheckoutContent() {
       const data = await response.json();
       if (!response.ok) {
         throw new Error(
-          data.message || "This coupon code is invalid or expired.",
+          data.message || t("checkout.couponInvalid"),
         );
       }
       setCouponQuote(data as CouponQuote);
@@ -608,7 +617,7 @@ function CheckoutContent() {
       setCouponError(
         error instanceof Error
           ? error.message
-          : "This coupon code is invalid or expired.",
+          : t("checkout.couponInvalid"),
       );
     } finally {
       setCouponLoading(false);
@@ -640,9 +649,10 @@ function CheckoutContent() {
         const bypassResult = await requestCheckoutOtp(
           checkoutSessionId,
           phoneCandidate(form.phone, phoneCountryCode),
+          t,
         );
         if (!bypassResult.checkoutToken) {
-          throw new Error("Checkout identity could not be created.");
+          throw new Error(t("checkout.identityFailed"));
         }
         saveCheckoutToken(checkoutSessionId, bypassResult.checkoutToken);
       }
@@ -664,6 +674,7 @@ function CheckoutContent() {
           paymentProvider,
           couponCode: couponQuote?.code,
         },
+        t,
       );
       setCheckoutValidation(validation);
       const savedAcknowledgments =
@@ -684,7 +695,7 @@ function CheckoutContent() {
       setValidationError(
         error instanceof Error
           ? error.message
-          : "We couldn't check this order. Try again.",
+          : t("checkout.validationFailed"),
       );
       return false;
     } finally {
@@ -703,12 +714,11 @@ function CheckoutContent() {
 
   const goToReview = async (e: FormEvent) => {
     e.preventDefault();
-    const nextErrors = validate(form, phoneCountryCode);
+    const nextErrors = validate(form, phoneCountryCode, t);
     if (otpRequired && !phoneVerified)
-      nextErrors.phone = "Confirm this number first.";
+      nextErrors.phone = t("checkout.confirmNumberFirst");
     if (paymentProvider === "tamara" && !tamaraMarket(form.country)) {
-      nextErrors.country =
-        "Tamara works for deliveries in the UAE and Saudi Arabia only.";
+      nextErrors.country = t("checkout.tamaraCountriesOnly");
     }
     if (paymentProvider === "cod" && codReason) {
       nextErrors.country = codReason;
@@ -726,7 +736,7 @@ function CheckoutContent() {
     }
 
     if (!cart.id || !checkoutSessionId) {
-      setServerError("Checkout didn't start. Reload the page and try again.");
+      setServerError(t("checkout.didNotStart"));
       return;
     }
 
@@ -746,22 +756,20 @@ function CheckoutContent() {
     ) {
       setServerError(
         otpRequired
-          ? "Confirm your mobile number first."
-          : "Enter your mobile number first.",
+          ? t("checkout.confirmMobileFirst")
+          : t("checkout.enterMobileFirst"),
       );
       return;
     }
     if (!checkoutValidation) {
-      setServerError("Review this order again before placing it.");
+      setServerError(t("checkout.reviewAgain"));
       return;
     }
     if (
       checkoutValidation.blockingLineIds.length > 0 ||
       missingAcknowledgmentIds.length > 0
     ) {
-      setServerError(
-        "One of your parts needs your attention first.",
-      );
+      setServerError(t("checkout.partNeedsAttention"));
       return;
     }
     setSubmitting(true);
@@ -780,9 +788,10 @@ function CheckoutContent() {
         const bypassResult = await requestCheckoutOtp(
           checkoutSessionId,
           submittedPhone,
+          t,
         );
         if (!bypassResult.checkoutToken) {
-          throw new Error("Checkout identity could not be created.");
+          throw new Error(t("checkout.identityFailed"));
         }
         saveCheckoutToken(checkoutSessionId, bypassResult.checkoutToken);
       }
@@ -827,7 +836,7 @@ function CheckoutContent() {
       });
       const data = await res.json();
       if (!res.ok)
-        throw new Error(data.message || "Checkout failed. Please try again.");
+        throw new Error(data.message || t("checkout.failed"));
 
       storeOrder({
         id: data.order.id,
@@ -869,8 +878,8 @@ function CheckoutContent() {
       }
       throw new Error(
         paymentProvider === "cod"
-          ? "Your order could not be confirmed. Please try again."
-          : `${providerLabel(paymentProvider)} Checkout URL is missing.`,
+          ? t("checkout.orderNotConfirmed")
+          : t("checkout.providerUrlMissing", { provider: providerLabel(paymentProvider, t) }),
       );
     } catch (err: unknown) {
       setCheckoutValidation(null);
@@ -878,7 +887,7 @@ function CheckoutContent() {
       setServerError(
         err instanceof Error
           ? err.message
-          : "Checkout failed. Please try again.",
+          : t("checkout.failed"),
       );
       setSubmitting(false);
     }
@@ -892,7 +901,7 @@ function CheckoutContent() {
     if (!CHECKOUT_OTP_BYPASS && !isValidPhoneNumber(candidate)) {
       setErrors((previous) => ({
         ...previous,
-        phone: "Enter a valid mobile number.",
+        phone: t("checkout.enterValidMobile"),
       }));
       return;
     }
@@ -900,7 +909,7 @@ function CheckoutContent() {
     setOtpError(null);
     try {
       void trackCheckoutEvent("phone_entered", checkoutSessionId);
-      const result = await requestCheckoutOtp(checkoutSessionId, candidate);
+      const result = await requestCheckoutOtp(checkoutSessionId, candidate, t);
       setForm((previous) => ({ ...previous, phone: candidate }));
       setMaskedPhone(result.maskedPhone);
       if (result.verified && result.checkoutToken) {
@@ -920,7 +929,7 @@ function CheckoutContent() {
       setOtpCode("");
       setOtpCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
-      setOtpError(err instanceof Error ? err.message : "Failed to send code");
+      setOtpError(err instanceof Error ? err.message : t("checkout.codeSendFailed"));
     } finally {
       setOtpSending(false);
     }
@@ -932,12 +941,12 @@ function CheckoutContent() {
     setOtpError(null);
     try {
       if (!checkoutSessionId) return;
-      const result = await requestCheckoutOtp(checkoutSessionId, form.phone);
+      const result = await requestCheckoutOtp(checkoutSessionId, form.phone, t);
       setMaskedPhone(result.maskedPhone);
       setOtpCode("");
       setOtpCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
-      setOtpError(err instanceof Error ? err.message : "Failed to resend");
+      setOtpError(err instanceof Error ? err.message : t("checkout.codeResendFailed"));
     } finally {
       setOtpResending(false);
     }
@@ -957,7 +966,7 @@ function CheckoutContent() {
     setOtpVerifying(true);
     setOtpError(null);
     try {
-      const result = await verifyCheckoutOtp(checkoutSessionId, otpCode);
+      const result = await verifyCheckoutOtp(checkoutSessionId, otpCode, t);
       saveCheckoutToken(checkoutSessionId, result.checkoutToken);
       setPhoneVerified(true);
       setMaskedPhone(result.maskedPhone);
@@ -967,7 +976,7 @@ function CheckoutContent() {
       setShowOtpPanel(false);
       setErrors((previous) => ({ ...previous, phone: undefined }));
     } catch (err) {
-      setOtpError(err instanceof Error ? err.message : "Invalid code");
+      setOtpError(err instanceof Error ? err.message : t("checkout.codeInvalid"));
     } finally {
       setOtpVerifying(false);
     }
@@ -981,17 +990,17 @@ function CheckoutContent() {
   if (items.length === 0) {
     return (
       <div className="mx-auto max-w-wide gutter pb-10 pt-4 lg:pb-16 lg:pt-10">
-        <h1 className="page-title">Checkout</h1>
+        <h1 className="page-title">{t("checkout.checkout")}</h1>
         <div className="mt-6">
           {cartStatus === "loading" ? (
-            <div role="status" aria-label="Opening your order"><Skeleton className="h-48 w-full rounded-xl" /></div>
+            <div role="status" aria-label={t("checkout.orderOpening")}><Skeleton className="h-48 w-full rounded-xl" /></div>
           ) : cartStatus === "error" ? (
-            <EmptyState heading="h2" variant="page" icon={<CartIcon />} title="Your order didn't open" description="Your parts are still saved. Try again in a moment.">
-              <Button onClick={() => void refreshCart()}>Try again</Button>
+            <EmptyState heading="h2" variant="page" icon={<CartIcon />} title={t("checkout.orderDidNotOpen")} description={t("checkout.partsStillSaved")}>
+              <Button onClick={() => void refreshCart()}>{t("common.tryAgain")}</Button>
             </EmptyState>
           ) : (
-            <EmptyState heading="h2" variant="page" icon={<CartIcon />} title="Your cart is empty" description="Add a part, then come back here.">
-              <Link href="/search" className={buttonClasses()}>Browse parts</Link>
+            <EmptyState heading="h2" variant="page" icon={<CartIcon />} title={t("checkout.cartEmpty")} description={t("checkout.addPartThenReturn")}>
+              <Link href="/search" className={buttonClasses()}>{t("checkout.browseParts")}</Link>
             </EmptyState>
           )}
         </div>
@@ -1003,12 +1012,12 @@ function CheckoutContent() {
   const payable = format(payableTotal, payableCurrency);
   const quoteHref = `/support?category=FREIGHT_QUOTE&subject=${encodeURIComponent("Delivery quote for my order")}`;
   const payOptions: Array<{ value: PaymentProvider; title: string; note: string; off: boolean }> = [
-    { value: "stripe", title: "Card", note: "You pay on Stripe's page. We don't see your card number.", off: false },
-    ...(codOffered ? [{ value: "cod" as const, title: "Cash on delivery", note: codReason ?? "Pay the courier in cash.", off: Boolean(codReason) }] : []),
+    { value: "stripe", title: t("checkout.payCard"), note: t("checkout.payCardNote"), off: false },
+    ...(codOffered ? [{ value: "cod" as const, title: t("checkout.payCod"), note: codReason ?? t("checkout.payCodNote"), off: Boolean(codReason) }] : []),
     {
       value: "tamara",
       title: "Tamara",
-      note: selectedTamaraMarket ? `Pay in parts, in ${selectedTamaraMarket.currency}.` : "For deliveries in the UAE and Saudi Arabia.",
+      note: selectedTamaraMarket ? t("checkout.payTamaraNote", { currency: selectedTamaraMarket.currency }) : t("checkout.payTamaraCountries"),
       off: !selectedTamaraMarket,
     },
   ];
@@ -1019,9 +1028,9 @@ function CheckoutContent() {
 
   return (
     <div className="mx-auto max-w-wide gutter pb-10 pt-4 lg:pb-16 lg:pt-10">
-      <h1 className="page-title">{step === 1 ? "Checkout" : "Check your order"}</h1>
+      <h1 className="page-title">{step === 1 ? t("checkout.checkout") : t("checkout.checkYourOrder")}</h1>
       <p className="mt-1 text-graphite-700">
-        {step === 1 ? "Step 1 of 2. You don't need an account." : "Step 2 of 2."}
+        {step === 1 ? t("checkout.step1") : t("checkout.step2")}
       </p>
 
       <div className="mt-4 lg:hidden"><OrderSummary {...summary} /></div>
@@ -1030,13 +1039,13 @@ function CheckoutContent() {
         {step === 1 ? (
           <form onSubmit={goToReview} noValidate className="space-y-4">
             <section aria-labelledby="phone-heading" className={SECTION}>
-              <h2 id="phone-heading" className="text-lg font-semibold">Mobile number</h2>
+              <h2 id="phone-heading" className="text-lg font-semibold">{t("checkout.mobileNumber")}</h2>
               <p className="mt-1 text-graphite-700">
-                {otpRequired ? "We text you a code to confirm it. The courier uses this number too." : "The courier uses this number."}
+                {otpRequired ? t("checkout.phoneIntroOtp") : t("checkout.phoneIntro")}
               </p>
               {otpRequired && phoneVerified ? (
                 <p className="mt-3 flex flex-wrap items-center gap-x-4">
-                  <span className="inline-flex items-center gap-2 font-medium text-emerald-800"><CheckIcon className="h-5 w-5" />{maskedPhone} confirmed</span>
+                  <span className="inline-flex items-center gap-2 font-medium text-emerald-800"><CheckIcon className="h-5 w-5" /><span>{withNodes(t("checkout.phoneConfirmed"), { phone: ltr(maskedPhone) })}</span></span>
                   <button
                     type="button"
                     onClick={() => {
@@ -1047,36 +1056,37 @@ function CheckoutContent() {
                     }}
                     className="text-link min-h-touch"
                   >
-                    Change
+                    {t("checkout.change")}
                   </button>
                 </p>
               ) : showOtpPanel && otpRequired ? (
                 <div className="mt-3">
-                  <p>Enter the 6 digits we sent to <span className="ltr-isolate font-semibold">{maskedPhone}</span>.</p>
+                  <p>{withNodes(t("checkout.enterDigitsSentTo"), { phone: <span className="ltr-isolate font-semibold">{maskedPhone}</span> })}</p>
                   <div className="mt-3">
                     <OtpCodeInput value={otpCode} onChange={setOtpCode} disabled={otpVerifying} error={otpError} />
                   </div>
-                  <p role="status" className="text-graphite-700">{otpVerifying ? "Checking the code…" : ""}</p>
+                  <p role="status" className="text-graphite-700">{otpVerifying ? t("checkout.checkingCode") : ""}</p>
                   <p className="mt-1 flex flex-wrap gap-x-6">
                     <button type="button" onClick={handleResendOtp} disabled={otpResending || otpCooldown > 0} className="text-link min-h-touch disabled:text-graphite-600 disabled:no-underline">
-                      {otpResending ? "Sending…" : otpCooldown > 0 ? `New code in ${otpCooldown} seconds` : "Send a new code"}
+                      {otpResending ? t("checkout.sending") : otpCooldown > 0 ? t("checkout.newCodeIn", { seconds: otpCooldown }) : t("checkout.sendNewCode")}
                     </button>
                     <button type="button" onClick={() => { setShowOtpPanel(false); setOtpCode(""); setOtpError(null); }} className="text-link min-h-touch">
-                      Change number
+                      {t("checkout.changeNumber")}
                     </button>
                   </p>
                 </div>
               ) : (
                 <>
                   <div className="mt-3 grid items-start gap-3 sm:grid-cols-[14rem_minmax(0,1fr)]">
-                    <Select label="Country code" value={phoneCountry} onChange={(event) => setPhoneCountry(event.target.value as CountryCode)}>
-                      {PHONE_COUNTRY_OPTIONS.map(({ code, dialCode, name }) => <option key={code} value={code}>{name} ({dialCode})</option>)}
+                    <Select label={t("checkout.countryCode")} value={phoneCountry} onChange={(event) => setPhoneCountry(event.target.value as CountryCode)}>
+                      {PHONE_COUNTRY_OPTIONS[lang].map(({ code, dialCode, name }) => <option key={code} value={code}>{t("checkout.phoneCountryOption", { name, dialCode })}</option>)}
                     </Select>
                     <Input
-                      label="Mobile number"
+                      label={t("checkout.mobileNumber")}
                       autoComplete="tel-national"
                       type="tel"
                       inputMode="tel"
+                      dir="ltr"
                       required
                       value={form.phone}
                       onChange={setField("phone")}
@@ -1092,7 +1102,7 @@ function CheckoutContent() {
                   {otpError && <p role="alert" className="mt-2 font-medium text-red-700">{otpError}</p>}
                   {otpRequired && (
                     <Button type="button" size="lg" className="mt-4 w-full sm:w-auto" loading={otpSending} disabled={!checkoutReady || !checkoutSessionId} onClick={() => void startPhoneVerification()}>
-                      Text me a code
+                      {t("checkout.textMeCode")}
                     </Button>
                   )}
                 </>
@@ -1102,28 +1112,28 @@ function CheckoutContent() {
             {phoneVerified && (
               <>
                 <section aria-labelledby="address-heading" className={SECTION}>
-                  <h2 id="address-heading" className="text-lg font-semibold">Delivery address</h2>
+                  <h2 id="address-heading" className="text-lg font-semibold">{t("checkout.deliveryAddress")}</h2>
                   <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                    <Input label="Full name" autoComplete="name" required value={form.name} onChange={setField("name")} error={errors.name} />
-                    <Input label="Email (optional)" type="email" inputMode="email" autoComplete="email" hint="For your receipt" value={form.email} onChange={setField("email")} error={errors.email} />
-                    <Select label="Country" required value={form.country} onChange={setField("country")} error={errors.country} autoComplete="country-name">
-                      <option value="" disabled>Choose country</option>
+                    <Input label={t("checkout.fullName")} autoComplete="name" required value={form.name} onChange={setField("name")} error={errors.name} />
+                    <Input label={t("checkout.emailOptional")} type="email" inputMode="email" autoComplete="email" hint={t("checkout.emailHint")} value={form.email} onChange={setField("email")} error={errors.email} />
+                    <Select label={t("checkout.country")} required value={form.country} onChange={setField("country")} error={errors.country} autoComplete="country-name">
+                      <option value="" disabled>{t("checkout.chooseCountryOption")}</option>
                       <CountryOptions />
                     </Select>
-                    <Input label={noPostcodes ? "City or emirate" : "City"} autoComplete="address-level2" required value={form.city} onChange={setField("city")} error={errors.city} />
+                    <Input label={noPostcodes ? t("checkout.cityOrEmirate") : t("checkout.city")} autoComplete="address-level2" required value={form.city} onChange={setField("city")} error={errors.city} />
                     <div className="sm:col-span-2">
-                      <Input label="Address" autoComplete="address-line1" required value={form.line1} onChange={setField("line1")} error={errors.line1} hint="Street and building" />
+                      <Input label={t("checkout.address")} autoComplete="address-line1" required value={form.line1} onChange={setField("line1")} error={errors.line1} hint={t("checkout.addressHint")} />
                     </div>
                     <div className="sm:col-span-2">
-                      <Input label="Flat, office or landmark (optional)" autoComplete="address-line2" value={form.line2} onChange={setField("line2")} />
+                      <Input label={t("checkout.addressLine2")} autoComplete="address-line2" value={form.line2} onChange={setField("line2")} />
                     </div>
-                    {(!noPostcodes || form.region) && <Input label="State or province (optional)" autoComplete="address-level1" value={form.region} onChange={setField("region")} />}
-                    {(!noPostcodes || form.postalCode) && <Input label="Postal code (optional)" autoComplete="postal-code" value={form.postalCode} onChange={setField("postalCode")} />}
+                    {(!noPostcodes || form.region) && <Input label={t("checkout.regionOptional")} autoComplete="address-level1" value={form.region} onChange={setField("region")} />}
+                    {(!noPostcodes || form.postalCode) && <Input label={t("checkout.postalCodeOptional")} autoComplete="postal-code" value={form.postalCode} onChange={setField("postalCode")} />}
                   </div>
                 </section>
 
                 <fieldset className={SECTION}>
-                  <legend className="float-start w-full text-lg font-semibold text-graphite-950">How you pay</legend>
+                  <legend className="float-start w-full text-lg font-semibold text-graphite-950">{t("checkout.howYouPay")}</legend>
                   <div className="clear-both divide-y divide-slate-200 pt-1">
                     {payOptions.map((option) => (
                       <label key={option.value} className={cn("flex min-h-16 items-center gap-3 py-3", option.off ? "text-graphite-600" : "cursor-pointer")}>
@@ -1153,14 +1163,14 @@ function CheckoutContent() {
 
             {serverError && alert(serverError)}
             {validationError && alert(validationError)}
-            {phoneVerified && <Button type="submit" size="lg" fullWidth loading={validationLoading} className="sm:w-auto sm:min-w-64">Check my order</Button>}
-            <p><Link href="/cart" className="text-link inline-flex min-h-touch items-center">Back to cart</Link></p>
+            {phoneVerified && <Button type="submit" size="lg" fullWidth loading={validationLoading} className="sm:w-auto sm:min-w-64">{t("checkout.checkMyOrder")}</Button>}
+            <p><Link href="/cart" className="text-link inline-flex min-h-touch items-center">{t("checkout.backToCart")}</Link></p>
           </form>
         ) : (
           <div className="space-y-4">
             <section aria-labelledby="to-heading" className={cn(SECTION, "flex items-start justify-between gap-4")}>
               <div className="min-w-0">
-                <h2 id="to-heading" className="text-lg font-semibold">Delivery and payment</h2>
+                <h2 id="to-heading" className="text-lg font-semibold">{t("checkout.deliveryAndPayment")}</h2>
                 <address className="mt-2 break-words not-italic text-graphite-800">
                   {form.name}<br />
                   {[form.line1, form.line2].filter(Boolean).join(", ")}<br />
@@ -1168,29 +1178,29 @@ function CheckoutContent() {
                   <span className="ltr-isolate">{form.phone}</span>
                 </address>
                 <p className="mt-2 text-graphite-800">
-                  {paymentProvider === "cod" ? "Cash on delivery" : paymentProvider === "tamara" ? "Tamara" : "Card"}
+                  {paymentProvider === "cod" ? t("checkout.payCod") : paymentProvider === "tamara" ? "Tamara" : t("checkout.payCard")}
                 </p>
               </div>
-              <button type="button" onClick={() => setStep(1)} className="text-link min-h-touch shrink-0">Change</button>
+              <button type="button" onClick={() => setStep(1)} className="text-link min-h-touch shrink-0">{t("checkout.change")}</button>
             </section>
 
             {shipments.map((group) => {
               const delivery = shippingQuote?.sellerQuotes.find((entry) => entry.shipmentLabel === group.name);
               return (
-                <section key={group.name} aria-label={group.name} className="panel">
+                <section key={group.name} aria-label={shipmentName(group.name, t)} className="panel">
                   <header className="flex flex-wrap items-baseline justify-between gap-x-4 border-b border-slate-200 px-4 py-3 sm:px-6">
-                    <h2 className="text-base font-semibold">{shipments.length > 1 ? group.name : "Your parts"}</h2>
+                    <h2 className="text-base font-semibold">{shipments.length > 1 ? shipmentName(group.name, t) : t("checkout.yourParts")}</h2>
                     {delivery && (
                       <p className="text-sm text-graphite-700">
                         {delivery.available && !delivery.requiresFreightQuote
-                          ? [`Delivery ${format(delivery.amount, shippingQuote?.currency)}`, leadTimeText(delivery.leadTime)].filter(Boolean).join(", ")
-                          : "Delivery by quote"}
+                          ? deliveryLine(t, format(delivery.amount, shippingQuote?.currency), leadTimeText(delivery.leadTime, t))
+                          : t("checkout.deliveryByQuote")}
                       </p>
                     )}
                   </header>
                   <ul className="divide-y divide-slate-200">
                     {group.items.map((item) => {
-                      const view = cartLineView(item);
+                      const view = cartLineView(item, t);
                       const decision = checkoutValidation?.lines.find((line) => line.cartItemId === item.id);
                       return (
                         <li key={item.id} className="px-4 py-4 sm:px-6">
@@ -1200,7 +1210,7 @@ function CheckoutContent() {
                               {view.number && <p className="part-number ltr-isolate break-anywhere mt-0.5 text-sm">{view.number}</p>}
                               {view.summary && <p className="mt-0.5 text-sm text-graphite-700">{view.summary}</p>}
                             </div>
-                            <span className="price shrink-0">{format(item.sellerOffer.price * item.quantity, item.sellerOffer.currency)}</span>
+                            <span className="price shrink-0">{ltr(format(item.sellerOffer.price * item.quantity, item.sellerOffer.currency))}</span>
                           </div>
                           <div className="mt-2">
                             <CartLineFitment
@@ -1227,23 +1237,23 @@ function CheckoutContent() {
                                     return next;
                                   })
                                 }
-                                label={view.number ? `${view.number} matches the number on my part` : "I checked that this is the right part"}
+                                label={view.number ? withNodes(t("checkout.numberMatches"), { number: ltr(view.number) }) : t("checkout.rightPartChecked")}
                               />
-                              {askToConfirm && !acknowledgedLineIds.has(item.id) && <p role="alert" className="mt-1 text-sm font-medium text-red-700">Tick this box to go on.</p>}
+                              {askToConfirm && !acknowledgedLineIds.has(item.id) && <p role="alert" className="mt-1 text-sm font-medium text-red-700">{t("checkout.tickToGoOn")}</p>}
                             </div>
                           )}
                           {decision?.blockingReason && (
                             <p role="alert" className="mt-2 font-medium text-red-700">
                               {decision.blockingReason === "FITMENT_CONFLICT"
-                                ? "This part doesn't fit the vehicle you chose. Change the vehicle, or remove the part from your cart."
+                                ? t("checkout.blockFitmentConflict")
                                 : decision.blockingReason === "INSUFFICIENT_STOCK" && item.quantity > 1
-                                  ? "There are fewer in stock than you asked for. Change the quantity in your cart."
+                                  ? t("checkout.blockFewerInStock")
                                   : decision.blockingReason === "ITEM_UNAVAILABLE" || decision.blockingReason === "INSUFFICIENT_STOCK"
-                                    ? "This part has just sold. Remove it from your cart to go on."
+                                    ? t("checkout.blockJustSold")
                                     : decision.shippingStatus === "REQUIRES_QUOTE" || decision.shippingStatus === "NEEDS_REVIEW"
-                                      ? "This part needs a delivery quote before you order."
-                                      : `We don't deliver this part to ${form.country}.`}
-                              <Link href="/cart" className="text-link mt-1 flex min-h-touch w-fit items-center">Change your cart</Link>
+                                      ? t("checkout.blockNeedsQuote")
+                                      : t("checkout.blockNoDeliveryTo", { country: form.country })}
+                              <Link href="/cart" className="text-link mt-1 flex min-h-touch w-fit items-center">{t("checkout.changeYourCart")}</Link>
                             </p>
                           )}
                         </li>
@@ -1256,12 +1266,12 @@ function CheckoutContent() {
 
             <details className="panel group" open={Boolean(couponQuote || couponError) || undefined}>
               <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between px-4 font-semibold sm:px-6 [&::-webkit-details-marker]:hidden">
-                {couponQuote ? `Code ${couponQuote.code} takes off ${format(couponQuote.discountAmount, couponQuote.currency)}` : "I have a discount code"}
+                <span>{couponQuote ? withNodes(t("checkout.couponTakesOff", { code: couponQuote.code }), { amount: ltr(format(couponQuote.discountAmount, couponQuote.currency)) }) : t("checkout.haveDiscountCode")}</span>
                 <ChevronDownIcon className="h-4 w-4 transition-transform group-open:rotate-180" />
               </summary>
               <div className="flex flex-col gap-3 px-4 pb-4 sm:flex-row sm:items-end sm:px-6">
                 <Input
-                  label="Discount code"
+                  label={t("checkout.discountCode")}
                   autoComplete="off"
                   value={couponCode}
                   onChange={(event) => {
@@ -1283,45 +1293,43 @@ function CheckoutContent() {
                   error={couponError || undefined}
                 />
                 <Button type="button" variant="outline" className="shrink-0" loading={couponLoading} disabled={!couponCode.trim()} onClick={() => void applyCoupon()}>
-                  Use code
+                  {t("checkout.useCode")}
                 </Button>
               </div>
             </details>
 
             {serverError && alert(serverError)}
             {validationError && alert(validationError)}
-            {shippingError && !shippingQuote && alert("The delivery price isn't loading. Try again in a moment.")}
+            {shippingError && !shippingQuote && alert(t("checkout.deliveryPriceNotLoading"))}
             {(freightSellers.length > 0 || unsupportedShipments.length > 0) && !shippingLoading && (
               <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950">
-                We need to price this delivery ourselves before you pay. <Link href={quoteHref} className="font-semibold underline underline-offset-4">Get a delivery quote</Link>
+                {t("checkout.priceDeliveryBeforePay")} <Link href={quoteHref} className="font-semibold underline underline-offset-4">{t("checkout.getDeliveryQuote")}</Link>
               </p>
             )}
 
             {/* On a phone the order button stays at the bottom of the screen. */}
             <div className="max-lg:-gutter max-lg:sticky max-lg:bottom-0 max-lg:z-sticky max-lg:border-t max-lg:border-slate-300 max-lg:bg-canvas-raised max-lg:gutter max-lg:pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] max-lg:pt-2">
               {validationError ? (
-                <Button size="lg" fullWidth className="sm:w-auto sm:min-w-64" loading={validationLoading} onClick={() => void runValidation()}>Check again</Button>
+                <Button size="lg" fullWidth className="sm:w-auto sm:min-w-64" loading={validationLoading} onClick={() => void runValidation()}>{t("checkout.checkAgain")}</Button>
               ) : (
                 <Button size="lg" fullWidth className="sm:w-auto sm:min-w-64" onClick={handlePlaceOrderClick} loading={submitting || validationLoading} disabled={checkoutBlocked}>
                   {blockedLines > 0
-                    ? "Fix the part above first"
+                    ? t("checkout.fixPartFirst")
                     : shippingBlocked
-                      ? shippingLoading ? "Getting the delivery price…" : "Delivery quote needed"
-                      : paymentProvider === "cod"
-                          ? `Order now, pay ${payable} in cash`
-                          : `Pay ${payable}`}
+                      ? shippingLoading ? t("checkout.gettingDeliveryPrice") : t("checkout.deliveryQuoteNeeded")
+                      : <span>{withNodes(t(paymentProvider === "cod" ? "checkout.orderNowPayCash" : "checkout.payAmount"), { amount: ltr(payable) })}</span>}
                 </Button>
               )}
             </div>
             <p className="text-sm text-graphite-700">
               {paymentProvider === "cod"
-                ? "We call or message you before delivery."
-                : `${providerLabel(paymentProvider)} opens next, and you pay in ${checkoutCurrency}.`}
+                ? t("checkout.weCallBeforeDelivery")
+                : t("checkout.providerOpensNext", { provider: providerLabel(paymentProvider, t), currency: checkoutCurrency })}
             </p>
           </div>
         )}
 
-        <aside aria-label="Your order" className="hidden lg:sticky lg:top-36 lg:block"><OrderSummary {...summary} open /></aside>
+        <aside aria-label={t("checkout.yourOrder")} className="hidden lg:sticky lg:top-36 lg:block"><OrderSummary {...summary} open /></aside>
       </div>
     </div>
   );

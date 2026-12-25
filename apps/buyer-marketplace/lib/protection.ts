@@ -6,6 +6,8 @@
  * about warranty. Set a sentence here once the terms are agreed and the
  * policy page states them; do not write terms the business has not approved.
  */
+import { translator, type T } from "./i18n";
+
 export const WARRANTY_BY_CONDITION: Record<"new" | "used", string | null> = {
   new: null,
   used: null,
@@ -19,7 +21,7 @@ export function warrantyText(isUsed: boolean): string | null {
  * The first message of a fit check on WhatsApp. It names the part and leaves
  * the chassis number for the buyer to type: a VIN never goes into a link.
  */
-export function fitCheckMessage(name: string, number?: string | null): string {
+export function fitCheckMessage(name: string, number?: string | null, t: T = translator("en")): string {
   const part = [name, number].filter(Boolean).join(", ");
-  return `Hello, please check that this part fits my car before I order: ${part}. My chassis number (VIN) is: `;
+  return t("part.fitCheckMessage", { part });
 }

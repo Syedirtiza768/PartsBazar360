@@ -7,6 +7,8 @@ import { AlertButton } from "@/components/AlertButton";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { KitGarageLink } from "@/components/KitGarageLink";
 import { ProductCard } from "@/components/ProductCard";
+import { numberLocale, translator } from "@/lib/i18n";
+import { getLang } from "@/lib/i18n/server";
 import { getKitParts, kitJob } from "@/lib/kits";
 import { getMarques, modelsOfMake } from "@/lib/marque";
 import { getTaxonomy } from "@/lib/taxonomy";
@@ -26,7 +28,6 @@ interface PageProps {
 }
 
 const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)?.trim() || "";
-const count = new Intl.NumberFormat("en-US");
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const [{ job: slug }, query] = await Promise.all([params, searchParams]);
@@ -58,19 +59,24 @@ export default async function KitPage({ params, searchParams }: PageProps) {
   const car = make && model ? `${titleCase(make.name)} ${titleCase(model.name)}` : null;
   const results = make && model ? await getKitParts(job, make.name, model.name) : [];
   const found = results.filter((result) => result.parts.length > 0).length;
+  const lang = await getLang();
+  const t = translator(lang);
+  // "en-US" in English, as before; Western digits in Arabic.
+  const count = new Intl.NumberFormat(numberLocale(lang));
+  const jobName = t(job.nameKey);
 
   return (
     <div className="mx-auto max-w-wide gutter pb-16 pt-0 sm:pt-2 lg:pt-4">
-      <Breadcrumbs crumbs={[{ href: "/", label: "Home" }, { href: "/kits", label: "Parts for a job" }, { label: job.name }]} />
-      <h1 className="page-title sm:mt-2">{job.name}{car ? ` for ${car}` : ""}</h1>
-      <p className="mt-1 max-w-[62ch] text-graphite-700">{job.summary}</p>
+      <Breadcrumbs crumbs={[{ href: "/", label: t("listing.home") }, { href: "/kits", label: t("listing.kitsCrumb") }, { label: jobName }]} />
+      <h1 className="page-title sm:mt-2">{car ? t("listing.kitHeadingForCar", { job: jobName, car }) : jobName}</h1>
+      <p className="mt-1 max-w-[62ch] text-graphite-700">{t(job.summaryKey)}</p>
 
       {!make && (
         <section aria-labelledby="choose-make" className="mt-6">
-          <h2 id="choose-make" className="section-title">Choose your make</h2>
+          <h2 id="choose-make" className="section-title">{t("listing.kitChooseMake")}</h2>
           <KitGarageLink path={path} />
           {makes.length === 0 ? (
-            <p className="mt-3">The list of makes isn&apos;t loading right now. <Link href="/search" className="text-link">Search every part</Link></p>
+            <p className="mt-3">{t("listing.makesNotLoading")} <Link href="/search" className="text-link">{t("listing.searchEveryPart")}</Link></p>
           ) : (
             <ul className="mt-2 grid grid-cols-2 gap-x-6 sm:grid-cols-3 lg:grid-cols-4">
               {makes.map((node) => (
@@ -82,12 +88,12 @@ export default async function KitPage({ params, searchParams }: PageProps) {
               ))}
             </ul>
           )}
-          <h2 className="section-title mt-8">What this job uses</h2>
+          <h2 className="section-title mt-8">{t("listing.kitWhatItUses")}</h2>
           <ul className="mt-2 max-w-[62ch] divide-y divide-slate-200 border-y border-slate-200">
             {job.roles.map((role) => (
               <li key={role.key} className="py-3">
-                <span className="font-semibold text-graphite-950">{role.name}</span>
-                {role.note && <span className="block text-sm text-graphite-700">{role.note}</span>}
+                <span className="font-semibold text-graphite-950">{t(role.nameKey)}</span>
+                {role.noteKey && <span className="block text-sm text-graphite-700">{t(role.noteKey)}</span>}
               </li>
             ))}
           </ul>
@@ -96,11 +102,11 @@ export default async function KitPage({ params, searchParams }: PageProps) {
 
       {make && !model && (
         <section aria-labelledby="choose-model" className="mt-6">
-          <h2 id="choose-model" className="section-title">Choose your {titleCase(make.name)} model</h2>
-          <p><Link href={path} className="text-link inline-flex min-h-touch items-center">Change make</Link></p>
+          <h2 id="choose-model" className="section-title">{t("listing.kitChooseModel", { make: titleCase(make.name) })}</h2>
+          <p><Link href={path} className="text-link inline-flex min-h-touch items-center">{t("listing.kitChangeMake")}</Link></p>
           <KitGarageLink path={path} make={make.name} />
           {models.length === 0 ? (
-            <p className="mt-3">We have no model list for {titleCase(make.name)}. <Link href={`/search?${new URLSearchParams({ make: make.name, condition: "NEW" })}`} className="text-link">See new {titleCase(make.name)} parts</Link></p>
+            <p className="mt-3">{t("listing.kitNoModels", { make: titleCase(make.name) })} <Link href={`/search?${new URLSearchParams({ make: make.name, condition: "NEW" })}`} className="text-link">{t("listing.kitSeeNewParts", { make: titleCase(make.name) })}</Link></p>
           ) : (
             <ul className="mt-2 grid grid-cols-2 gap-x-6 sm:grid-cols-3 lg:grid-cols-4">
               {models.map((node) => (
@@ -119,34 +125,34 @@ export default async function KitPage({ params, searchParams }: PageProps) {
       {make && model && car && (
         <>
           <p className="mt-2 flex flex-wrap gap-x-6">
-            <Link href={`${path}?${new URLSearchParams({ make: make.name })}`} rel="nofollow" className="text-link inline-flex min-h-touch items-center">Change model</Link>
-            <Link href={path} className="text-link inline-flex min-h-touch items-center">Change make</Link>
+            <Link href={`${path}?${new URLSearchParams({ make: make.name })}`} rel="nofollow" className="text-link inline-flex min-h-touch items-center">{t("listing.kitChangeModel")}</Link>
+            <Link href={path} className="text-link inline-flex min-h-touch items-center">{t("listing.kitChangeMake")}</Link>
           </p>
           <p className="panel mt-3 max-w-[70ch] p-4 text-graphite-800" role="status">
             {found > 0
-              ? `New parts in stock for ${found} of the ${results.length} parts of this job. `
-              : `We have no new parts in stock for this job on the ${car} right now. `}
-            These are listed for the {car} in the seller&apos;s records. Check each part number against your old part, or{" "}
-            <Link href="/support?category=FITMENT" className="text-link">send us your chassis number</Link> and we will check the list before you pay.
+              ? t("listing.kitFound", { found, total: results.length })
+              : t("listing.kitNoneFound", { car })}{" "}
+            {t("listing.kitListedBefore", { car })}{" "}
+            <Link href="/support?category=FITMENT" className="text-link">{t("listing.kitListedLink")}</Link> {t("listing.kitListedAfter")}
           </p>
 
           <div className="mt-6 space-y-10">
             {results.map(({ role, parts, searchHref }) => (
               <section key={role.key} aria-labelledby={`role-${role.key}`}>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-                  <h2 id={`role-${role.key}`} className="section-title">{role.name}</h2>
-                  {parts.length > 0 && <Link href={searchHref} rel="nofollow" className="text-link min-h-touch content-center">See all for this car</Link>}
+                  <h2 id={`role-${role.key}`} className="section-title">{t(role.nameKey)}</h2>
+                  {parts.length > 0 && <Link href={searchHref} rel="nofollow" className="text-link min-h-touch content-center">{t("listing.kitSeeAll")}</Link>}
                 </div>
-                {role.note && <p className="mt-1 text-sm text-graphite-700">{role.note}</p>}
+                {role.noteKey && <p className="mt-1 text-sm text-graphite-700">{t(role.noteKey)}</p>}
                 {parts.length > 0 ? (
                   <ul className="mt-3 grid gap-2 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4 lg:gap-6">
                     {parts.map((part) => <li key={part.id} className="min-w-0"><ProductCard part={part} heading="h3" /></li>)}
                   </ul>
                 ) : (
                   <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2">
-                    <p className="text-graphite-700">None in new stock for the {car}.</p>
+                    <p className="text-graphite-700">{t("listing.kitNoneForRole", { car })}</p>
                     <AlertButton query={`${car} ${role.name}`.toLowerCase()} />
-                    <Link href={`/search?${new URLSearchParams({ make: make.name, q: `${model.name} ${role.search}` })}`} rel="nofollow" className="text-link inline-flex min-h-touch items-center">Look in used parts</Link>
+                    <Link href={`/search?${new URLSearchParams({ make: make.name, q: `${model.name} ${role.search}` })}`} rel="nofollow" className="text-link inline-flex min-h-touch items-center">{t("listing.kitLookUsed")}</Link>
                   </div>
                 )}
               </section>
@@ -154,8 +160,8 @@ export default async function KitPage({ params, searchParams }: PageProps) {
           </div>
 
           <div className="mt-10 flex flex-wrap gap-3">
-            <Link href="/support/parts-list" className={buttonClasses({ variant: "outline" })}>Send this as a parts list</Link>
-            <Link href="/blog/parts-for-a-job" className="text-link inline-flex min-h-touch items-center">How job lists work</Link>
+            <Link href="/support/parts-list" className={buttonClasses({ variant: "outline" })}>{t("listing.kitSendList")}</Link>
+            <Link href="/blog/parts-for-a-job" className="text-link inline-flex min-h-touch items-center">{t("listing.kitsHowTheyWork")}</Link>
           </div>
         </>
       )}

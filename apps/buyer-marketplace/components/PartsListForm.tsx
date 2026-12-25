@@ -12,6 +12,8 @@ import { API_BASE_URL } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useCurrency } from "@/lib/currency-context";
 import { buyerVisibleOffers, lowestOfferPrice, offerCurrency } from "@/lib/format";
+import type { MessageKey } from "@/lib/i18n";
+import { useLang, useT } from "@/lib/i18n/client";
 import { trackJourney } from "@/lib/journey-tracking";
 import { WHATSAPP_NUMBER } from "@/lib/luxury-campaign";
 import { partName } from "@/lib/part-view";
@@ -23,18 +25,28 @@ import { useDestination } from "@/lib/use-destination";
 type Match = { text: string; state: "checking" | "found" | "none" | "error"; total?: number; part?: Part };
 
 const DRAFT_KEY = "pb360_parts_list_v1";
-const WHEN = ["As soon as possible", "This week", "This month", "No rush"];
+/** The value goes in the message our staff read, so it stays in English; the label is in the buyer's language. */
+const WHEN: Array<{ value: string; label: MessageKey }> = [
+  { value: "As soon as possible", label: "account.listWhenAsap" },
+  { value: "This week", label: "account.listWhenWeek" },
+  { value: "This month", label: "account.listWhenMonth" },
+  { value: "No rush", label: "account.listWhenNoRush" },
+];
 
 let nextId = 0;
 const row = (text = "", quantity = 1): PartsListRow => ({ id: `row-${nextId++}`, text, quantity });
 
 export function PartsListForm() {
+  const t = useT();
+  const lang = useLang();
+  // A price inside an Arabic sentence keeps its own left-to-right order.
+  const ltr = (text: string) => (lang === "ar" ? `\u2066${text}\u2069` : text);
   const { format } = useCurrency();
   const { destination, setDestination } = useDestination();
   const [rows, setRows] = useState<PartsListRow[]>(() => [row(), row(), row()]);
   const [matches, setMatches] = useState<Record<string, Match>>({});
   const { isAuthenticated, authHeaders, user } = useAuth();
-  const [form, setForm] = useState({ vehicle: "", when: WHEN[0]!, name: "", email: "", phone: "", note: "", reference: "" });
+  const [form, setForm] = useState({ vehicle: "", when: WHEN[0]!.value, name: "", email: "", phone: "", note: "", reference: "" });
   /** The quote kept on the buyer's account for this list, when they are signed in. */
   const [quote, setQuote] = useState<{ id: string; number: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +118,7 @@ export function PartsListForm() {
     if (pasted.length < 2) return;
     event.preventDefault();
     const lines = event.clipboardData.getData("text").split(/\r?\n/).filter((line) => line.trim()).length;
-    setError(lines + filled.length > MAX_ROWS ? `One list holds ${MAX_ROWS} parts. Check the last line, then send the rest as a second list.` : null);
+    setError(lines + filled.length > MAX_ROWS ? t("account.listTooLong", { max: MAX_ROWS }) : null);
     const added = pasted.map((entry) => row(entry.text, entry.quantity));
     setRows((all) => {
       const index = all.findIndex((entry) => entry.id === id);
@@ -127,7 +139,7 @@ export function PartsListForm() {
     event.preventDefault();
     if (busy.current) return;
     if (!filled.length) {
-      setError("Add at least one part.");
+      setError(t("account.listEmpty"));
       return;
     }
     busy.current = true;
@@ -135,7 +147,8 @@ export function PartsListForm() {
     setError(null);
     try {
       // Signed in: keep the list as a quote first, so the team's message can
-      // name it. If that fails the list is still sent.
+      // name it. If that fails the list is still sent. The subject and the
+      // message are read by our staff, so they stay in English.
       let kept: { id: string; number: string } | null = null;
       if (isAuthenticated) {
         kept = await fetch(`${API_BASE_URL}/trade/quotes`, {
@@ -167,7 +180,7 @@ export function PartsListForm() {
       window.scrollTo({ top: 0 });
       window.setTimeout(() => heading.current?.focus(), 0);
     } catch {
-      setError("Your list wasn't sent. It's still here, so try again in a moment.");
+      setError(t("account.listFailed"));
     } finally {
       busy.current = false;
       setSending(false);
@@ -177,37 +190,38 @@ export function PartsListForm() {
   if (sentCount !== null) {
     return (
       <div className="mx-auto max-w-2xl gutter pb-16 pt-8 lg:pt-14">
-        <h1 ref={heading} tabIndex={-1} className="page-title outline-none">We have your list</h1>
+        <h1 ref={heading} tabIndex={-1} className="page-title outline-none">{t("account.listSentTitle")}</h1>
         <p className="mt-2 text-lg text-graphite-800">
-          {sentCount} {sentCount === 1 ? "part" : "parts"}. We&apos;ll email prices and delivery to <span className="break-anywhere font-semibold">{form.email}</span>.
+          {t(sentCount === 1 ? "account.listSentOneBefore" : "account.listSentManyBefore", { n: sentCount })} <span className="break-anywhere ltr-isolate font-semibold">{form.email}</span>{t("account.fullStop")}
         </p>
         {quote ? (
           <p className="mt-3 text-graphite-800">
-            Kept on your account as quote <span className="part-number font-semibold">{quote.number}</span>. Open it to see today&apos;s prices and add what is in stock to your cart.
+            {t("account.listKeptBefore")} <span className="part-number ltr-isolate font-semibold">{quote.number}</span>{t("account.listKeptAfter")}
           </p>
         ) : !isAuthenticated ? (
           <p className="mt-3 text-graphite-800">
-            <Link href="/login?next=/support/parts-list" className="text-link">Sign in</Link> before you send your next list and it is kept as a quote you can order from in one step.
+            <Link href="/login?next=/support/parts-list" className="text-link">{t("account.listSignInLink")}</Link> {t("account.listSignInAfter")}
           </p>
         ) : null}
         <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2">
-          {quote && <Link href={`/account/quotes/${quote.id}`} className={buttonClasses()}>Open the quote</Link>}
-          <Link href="/search" className={buttonClasses(quote ? { variant: "outline" } : undefined)}>Browse parts</Link>
-          <button type="button" className="text-link min-h-touch" onClick={() => { setRows([row(), row(), row()]); setMatches({}); setSentCount(null); }}>Send another list</button>
+          {quote && <Link href={`/account/quotes/${quote.id}`} className={buttonClasses()}>{t("account.listOpenQuote")}</Link>}
+          <Link href="/search" className={buttonClasses(quote ? { variant: "outline" } : undefined)}>{t("account.browseParts")}</Link>
+          <button type="button" className="text-link min-h-touch" onClick={() => { setRows([row(), row(), row()]); setMatches({}); setSentCount(null); }}>{t("account.listSendAnother")}</button>
         </div>
       </div>
     );
   }
 
+  // The first chat message is read by our staff, so it stays in English.
   const chat = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(["Hello, please price these parts:", ...request.map((entry) => `${entry.text} x${entry.quantity}`)].join("\n"))}`;
 
   return (
     <form onSubmit={submit} className="mx-auto max-w-3xl gutter pb-16 pt-6 lg:pt-10">
-      <h1 className="page-title">Send a parts list</h1>
-      <p className="mt-2 max-w-[56ch] text-graphite-700">Add each part, or paste a whole list into the first box. We&apos;ll email you one price for everything.</p>
+      <h1 className="page-title">{t("account.sendPartsList")}</h1>
+      <p className="mt-2 max-w-[56ch] text-graphite-700">{t("account.listIntro")}</p>
 
       <fieldset className="mt-6">
-        <legend className="text-lg font-semibold text-graphite-950">Parts</legend>
+        <legend className="text-lg font-semibold text-graphite-950">{t("account.parts")}</legend>
         <ol className="panel mt-3 divide-y divide-slate-200">
           {rows.map((entry, index) => {
             const match = matches[entry.id];
@@ -216,8 +230,8 @@ export function PartsListForm() {
             return (
               <li key={entry.id} className="grid grid-cols-[minmax(0,1fr)_4.5rem_2.75rem] items-center gap-2 px-3 py-2 sm:px-4">
                 <input
-                  aria-label={`Part ${index + 1}, number or name`}
-                  placeholder={index === 0 ? "Part number or name" : undefined}
+                  aria-label={t("account.listPartLabel", { n: index + 1 })}
+                  placeholder={index === 0 ? t("account.listPartPlaceholder") : undefined}
                   value={entry.text}
                   onChange={(event) => change(entry.id, { text: event.target.value })}
                   onBlur={(event) => { if (event.target.value.trim() !== match?.text) void check(entry.id, event.target.value); }}
@@ -229,7 +243,7 @@ export function PartsListForm() {
                   className="min-h-touch w-full min-w-0 rounded-lg border border-slate-400 bg-white px-3 text-graphite-950 placeholder:text-graphite-600"
                 />
                 <input
-                  aria-label={`Quantity of part ${index + 1}`}
+                  aria-label={t("account.listQuantityLabel", { n: index + 1 })}
                   type="number"
                   inputMode="numeric"
                   min={1}
@@ -239,15 +253,15 @@ export function PartsListForm() {
                   onBlur={() => { if (!entry.quantity) change(entry.id, { quantity: 1 }); }}
                   className="min-h-touch w-full rounded-lg border border-slate-400 bg-white px-2 text-center tabular-nums text-graphite-950"
                 />
-                <button type="button" aria-label={`Remove part ${index + 1}`} onClick={() => setRows((all) => (all.length > 1 ? all.filter((other) => other.id !== entry.id) : [row()]))} className="grid h-11 w-11 place-items-center rounded-lg text-graphite-600 hover:text-graphite-950">
+                <button type="button" aria-label={t("account.listRemovePart", { n: index + 1 })} onClick={() => setRows((all) => (all.length > 1 ? all.filter((other) => other.id !== entry.id) : [row()]))} className="grid h-11 w-11 place-items-center rounded-lg text-graphite-600 hover:text-graphite-950">
                   <XIcon className="h-4 w-4" />
                 </button>
                 {match && (
                   <p role="status" className="col-span-3 break-words pb-1 text-sm text-graphite-700">
-                    {match.state === "checking" ? "Looking it up…"
-                      : match.state === "error" ? "We couldn't look this up. We'll check it for you."
-                      : match.state === "none" ? "Not listed on the site. We'll look for it."
-                      : <><Link href={match.total === 1 ? partHref(match.part!) : `/search?q=${encodeURIComponent(match.text)}`} className="text-link">{match.total === 1 ? partName(match.part!) : `${match.total} listings`}</Link>{price !== null && <> from {format(price, offerCurrency(offers))}</>}</>}
+                    {match.state === "checking" ? t("account.listLooking")
+                      : match.state === "error" ? t("account.listLookupError")
+                      : match.state === "none" ? t("account.listNotListed")
+                      : <><Link href={match.total === 1 ? partHref(match.part!) : `/search?q=${encodeURIComponent(match.text)}`} className="text-link">{match.total === 1 ? partName(match.part!, t) : t("account.listListings", { n: String(match.total) })}</Link>{price !== null && <> {t("account.listFromPrice", { price: ltr(format(price, offerCurrency(offers))) })}</>}</>}
                   </p>
                 )}
               </li>
@@ -255,35 +269,35 @@ export function PartsListForm() {
           })}
         </ol>
         {rows.length < MAX_ROWS && (
-          <button type="button" onClick={() => setRows((all) => [...all, row()])} className="text-link mt-1 inline-flex min-h-touch items-center gap-1.5"><PlusIcon className="h-4 w-4" />Add a part</button>
+          <button type="button" onClick={() => setRows((all) => [...all, row()])} className="text-link mt-1 inline-flex min-h-touch items-center gap-1.5"><PlusIcon className="h-4 w-4" />{t("account.listAddPart")}</button>
         )}
       </fieldset>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
-          <Input label="Vehicle (optional)" hint="Make, model and year, or the VIN" value={form.vehicle} onChange={(event) => setForm({ ...form, vehicle: event.target.value })} autoComplete="off" />
+          <Input label={t("account.listVehicle")} hint={t("account.listVehicleHint")} value={form.vehicle} onChange={(event) => setForm({ ...form, vehicle: event.target.value })} autoComplete="off" />
         </div>
-        <Select label="Deliver to" value={destination} onChange={(event) => setDestination(event.target.value)}>
-          <option value="" disabled>Choose country</option>
+        <Select label={t("account.deliverTo")} value={destination} onChange={(event) => setDestination(event.target.value)}>
+          <option value="" disabled>{t("account.chooseCountry")}</option>
           <CountryOptions />
         </Select>
-        <Select label="When do you need them?" value={form.when} onChange={(event) => setForm({ ...form, when: event.target.value })}>
-          {WHEN.map((option) => <option key={option}>{option}</option>)}
+        <Select label={t("account.listWhen")} value={form.when} onChange={(event) => setForm({ ...form, when: event.target.value })}>
+          {WHEN.map((option) => <option key={option.value} value={option.value}>{t(option.label)}</option>)}
         </Select>
-        <Input label="Email" type="email" inputMode="email" autoComplete="email" required value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
-        <Input label="Phone (optional)" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
-        <Input label="Your name or workshop (optional)" autoComplete="organization" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
-        <Input label="Your reference (optional)" hint="A job card, plate or purchase order number." autoComplete="off" maxLength={80} value={form.reference} onChange={(event) => setForm({ ...form, reference: event.target.value })} />
+        <Input label={t("account.email")} type="email" inputMode="email" autoComplete="email" required value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
+        <Input label={t("account.listPhone")} type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+        <Input label={t("account.listName")} autoComplete="organization" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+        <Input label={t("account.listReference")} hint={t("account.listReferenceHint")} autoComplete="off" maxLength={80} value={form.reference} onChange={(event) => setForm({ ...form, reference: event.target.value })} />
         <div className="sm:col-span-2">
-          <Textarea label="Anything else? (optional)" rows={3} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} />
+          <Textarea label={t("account.listAnythingElse")} rows={3} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} />
         </div>
       </div>
 
       <div className="mt-6 space-y-3">
         <FormError>{error}</FormError>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <Button type="submit" size="lg" loading={sending} className="w-full sm:w-auto">{filled.length ? `Send ${filled.length} ${filled.length === 1 ? "part" : "parts"}` : "Send the list"}</Button>
-          <a href={chat} target="_blank" rel="noopener noreferrer" data-pb-ad="whatsapp" className="text-link inline-flex min-h-touch items-center gap-2"><WhatsAppGlyph className="h-5 w-5 text-[#128c4b]" />Send on WhatsApp instead</a>
+          <Button type="submit" size="lg" loading={sending} className="w-full sm:w-auto">{filled.length ? t(filled.length === 1 ? "account.listSendOne" : "account.listSendMany", { n: filled.length }) : t("account.listSendEmpty")}</Button>
+          <a href={chat} target="_blank" rel="noopener noreferrer" data-pb-ad="whatsapp" className="text-link inline-flex min-h-touch items-center gap-2"><WhatsAppGlyph className="h-5 w-5 text-[#128c4b]" />{t("account.listSendWhatsApp")}</a>
         </div>
       </div>
     </form>

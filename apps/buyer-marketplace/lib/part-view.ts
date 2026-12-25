@@ -14,6 +14,7 @@ import {
   partTypeFromLegacy,
   usablePartNumber,
 } from "@repo/catalog-contracts";
+import { translator, type MessageKey, type T } from "./i18n";
 import type { Offer, Part } from "./types";
 
 type PartLike = Partial<Part>;
@@ -48,26 +49,32 @@ export function isBrandChoice(value: unknown): boolean {
   return label.replace(/\D/g, "").length < 4;
 }
 
-const CONDITIONS: Record<string, string> = {
-  NEW: "New",
-  NEW_OTHER: "New, opened",
-  USED: "Used",
-  USED_GOOD: "Used, good",
-  USED_EXCELLENT: "Used, excellent",
-  USED_LIKE_NEW: "Used, like new",
-  USED_ACCEPTABLE: "Used, acceptable",
-  USED_FAIR: "Used, fair",
-  REMANUFACTURED: "Remanufactured",
-  REFURBISHED: "Refurbished",
-  FOR_PARTS: "For parts, not working",
+const CONDITIONS: Record<string, MessageKey> = {
+  NEW: "common.new",
+  NEW_OTHER: "part.conditionNewOpened",
+  USED: "common.used",
+  USED_GOOD: "part.conditionUsedGood",
+  USED_EXCELLENT: "part.conditionUsedExcellent",
+  USED_LIKE_NEW: "part.conditionUsedLikeNew",
+  USED_ACCEPTABLE: "part.conditionUsedAcceptable",
+  USED_FAIR: "part.conditionUsedFair",
+  REMANUFACTURED: "part.conditionRemanufactured",
+  REFURBISHED: "part.conditionRefurbished",
+  FOR_PARTS: "part.conditionForParts",
 };
 
-export function conditionName(value: unknown): string | null {
+/** The condition as one of the codes above. A used grade not listed is plain "USED". */
+function conditionCode(value: unknown): string | null {
   const key = String(value ?? "").trim().toUpperCase().replace(/[\s-]+/g, "_");
   if (!key) return null;
-  if (CONDITIONS[key]) return CONDITIONS[key];
-  if (key.startsWith("USED")) return "Used";
+  if (CONDITIONS[key]) return key;
+  if (key.startsWith("USED")) return "USED";
   return null;
+}
+
+export function conditionName(value: unknown, t: T = translator("en")): string | null {
+  const code = conditionCode(value);
+  return code ? t(CONDITIONS[code]!) : null;
 }
 
 export interface OfferView {
@@ -97,42 +104,44 @@ const SAYS_NEW = /\b(brand[- ]new|new (aftermarket|genuine|oem))\b/i;
  * The offer decides, then the part. An offer's own condition is what its
  * seller set; `qualityTier` has a schema default and is only a fallback.
  */
-export function describeOffer(part: PartLike | null | undefined, offer: OfferLike): OfferView {
+export function describeOffer(part: PartLike | null | undefined, offer: OfferLike, t: T = translator("en")): OfferView {
   const p = part ?? {};
-  const condition = conditionName(offer?.condition) ?? conditionName(offer?.qualityTier) ?? conditionName(p.qualityTier);
-  const isUsed = Boolean(condition?.startsWith("Used"));
+  // The code decides what is true of the offer; the words are only for reading.
+  const code = conditionCode(offer?.condition) ?? conditionCode(offer?.qualityTier) ?? conditionCode(p.qualityTier);
+  const condition = code ? t(CONDITIONS[code]!) : null;
+  const isUsed = Boolean(code?.startsWith("USED"));
 
   const ownType = [offer?.partType, p.partType].find((t) => t && t !== "UNCLASSIFIED");
   const type = partTypeFromLegacy(offer?.partSource || p.partSource, ownType);
   const identity = partIdentityLabels(type, p.brand);
 
   const origin =
-    identity.kind === "genuine" ? "Genuine"
-    : identity.kind === "original" ? "Genuine, off a vehicle"
-    : identity.kind === "aftermarket" ? "Aftermarket"
+    identity.kind === "genuine" ? t("common.genuine")
+    : identity.kind === "original" ? t("part.originOffVehicle")
+    : identity.kind === "aftermarket" ? t("common.aftermarket")
     : null;
 
   const maker = isMeaningfulBrand(p.brand) ? publicLabel(meaningfulBrand(p.brand)) : null;
   const meaning =
-    identity.kind === "genuine" ? "Sold under the vehicle maker's own brand."
-    : identity.kind === "original" ? "Made for the vehicle maker and taken off a vehicle."
+    identity.kind === "genuine" ? t("part.meaningGenuine")
+    : identity.kind === "original" ? t("part.meaningOriginal")
     : identity.kind === "aftermarket"
-      ? `Made by ${maker ? displayBrand(maker) : "a parts brand"}, not by the vehicle maker.`
+      ? maker ? t("part.meaningAftermarketBrand", { maker: displayBrand(maker) }) : t("part.meaningAftermarketNoBrand")
       : null;
 
   const title = p.title ?? "";
   const conflict =
-    condition === "New" && SAYS_USED.test(title)
-      ? "This listing says both new and used."
+    code === "NEW" && SAYS_USED.test(title)
+      ? t("part.conflictNewUsed")
       : isUsed && SAYS_NEW.test(title)
-        ? "This listing says both used and new."
+        ? t("part.conflictUsedNew")
         : null;
 
   return {
     condition,
     isUsed,
     origin,
-    summary: conflict ? "Condition being checked" : [condition, origin].filter(Boolean).join(" · "),
+    summary: conflict ? t("part.conditionBeingChecked") : [condition, origin].filter(Boolean).join(" · "),
     meaning: conflict ? null : meaning,
     identity,
     conflict,
@@ -152,19 +161,19 @@ const numberLabel = (value: unknown): string | null => {
  * listing's title is shown as a plain "Part number": the title does not say
  * whose number it is.
  */
-export function ownNumber(part: PartLike, offer?: OfferLike): { value: string; label: string } | null {
+export function ownNumber(part: PartLike, offer?: OfferLike, t: T = translator("en")): { value: string; label: string } | null {
   const { kind } = describeOffer(part, offer).identity;
   const mpn = numberLabel(part.manufacturerPartNumber);
   const oe = (part.oeNumbers ?? []).map(numberLabel).find(Boolean) ?? null;
   const value = mpn ?? oe;
   if (!value) {
     const written = partNumberInTitle(part.title);
-    return written ? { value: written, label: "Part number" } : null;
+    return written ? { value: written, label: t("common.partNumber") } : null;
   }
   const genuine = kind === "genuine" || kind === "original";
   return {
     value,
-    label: genuine ? "OE number" : mpn ? "Manufacturer part number" : "Part number",
+    label: genuine ? t("part.oeNumber") : mpn ? t("part.manufacturerPartNumber") : t("common.partNumber"),
   };
 }
 
@@ -214,6 +223,12 @@ const POSITION_WORDS: Record<string, PositionWord> = {
   left: "left", lh: "left", right: "right", rh: "right",
   upper: "upper", lower: "lower", inner: "inner", outer: "outer",
 };
+const POSITION_NAMES: Record<PositionWord, MessageKey> = {
+  front: "part.positionFront", rear: "part.positionRear",
+  upper: "part.positionUpper", lower: "part.positionLower",
+  inner: "part.positionInner", outer: "part.positionOuter",
+  left: "part.positionLeft", right: "part.positionRight",
+};
 const OPPOSITES: [PositionWord, PositionWord][] = [["front", "rear"], ["left", "right"], ["upper", "lower"], ["inner", "outer"]];
 
 /** Where on the car a text says the part goes. Both sides named means no side. */
@@ -242,11 +257,11 @@ function positionWords(source: unknown): PositionWord[] {
  * vendor's own description ("track-control-arm-frt-right") and still says it.
  * Null when the name already says where the part goes.
  */
-export function partPosition(part: PartLike): string | null {
+export function partPosition(part: PartLike, t: T = translator("en")): string | null {
   if (positionWords(part.title).length) return null;
   const stated = positionWords(part.position);
   const words = stated.length ? stated : positionWords(part.slug);
-  return words.length ? words.join(" ") : null;
+  return words.length ? words.map((word) => t(POSITION_NAMES[word])).join(" ") : null;
 }
 
 /**
@@ -255,15 +270,26 @@ export function partPosition(part: PartLike): string | null {
  * taken out of it. If too little is left, the listing's own title stands.
  * A position the title lost is put back: "Lemforder BMW Control Arm, front right".
  */
-export function partName(part: PartLike): string {
+export function partName(part: PartLike, t: T = translator("en")): string {
   const name = nameFromTitle(part);
-  const position = partPosition(part);
-  return position && name !== "Car part" ? `${name}, ${position}` : name;
+  // A listing with no title at all: the one name here that is ours to word.
+  if (name === null) return t("part.carPart");
+  const position = partPosition(part, t);
+  return position && name !== "Car part" ? `${name}, ${isolated(position)}` : name;
 }
 
-function nameFromTitle(part: PartLike): string {
+/**
+ * Arabic words after an English name are kept as one piece (Unicode isolate
+ * marks), so a part number printed after them stays on its own side of them.
+ * English words are returned as they are.
+ */
+function isolated(text: string): string {
+  return /[\u0600-\u06FF]/.test(text) ? `\u2068${text}\u2069` : text;
+}
+
+function nameFromTitle(part: PartLike): string | null {
   const title = (part.title ?? "").replace(/\s+/g, " ").trim();
-  if (!title) return "Car part";
+  if (!title) return null;
   const own = ownNumber(part);
   let rest = title.replace(NOISE, " ");
   if (own && compact(own.value).length >= 4) rest = rest.replace(looseNumber(own.value), "$1 ");
@@ -293,8 +319,8 @@ function nameFromTitle(part: PartLike): string {
 }
 
 /** "Delphi brake pads · LP1305". */
-export function partHeading(part: PartLike): string {
-  const name = partName(part);
+export function partHeading(part: PartLike, t: T = translator("en")): string {
+  const name = partName(part, t);
   const own = ownNumber(part);
   return own && !compact(name).includes(compact(own.value)) ? `${name} · ${own.value}` : name;
 }
@@ -305,6 +331,6 @@ export function partCategory(part: PartLike): string | null {
 }
 
 /** The condition line for a cart or order line. */
-export function lineSummary(part: PartLike | null | undefined, offer: OfferLike): string {
-  return describeOffer(part, offer).summary;
+export function lineSummary(part: PartLike | null | undefined, offer: OfferLike, t: T = translator("en")): string {
+  return describeOffer(part, offer, t).summary;
 }

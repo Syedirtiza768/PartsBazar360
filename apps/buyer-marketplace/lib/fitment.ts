@@ -1,3 +1,4 @@
+import { translator, type MessageKey, type T } from "./i18n";
 import type { CompatibilityRow, Part, PartFitment } from "./types";
 
 /**
@@ -137,42 +138,65 @@ export function fitmentForConfig(
  * Evidence → words. "Fits" is said only for confirmed evidence; everything
  * else tells the buyer what to do next.
  */
-export const FITMENT_COPY: Record<
+const FITMENT_MESSAGES: Record<
   FitmentState,
-  { label: string; withVehicle: (name: string) => string; explainer: string }
+  { label: MessageKey; withVehicle: MessageKey; explainer: MessageKey }
 > = {
   verified: {
-    label: "Fit confirmed",
-    withVehicle: (name) => `Fits your ${name}`,
-    explainer: "Confirmed for this exact vehicle.",
+    label: "part.fitConfirmed",
+    withVehicle: "part.fitsYour",
+    explainer: "part.fitConfirmedExplainer",
   },
   likely: {
-    label: "Check engine and trim",
-    withVehicle: (name) => `Listed for your ${name}`,
-    explainer:
-      "This part is listed for your vehicle, but the exact version is not confirmed. Check the engine and trim, or match the number on your part.",
+    label: "part.fitCheckEngineTrim",
+    withVehicle: "part.fitListedFor",
+    explainer: "part.fitLikelyExplainer",
   },
   check: {
-    label: "Match the number on your part",
-    withVehicle: (name) => `Not confirmed for your ${name}`,
-    explainer:
-      "We can't confirm this part for your vehicle. Match the number on your part, or ask us to check.",
+    label: "part.matchNumberOnPart",
+    withVehicle: "part.fitNotConfirmedFor",
+    explainer: "part.fitCheckExplainer",
   },
   incompatible: {
-    label: "Doesn't fit",
-    withVehicle: (name) => `Doesn't fit your ${name}`,
-    explainer: "This part is not made for the vehicle you chose.",
+    label: "part.fitDoesntFit",
+    withVehicle: "part.fitDoesntFitYour",
+    explainer: "part.fitIncompatibleExplainer",
   },
   universal: {
-    label: "Universal part",
-    withVehicle: () => "Universal part",
-    explainer:
-      "Made for many vehicles. Check the size and connector before you order.",
+    label: "part.fitUniversal",
+    withVehicle: "part.fitUniversal",
+    explainer: "part.fitUniversalExplainer",
   },
   unknown: {
-    label: "Match the number on your part",
-    withVehicle: (name) => `Not confirmed for your ${name}`,
-    explainer:
-      "This listing has no vehicle information. Match the number on your part, or ask us to check.",
+    label: "part.matchNumberOnPart",
+    withVehicle: "part.fitNotConfirmedFor",
+    explainer: "part.fitUnknownExplainer",
   },
 };
+
+export type FitmentCopy = {
+  label: string;
+  withVehicle: (name: string) => string;
+  explainer: string;
+};
+
+/** The words for one verdict, in the reader's language. */
+export function fitmentCopy(
+  state: FitmentState,
+  t: T = translator("en"),
+): FitmentCopy {
+  const keys = FITMENT_MESSAGES[state];
+  return {
+    label: t(keys.label),
+    withVehicle: (name) => t(keys.withVehicle, { vehicle: name }),
+    explainer: t(keys.explainer),
+  };
+}
+
+/** The English words for every verdict. */
+export const FITMENT_COPY = Object.fromEntries(
+  (Object.keys(FITMENT_MESSAGES) as FitmentState[]).map((state) => [
+    state,
+    fitmentCopy(state),
+  ]),
+) as Record<FitmentState, FitmentCopy>;

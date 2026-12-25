@@ -1,4 +1,5 @@
 import { ProductCard } from "@/components/ProductCard";
+import { getT } from "@/lib/i18n/server";
 import type { Part } from "@/lib/types";
 
 function Grid({ id, heading, note, items }: { id: string; heading: string; note?: string; items: Part[] }) {
@@ -19,16 +20,17 @@ function Grid({ id, heading, note, items }: { id: string; heading: string; note?
  * for the same vehicle. Both come from the shared scorer and are never padded
  * with unrelated stock: with nothing related, nothing is shown.
  */
-export function RelatedParts({ samePart = [], items }: { samePart?: Part[]; items: Part[] }) {
+export async function RelatedParts({ samePart = [], items }: { samePart?: Part[]; items: Part[] }) {
+  const t = await getT();
   return (
     <>
       <Grid
         id="same-part-heading"
-        heading="Other listings of this part"
-        note="These carry the same part number. Compare the condition, photos and price."
+        heading={t("part.otherListingsHeading")}
+        note={t("part.otherListingsNote")}
         items={samePart}
       />
-      <Grid id="related-heading" heading="Related parts" items={items} />
+      <Grid id="related-heading" heading={t("part.relatedParts")} items={items} />
     </>
   );
 }

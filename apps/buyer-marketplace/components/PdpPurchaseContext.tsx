@@ -6,6 +6,7 @@ import { useCart } from "@/lib/cart-context";
 import type { FitmentState } from "@/lib/fitment";
 import { buyerVisibleOffers } from "@/lib/format";
 import { useGarage } from "@/lib/garage-context";
+import { useT } from "@/lib/i18n/client";
 import { describeOffer, ownNumber, type OfferView } from "@/lib/part-view";
 import { selectPurchaseActionPolicy, type PurchaseActionPolicy, type PurchaseShippingStatus } from "@/lib/purchase-action-policy";
 import { useToast } from "@/lib/toast-context";
@@ -36,6 +37,7 @@ interface PdpPurchaseState {
 const PdpPurchaseContext = createContext<PdpPurchaseState | null>(null);
 
 export function PdpPurchaseProvider({ part, children }: { part: Part; children: ReactNode }) {
+  const t = useT();
   const router = useRouter();
   const { push } = useToast();
   const { addToCart } = useCart();
@@ -50,8 +52,8 @@ export function PdpPurchaseProvider({ part, children }: { part: Part; children: 
     [part.offers],
   );
   const offer = offers.find((entry) => entry.id === chosenId) ?? offers[0] ?? null;
-  const view = useMemo(() => describeOffer(part, offer), [part, offer]);
-  const number = useMemo(() => ownNumber(part, offer), [part, offer]);
+  const view = useMemo(() => describeOffer(part, offer, t), [part, offer, t]);
+  const number = useMemo(() => ownNumber(part, offer, t), [part, offer, t]);
   const quantity = Math.max(1, offer?.moq ?? 1);
 
   const fitmentState = usePartFitment(part.id, activeVehicle?.configId, activeVehicle);
@@ -84,8 +86,8 @@ export function PdpPurchaseProvider({ part, children }: { part: Part; children: 
       garageHref: "/garage",
       alternativesHref: `/search?q=${encodeURIComponent(number?.value ?? part.title)}`,
       freightQuoteHref: `/support?partId=${part.id}&category=FREIGHT_QUOTE&subject=${subject("Delivery quote")}`,
-    });
-  }, [activeVehicle, fitmentState, number, offer, part.id, part.title, shippingStatus, view.conflict]);
+    }, t);
+  }, [activeVehicle, fitmentState, number, offer, part.id, part.title, shippingStatus, t, view.conflict]);
 
   const purchase = useCallback(
     async (kind: "add" | "buy") => {
@@ -94,18 +96,18 @@ export function PdpPurchaseProvider({ part, children }: { part: Part; children: 
       try {
         await addToCart(offer.id, quantity, activeVehicle?.configId ?? null);
         if (kind === "buy") router.push("/checkout");
-        else push({ title: "Added to cart", tone: "success", action: { label: "View cart", onClick: () => router.push("/cart") } });
+        else push({ title: t("part.addedToCart"), tone: "success", action: { label: t("part.viewCart"), onClick: () => router.push("/cart") } });
       } catch (error: unknown) {
         push({
-          title: "This part wasn't added",
-          description: error instanceof Error ? error.message : "Try again in a moment.",
+          title: t("part.notAdded"),
+          description: error instanceof Error ? error.message : t("part.tryAgainInMoment"),
           tone: "error",
         });
       } finally {
         setBusy(null);
       }
     },
-    [activeVehicle, addToCart, busy, offer, push, quantity, router],
+    [activeVehicle, addToCart, busy, offer, push, quantity, router, t],
   );
 
   const value: PdpPurchaseState = {

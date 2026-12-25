@@ -13,8 +13,10 @@ import {
   trackAdvertisingClick,
 } from "@/lib/advertising";
 import { useAuth } from "@/lib/auth-context";
+import { useT } from "@/lib/i18n/client";
 
 export function AdvertisingPreferences() {
+  const t = useT();
   const pathname = usePathname();
   const search = useSearchParams().toString();
   const [status, setStatus] = useState({ enabled: false, granted: false });
@@ -86,7 +88,7 @@ export function AdvertisingPreferences() {
       setError(
         error instanceof Error
           ? error.message
-          : "Could not save your preference.",
+          : t("account.adsSaveFailed"),
       );
     } finally {
       setSaving(false);
@@ -102,8 +104,8 @@ export function AdvertisingPreferences() {
         onClick={() => void change()}
       >
         {status.granted
-          ? "Opt out of Meta, TikTok and ChatGPT advertising measurement"
-          : "Allow Meta, TikTok and ChatGPT advertising measurement"}
+          ? t("account.adsOptOut")
+          : t("account.adsAllow")}
       </button>
       {error && <p role="alert">{error}</p>}
     </div>

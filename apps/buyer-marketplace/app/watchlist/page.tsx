@@ -7,28 +7,30 @@ import { EmptyState } from "@repo/ui/empty-state";
 import { Skeleton } from "@repo/ui/skeleton";
 import { ResultList } from "@/components/ListingLayout";
 import { useAuth } from "@/lib/auth-context";
+import { useT } from "@/lib/i18n/client";
 import { useWatchlist } from "@/lib/watchlist-context";
 
 export default function WatchlistPage() {
   const { items, ready } = useWatchlist();
   const { isAuthenticated } = useAuth();
+  const t = useT();
 
   return (
     <div className="mx-auto max-w-wide gutter pb-16 pt-6 lg:pt-10">
-      <h1 className="page-title">Saved parts</h1>
+      <h1 className="page-title">{t("listing.savedParts")}</h1>
       {!ready ? (
-        <div role="status" aria-label="Opening your saved parts" className="mt-5"><Skeleton className="h-36 w-full rounded-xl" /></div>
+        <div role="status" aria-label={t("listing.savedOpening")} className="mt-5"><Skeleton className="h-36 w-full rounded-xl" /></div>
       ) : items.length === 0 ? (
         <div className="mt-5">
-          <EmptyState heading="h2" variant="page" icon={<HeartIcon />} title="Nothing saved yet" description={isAuthenticated ? "Press the heart on a part to keep it here, on your account." : "Press the heart on a part to keep it here. Sign in and your saved parts follow you to any device."}>
-            <Link href="/search" className={buttonClasses()}>Browse parts</Link>
+          <EmptyState heading="h2" variant="page" icon={<HeartIcon />} title={t("listing.savedEmpty")} description={isAuthenticated ? t("listing.savedEmptyHelpAccount") : t("listing.savedEmptyHelpDevice")}>
+            <Link href="/search" className={buttonClasses()}>{t("listing.browseParts")}</Link>
           </EmptyState>
         </div>
       ) : (
         <>
           <p className="mt-1 text-graphite-700">
-            {items.length} {isAuthenticated ? "on your account" : "on this device"}. Prices may have changed since you saved them.
-            {!isAuthenticated && <> <Link href="/login?next=/watchlist" className="text-link">Sign in</Link> to keep them on any device.</>}
+            {t(isAuthenticated ? "listing.savedOnAccount" : "listing.savedOnDevice", { n: items.length })}
+            {!isAuthenticated && <> <Link href="/login?next=/watchlist" className="text-link">{t("common.signIn")}</Link> {t("listing.savedSignInAfter")}</>}
           </p>
           <div className="mt-5"><ResultList items={items} /></div>
         </>

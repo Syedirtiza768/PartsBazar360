@@ -7,6 +7,7 @@ import { usePartFitment } from "@/lib/use-part-fitment";
 import type { FitmentState } from "@/lib/fitment";
 import { useGarage, vehicleShortLabel } from "@/lib/garage-context";
 import { useCart } from "@/lib/cart-context";
+import { useT } from "@/lib/i18n/client";
 
 /** Each cart line keeps its own intended vehicle; changing the garage's active
  * vehicle never silently reassigns the rest of a mixed-vehicle cart. */
@@ -27,6 +28,7 @@ export function CartLineFitment({
 }) {
   const { activeVehicle, vehicles, ready } = useGarage();
   const { setIntendedVehicle } = useCart();
+  const t = useT();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const intendedVehicle = vehicles.find(
@@ -62,7 +64,7 @@ export function CartLineFitment({
       setError(
         cause instanceof Error
           ? cause.message
-          : "Could not update this item's vehicle.",
+          : t("checkout.fitVehicleUpdateFailed"),
       );
     } finally {
       setSaving(false);
@@ -80,7 +82,7 @@ export function CartLineFitment({
       setError(
         cause instanceof Error
           ? cause.message
-          : "Could not clear this item's vehicle.",
+          : t("checkout.fitVehicleClearFailed"),
       );
     } finally {
       setSaving(false);
@@ -94,19 +96,19 @@ export function CartLineFitment({
   return (
     <div className="text-sm">
       {intendedVehicleConfigId ? (
-        state ? <FitmentBadge state={state} vehicleName={vehicle} /> : <p role="status" className="text-graphite-700">Checking the fit…</p>
+        state ? <FitmentBadge state={state} vehicleName={vehicle} /> : <p role="status" className="text-graphite-700">{t("checkout.fitChecking")}</p>
       ) : (
-        <p className="text-graphite-700">Match the number on your part</p>
+        <p className="text-graphite-700">{t("checkout.fitMatchNumber")}</p>
       )}
       <p className="flex flex-wrap gap-x-5">
         {activeVehicle && activeVehicle.configId !== intendedVehicleConfigId && (
           <button type="button" onClick={() => void assignActiveVehicle()} disabled={saving} className={link}>
-            {saving ? "Checking…" : `Check it against your ${vehicleShortLabel(activeVehicle)}`}
+            {saving ? t("checkout.fitCheckingShort") : t("checkout.fitCheckAgainstNamed", { vehicle: vehicleShortLabel(activeVehicle) })}
           </button>
         )}
-        {!activeVehicle && !intendedVehicleConfigId && <Link href="/garage" className={link}>Check it against your vehicle</Link>}
+        {!activeVehicle && !intendedVehicleConfigId && <Link href="/garage" className={link}>{t("checkout.fitCheckAgainstVehicle")}</Link>}
         {intendedVehicleConfigId && state !== "verified" && (
-          <button type="button" onClick={() => void clearVehicle()} disabled={saving} className={link}>Not for {vehicle ?? "this vehicle"}</button>
+          <button type="button" onClick={() => void clearVehicle()} disabled={saving} className={link}>{vehicle != null ? t("checkout.fitNotForNamed", { vehicle }) : t("checkout.fitNotForThisVehicle")}</button>
         )}
       </p>
       {error && <p role="alert" className="font-medium text-red-700">{error}</p>}

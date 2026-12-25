@@ -8,27 +8,37 @@ import {
   conditionLabel,
   type SearchParamsShape,
 } from "@/lib/filter-params";
+import { numberLocale, translator, type Lang, type T } from "@/lib/i18n";
+import { getLang } from "@/lib/i18n/server";
 import type {
   BrandReading,
   BrowseRelaxation,
   VehicleReading,
 } from "@/lib/types";
 
-function quoteList(words: string[]): string {
+function quoteList(words: string[], t: T): string {
   const quoted = words.map((word) => `“${word}”`);
   if (quoted.length <= 1) return quoted.join("");
-  return `${quoted.slice(0, -1).join(", ")} or ${quoted[quoted.length - 1]}`;
+  return t("listing.listOr", {
+    items: quoted.slice(0, -1).join(t("listing.listSeparator")),
+    last: quoted.at(-1) ?? "",
+  });
 }
 
-function partsLabel(total: number): string {
-  return `${total.toLocaleString()} ${total === 1 ? "part" : "parts"}`;
+/** Counts read as they did in English; Arabic keeps Western digits. */
+function countText(total: number, lang: Lang): string {
+  return lang === "en" ? total.toLocaleString() : total.toLocaleString(numberLocale(lang));
+}
+
+function partsLabel(total: number, t: T, lang: Lang): string {
+  return t(total === 1 ? "listing.partsCountOne" : "listing.partsCountMany", { n: countText(total, lang) });
 }
 
 /**
  * Results are being shown for an adjusted query. Says what was typed, what is
  * shown instead and why, and lets the buyer make the adjusted query the search.
  */
-export function SearchAdjustedNotice({
+export async function SearchAdjustedNotice({
   typed,
   relaxation,
   params,
@@ -39,16 +49,17 @@ export function SearchAdjustedNotice({
 }) {
   const applied = relaxation.applied;
   if (!applied) return null;
+  const t = translator(await getLang());
   const reason =
     applied.kind === "dropped" && applied.dropped?.length
-      ? `No listing mentions ${quoteList(applied.dropped)}.`
-      : `No listing matches “${typed}”.`;
+      ? t("listing.noListingMentions", { words: quoteList(applied.dropped, t) })
+      : t("listing.noListingMatchesSentence", { typed });
   return (
     <p
       role="status"
       className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
     >
-      {reason} Showing results for{" "}
+      {reason} {t("listing.adjustedBefore")}{" "}
       <Link
         href={buildHref(params, { q: applied.query })}
         rel="nofollow"
@@ -56,7 +67,7 @@ export function SearchAdjustedNotice({
       >
         “{applied.query}”
       </Link>{" "}
-      instead.
+      {t("listing.adjustedAfter")}
     </p>
   );
 }
@@ -66,7 +77,7 @@ export function SearchAdjustedNotice({
  * choices with their counts; a partial number is never completed for the
  * buyer, because several parts can share its first digits.
  */
-export function SearchNumberSuggestions({
+export async function SearchNumberSuggestions({
   typed,
   suggestions,
   params,
@@ -76,10 +87,12 @@ export function SearchNumberSuggestions({
   params: SearchParamsShape;
 }) {
   if (suggestions.length === 0) return null;
+  const lang = await getLang();
+  const t = translator(lang);
   return (
     <div className="flex w-full flex-col items-center gap-2">
       <p className="text-sm text-graphite-700">
-        Listed numbers that start with {typed}
+        {t("listing.numbersStartWith")} <span className="ltr-isolate">{typed}</span>
       </p>
       <ul className="flex flex-wrap items-center justify-center gap-2">
         {suggestions.map((suggestion) => (
@@ -89,8 +102,8 @@ export function SearchNumberSuggestions({
               rel="nofollow"
               className={buttonClasses({ variant: "outline" })}
             >
-              <span className="part-number">{suggestion.number}</span>
-              <span className="ml-2">· {partsLabel(suggestion.total)}</span>
+              <span className="part-number ltr-isolate">{suggestion.number}</span>
+              <span className="ms-2">· {partsLabel(suggestion.total, t, lang)}</span>
             </Link>
           </li>
         ))}
@@ -104,7 +117,7 @@ export function SearchNumberSuggestions({
  * into the Condition filter. Says so, and offers the search exactly as typed.
  * The filter itself is the ordinary chip above, which the buyer can remove.
  */
-export function SearchReadAsFilter({
+export async function SearchReadAsFilter({
   typed,
   words,
   condition,
@@ -115,13 +128,14 @@ export function SearchReadAsFilter({
   condition: string;
   params: SearchParamsShape;
 }) {
+  const t = translator(await getLang());
   return (
     <p className="text-sm text-graphite-700">
-      Read “{words}” as the{" "}
+      {t("listing.readAsFilterBefore", { words })}{" "}
       <span className="font-semibold text-slate-900">
-        {conditionLabel(condition)}
+        {conditionLabel(condition, t)}
       </span>{" "}
-      condition filter.{" "}
+      {t("listing.readAsFilterAfter")}{" "}
       <Link
         href={buildHref(params, {
           q: typed,
@@ -131,7 +145,7 @@ export function SearchReadAsFilter({
         rel="nofollow"
         className="text-link"
       >
-        Search for “{typed}” as typed
+        {t("listing.searchAsTyped", { typed })}
       </Link>
     </p>
   );
@@ -142,7 +156,7 @@ export function SearchReadAsFilter({
  * the results are (parts listed for that vehicle, not a fit check), and lets
  * the buyer search the words exactly as typed instead.
  */
-export function SearchReadAsVehicle({
+export async function SearchReadAsVehicle({
   reading,
   params,
   bestMatch,
@@ -155,17 +169,17 @@ export function SearchReadAsVehicle({
   /** False when a brand note follows and carries the "as typed" link. */
   asTyped?: boolean;
 }) {
-  const first = bestMatch ? "come first" : "come first under Best match";
+  const t = translator(await getLang());
   return (
     <p className="text-sm text-graphite-700">
-      Read “{reading.words.join(" ")}” as{" "}
-      <span className="font-semibold text-slate-900">{reading.label}</span>.
-      These listings name it. Check the number before you order.
+      {t("listing.readAsVehicleBefore", { words: reading.words.join(" ") })}{" "}
+      <span className="font-semibold text-slate-900">{reading.label}</span>
+      {t("listing.readAsVehicleAfter")}
       {reading.yearIsPreference && reading.year
-        ? ` Listings for ${reading.year} ${first}; the rest are for other years.`
+        ? ` ${t(bestMatch ? "listing.readYearFirst" : "listing.readYearFirstBestMatch", { year: reading.year })}`
         : ""}
       {reading.preferredWords?.length
-        ? ` Listings that say ${quoteList(reading.preferredWords)} ${first}; the word is not required. Use the Genuine or aftermarket filter to narrow it.`
+        ? ` ${t(bestMatch ? "listing.readWordsFirst" : "listing.readWordsFirstBestMatch", { words: quoteList(reading.preferredWords, t) })}`
         : ""}
       {asTyped && (
         <>
@@ -175,7 +189,7 @@ export function SearchReadAsVehicle({
             rel="nofollow"
             className="text-link"
           >
-            Search for “{reading.typed}” as typed
+            {t("listing.searchAsTyped", { typed: reading.typed })}
           </Link>
         </>
       )}
@@ -188,7 +202,7 @@ export function SearchReadAsVehicle({
  * what the results are (listings under that brand, or naming it in the title),
  * and lets the buyer search the words exactly as typed instead.
  */
-export function SearchReadAsBrand({
+export async function SearchReadAsBrand({
   reading,
   params,
   bestMatch,
@@ -198,24 +212,22 @@ export function SearchReadAsBrand({
   /** False when the buyer chose a price or newest order. */
   bestMatch: boolean;
 }) {
-  const first = bestMatch ? "come first" : "come first under Best match";
+  const t = translator(await getLang());
   const several = reading.brands.length > 1;
   return (
     <p className="text-sm text-graphite-700">
-      Read “{reading.words.join(" ")}” as the {several ? "brands" : "brand"}{" "}
+      {t(several ? "listing.readAsBrandMany" : "listing.readAsBrandOne", { words: reading.words.join(" ") })}{" "}
       <span className="font-semibold text-slate-900">{reading.label}</span>.{" "}
-      {several
-        ? "These are parts listed under one of them, or naming one in the title."
-        : "These are parts listed under it, or naming it in the title."}
+      {several ? t("listing.brandListedMany") : t("listing.brandListedOne")}
       {reading.preferredWords?.length
-        ? ` Listings that say ${quoteList(reading.preferredWords)} ${first}; the word is not required. Use the Genuine or aftermarket filter to narrow it.`
+        ? ` ${t(bestMatch ? "listing.readWordsFirst" : "listing.readWordsFirstBestMatch", { words: quoteList(reading.preferredWords, t) })}`
         : ""}{" "}
       <Link
         href={buildHref(params, { q: reading.typed, synonyms: "off" })}
         rel="nofollow"
         className="text-link"
       >
-        Search for “{reading.typed}” as typed
+        {t("listing.searchAsTyped", { typed: reading.typed })}
       </Link>
     </p>
   );
@@ -226,7 +238,7 @@ export function SearchReadAsBrand({
  * is listed if one thing is given up (the brand, or the vehicle), each with
  * its count. Another brand's parts are never shown in their place.
  */
-export function SearchNoBrandMatch({
+export async function SearchNoBrandMatch({
   reading,
   vehicleLabel,
   params,
@@ -239,17 +251,23 @@ export function SearchNoBrandMatch({
   sourceHref: string;
 }) {
   const wider = reading.wider ?? [];
-  const forVehicle = vehicleLabel ? ` for ${vehicleLabel}` : "";
+  const lang = await getLang();
+  const t = translator(lang);
+  const brand = reading.label;
   return (
     <EmptyState heading="h2"
       variant="page"
       icon={<SearchIcon />}
       title={
         reading.part
-          ? `No “${reading.part}” listed under ${reading.label}${forVehicle}`
-          : `No ${reading.label} parts listed${forVehicle}`
+          ? vehicleLabel
+            ? t("listing.noBrandPartVehicle", { part: reading.part, brand, vehicle: vehicleLabel })
+            : t("listing.noBrandPart", { part: reading.part, brand })
+          : vehicleLabel
+            ? t("listing.noBrandPartsVehicle", { brand, vehicle: vehicleLabel })
+            : t("listing.noBrandParts", { brand })
       }
-      description="No listing has that brand with that part. We do have:"
+      description={t("listing.noBrandHelp")}
     >
       {wider.map((option, index) => (
         <Link
@@ -260,11 +278,11 @@ export function SearchNoBrandMatch({
             variant: index === 0 ? "primary" : "outline",
           })}
         >
-          {option.label} · {partsLabel(option.total)}
+          {option.label} · {partsLabel(option.total, t, lang)}
         </Link>
       ))}
       <Link href={sourceHref} className={buttonClasses({ variant: "outline" })}>
-        Ask us to find it from {reading.label}
+        {t("listing.askFindFromBrand", { brand })}
       </Link>
     </EmptyState>
   );
@@ -275,7 +293,7 @@ export function SearchNoBrandMatch({
  * same part for the make and for any vehicle with their counts. Another
  * vehicle's parts are never shown in their place.
  */
-export function SearchNoVehicleMatch({
+export async function SearchNoVehicleMatch({
   reading,
   params,
   sourceHref,
@@ -285,12 +303,14 @@ export function SearchNoVehicleMatch({
   sourceHref: string;
 }) {
   const wider = reading.wider ?? [];
+  const lang = await getLang();
+  const t = translator(lang);
   return (
     <EmptyState heading="h2"
       variant="page"
       icon={<CarIcon />}
-      title={`No “${reading.text}” listed for ${reading.label}`}
-      description="No listing names this vehicle with that part. We do have:"
+      title={t("listing.noVehiclePart", { part: reading.text, vehicle: reading.label })}
+      description={t("listing.noVehicleHelp")}
     >
       {wider.map((option, index) => (
         <Link
@@ -302,12 +322,12 @@ export function SearchNoVehicleMatch({
           })}
         >
           {option.label === "any vehicle"
-            ? `Any vehicle · ${partsLabel(option.total)}`
-            : `${option.label} · ${partsLabel(option.total)}`}
+            ? `${t("listing.anyVehicle")} · ${partsLabel(option.total, t, lang)}`
+            : `${option.label} · ${partsLabel(option.total, t, lang)}`}
         </Link>
       ))}
       <Link href={sourceHref} className={buttonClasses({ variant: "outline" })}>
-        Ask us to find it for {reading.label}
+        {t("listing.askFindForVehicle", { vehicle: reading.label })}
       </Link>
     </EmptyState>
   );
@@ -319,7 +339,7 @@ export function SearchNoVehicleMatch({
  * so these are searched by default; the buyer should still be able to see only
  * listings in their own words.
  */
-export function SearchAlsoSearched({
+export async function SearchAlsoSearched({
   synonyms,
   off,
   params,
@@ -328,31 +348,32 @@ export function SearchAlsoSearched({
   off: boolean;
   params: SearchParamsShape;
 }) {
+  if (!off && synonyms.length === 0) return null;
+  const t = translator(await getLang());
   if (off) {
     return (
       <p className="text-sm text-graphite-700">
-        Showing only listings that use your exact words.{" "}
+        {t("listing.exactWordsOnly")}{" "}
         <Link
           href={buildHref(params, { synonyms: undefined })}
           rel="nofollow"
           className="text-link"
         >
-          Include other names for the same part
+          {t("listing.includeOtherNames")}
         </Link>
       </p>
     );
   }
-  if (synonyms.length === 0) return null;
   return (
     <p className="text-sm text-graphite-700">
-      Also searched:{" "}
+      {t("listing.alsoSearched")}{" "}
       {synonyms.map((entry, index) => (
         <span key={entry.term}>
           {index > 0 ? "; " : ""}
           <span className="font-semibold text-slate-900">
             {entry.also.slice(0, 4).join(", ")}
           </span>{" "}
-          for “{entry.term}”
+          {t("listing.alsoSearchedFor", { term: entry.term })}
         </span>
       ))}
       .{" "}
@@ -361,7 +382,7 @@ export function SearchAlsoSearched({
         rel="nofollow"
         className="text-link"
       >
-        Use my exact words only
+        {t("listing.useExactWords")}
       </Link>
     </p>
   );
@@ -373,7 +394,7 @@ export function SearchAlsoSearched({
  * never appear together) and offers the closest shorter searches, each with
  * the number of parts it finds, so the buyer chooses what to give up.
  */
-export function SearchNoMatch({
+export async function SearchNoMatch({
   typed,
   relaxation,
   params,
@@ -387,31 +408,33 @@ export function SearchNoMatch({
   const { unknownTerms, alternatives } = relaxation;
   const withoutVehicle = relaxation.withoutVehicle ?? 0;
   const withoutFilters = relaxation.withoutFilters ?? 0;
+  const lang = await getLang();
+  const t = translator(lang);
 
   // When the same words do match outside the vehicle or the filters, that is
   // the reason, and saying "the words never appear together" would be wrong.
   const reason =
     withoutVehicle > 0
-      ? "No listing that names your vehicle matches. Many listings don't name vehicles, so look in all parts too."
+      ? t("listing.noMatchReasonVehicle")
       : withoutFilters > 0
-        ? "Nothing matches inside your current filters."
+        ? t("listing.noMatchReasonFilters")
         : unknownTerms.length
-          ? `No listing mentions ${quoteList(unknownTerms)}.`
+          ? t("listing.noListingMentions", { words: quoteList(unknownTerms, t) })
           : alternatives.length
-            ? "Each word appears in listings, but no listing has all of them together."
-            : "No listing has these words together.";
+            ? t("listing.noMatchReasonTogether")
+            : t("listing.noMatchReasonWords");
   const nextStep =
     withoutVehicle > 0 || withoutFilters > 0
       ? ""
       : alternatives.length > 0
-        ? " Try a closer search, or ask us to find it."
-        : " Check the spelling, try the number on the part, or ask us to find it.";
+        ? ` ${t("listing.noMatchNextCloser")}`
+        : ` ${t("listing.noMatchNextSpelling")}`;
 
   return (
     <EmptyState heading="h2"
       variant="page"
       icon={inVehicleMode ? <CarIcon /> : <SearchIcon />}
-      title={`No listing matches “${typed}”`}
+      title={t("listing.noMatchTitle", { typed })}
       description={`${reason}${nextStep}`}
     >
       {withoutVehicle > 0 && (
@@ -420,7 +443,7 @@ export function SearchNoMatch({
           rel="nofollow"
           className={buttonClasses()}
         >
-          Show {partsLabel(withoutVehicle)} without your vehicle
+          {t(withoutVehicle === 1 ? "listing.showWithoutVehicleOne" : "listing.showWithoutVehicleMany", { n: countText(withoutVehicle, lang) })}
         </Link>
       )}
       {withoutFilters > 0 && (
@@ -439,13 +462,13 @@ export function SearchNoMatch({
             variant: withoutVehicle > 0 ? "outline" : "primary",
           })}
         >
-          Show {partsLabel(withoutFilters)} without filters
+          {t(withoutFilters === 1 ? "listing.showWithoutFiltersOne" : "listing.showWithoutFiltersMany", { n: countText(withoutFilters, lang) })}
         </Link>
       )}
       {alternatives.length > 0 && (
         <div className="flex w-full flex-col items-center gap-2">
           <p className="text-sm text-graphite-700">
-            Closest searches
+            {t("listing.closestSearches")}
           </p>
           <ul className="flex flex-wrap items-center justify-center gap-2">
             {alternatives.map((alternative) => (
@@ -455,7 +478,7 @@ export function SearchNoMatch({
                   rel="nofollow"
                   className={buttonClasses({ variant: "outline" })}
                 >
-                  “{alternative.query}” · {partsLabel(alternative.total)}
+                  “{alternative.query}” · {partsLabel(alternative.total, t, lang)}
                 </Link>
               </li>
             ))}
@@ -466,11 +489,11 @@ export function SearchNoMatch({
         href={`/support?category=GENERAL&subject=${encodeURIComponent(`Please find: ${typed}`)}`}
         className={buttonClasses({ variant: "outline" })}
       >
-        Ask us to find “{typed}”
+        {t("listing.askFindTyped", { typed })}
       </Link>
       <AlertButton query={typed} />
       <Link href="/search" className={buttonClasses({ variant: "outline" })}>
-        Browse all parts
+        {t("listing.browseAllParts")}
       </Link>
     </EmptyState>
   );

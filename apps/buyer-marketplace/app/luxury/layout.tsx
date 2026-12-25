@@ -1,4 +1,5 @@
 import localFont from "next/font/local";
+import { EnglishOnly } from "@/components/EnglishOnly";
 
 /**
  * The root layout exposes Inter at 400–800. This page's type is light
@@ -16,5 +17,5 @@ const lux = localFont({
 });
 
 export default function LuxuryLayout({ children }: { children: React.ReactNode }) {
-  return <div className={lux.variable}>{children}</div>;
+  return <EnglishOnly><div className={lux.variable}>{children}</div></EnglishOnly>;
 }

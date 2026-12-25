@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { buttonClasses } from "@repo/ui/button";
+import { getT } from "@/lib/i18n/server";
 
-export default function MessagesPage() {
+export default async function MessagesPage() {
+  const t = await getT();
   return (
     <>
-      <h1 className="page-title">Messages</h1>
-      <p className="mt-2 max-w-[52ch] text-graphite-700">We answer by email, so our replies are in your inbox and not on this page.</p>
-      <Link href="/support" className={`${buttonClasses()} mt-5`}>Write to us</Link>
+      <h1 className="page-title">{t("account.messagesTitle")}</h1>
+      <p className="mt-2 max-w-[52ch] text-graphite-700">{t("account.messagesIntro")}</p>
+      <Link href="/support" className={`${buttonClasses()} mt-5`}>{t("account.writeToUs")}</Link>
     </>
   );
 }

@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { API_BASE_URL } from "@/lib/api";
+import { useT } from "@/lib/i18n/client";
 
 const TOKEN_KEY = "pb360_access_token";
 
@@ -55,7 +56,7 @@ export type PhoneCodeSent = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-async function parseError(res: Response): Promise<string> {
+async function parseError(res: Response, fallback: string): Promise<string> {
   try {
     const data = await res.json();
     if (typeof data.message === "string") return data.message;
@@ -63,13 +64,14 @@ async function parseError(res: Response): Promise<string> {
   } catch {
     /* ignore */
   }
-  return "Request failed. Please try again.";
+  return fallback;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const t = useT();
 
   const persist = useCallback(
     (nextToken: string | null, nextUser: AuthUser | null) => {
@@ -129,7 +131,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ),
         },
       );
-      if (!res.ok) throw new Error(await parseError(res));
+      if (!res.ok) throw new Error(await parseError(res, t("account.requestFailed")));
       const data = (await res.json()) as {
         user: AuthUser;
         accessToken: string;
@@ -137,7 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       persist(data.accessToken, data.user);
       return data.user;
     },
-    [persist],
+    [persist, t],
   );
 
   const createCheckoutAccount = useCallback(
@@ -157,7 +159,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           body: JSON.stringify({ password }),
         },
       );
-      if (!res.ok) throw new Error(await parseError(res));
+      if (!res.ok) throw new Error(await parseError(res, t("account.requestFailed")));
       const data = (await res.json()) as {
         user?: AuthUser;
         accessToken?: string;
@@ -168,7 +170,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       return null;
     },
-    [persist],
+    [persist, t],
   );
 
   const register = useCallback(
@@ -178,7 +180,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       });
-      if (!res.ok) throw new Error(await parseError(res));
+      if (!res.ok) throw new Error(await parseError(res, t("account.requestFailed")));
       const data = (await res.json()) as {
         user: AuthUser;
         accessToken: string;
@@ -186,7 +188,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       persist(data.accessToken, data.user);
       return data.user;
     },
-    [persist],
+    [persist, t],
   );
 
   const requestPhoneCode = useCallback(async (phone: string) => {
@@ -195,9 +197,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ phone }),
     });
-    if (!res.ok) throw new Error(await parseError(res));
+    if (!res.ok) throw new Error(await parseError(res, t("account.requestFailed")));
     return (await res.json()) as PhoneCodeSent;
-  }, []);
+  }, [t]);
 
   const verifyPhoneCode = useCallback(
     async (challengeId: string, code: string) => {
@@ -206,12 +208,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ challengeId, code }),
       });
-      if (!res.ok) throw new Error(await parseError(res));
+      if (!res.ok) throw new Error(await parseError(res, t("account.requestFailed")));
       const data = (await res.json()) as { user: AuthUser; accessToken: string };
       persist(data.accessToken, data.user);
       return data.user;
     },
-    [persist],
+    [persist, t],
   );
 
   const logout = useCallback(() => persist(null, null), [persist]);

@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { CameraIcon } from "@repo/ui/icons";
+import { useT } from "@/lib/i18n/client";
 import { lightPhoto, originalPhoto, type ImageSize } from "@/lib/listing-image";
 
 interface PartImageProps {
@@ -55,6 +56,7 @@ export function PartImage({
   imageSize,
   onSettled,
 }: PartImageProps) {
+  const t = useT();
   const size = resolveEbaySize(priority, imageSize, sizes);
   const light = src ? lightPhoto(src, size) : null;
   // The lighter file first, then the seller's own, then the placeholder.
@@ -78,11 +80,11 @@ export function PartImage({
       <div
         className={`flex flex-col items-center justify-center gap-1.5 bg-slate-100 text-slate-300 ${fill ? "absolute inset-0 h-full w-full" : ""} ${className ?? ""}`}
         role={alt ? "img" : undefined}
-        aria-label={alt ? `No photo available for ${alt}` : undefined}
+        aria-label={alt ? t("part.noPhotoFor", { name: alt }) : undefined}
         aria-hidden={alt ? undefined : true}
       >
         <CameraIcon className={thumbnail ? "h-6 w-6" : "h-10 w-10"} />
-        {!thumbnail && <span className="text-xs font-medium text-graphite-600">No photo</span>}
+        {!thumbnail && <span className="text-xs font-medium text-graphite-600">{t("part.noPhoto")}</span>}
       </div>
     );
   }

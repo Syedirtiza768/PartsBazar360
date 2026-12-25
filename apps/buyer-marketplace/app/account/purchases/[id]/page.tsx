@@ -20,6 +20,7 @@ import {
 import { formatPrice } from "@/lib/format";
 import { API_BASE_URL } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useLang, useT } from "@/lib/i18n/client";
 import { loadCheckoutToken } from "@/lib/checkout-session";
 import { buyerPaymentStatus } from "@/lib/payment-options";
 
@@ -40,6 +41,8 @@ function safeTrackingUrl(value?: string | null) {
 }
 
 export default function PurchaseDetailsPage() {
+  const t = useT();
+  const lang = useLang();
   const params = useParams<{ id: string }>();
   const { isAuthenticated, authHeaders, ready } = useAuth();
   const [order, setOrder] = useState<StoredOrder | null | undefined>(undefined);
@@ -98,16 +101,16 @@ export default function PurchaseDetailsPage() {
   }, [params.id, ready, isAuthenticated, authHeaders]);
 
   if (order === undefined || (order === null && looking)) {
-    return <div role="status" aria-label="Opening your order"><Skeleton className="h-9 w-56" /><Skeleton className="mt-5 h-64 w-full rounded-xl" /></div>;
+    return <div role="status" aria-label={t("account.orderOpening")}><Skeleton className="h-9 w-56" /><Skeleton className="mt-5 h-64 w-full rounded-xl" /></div>;
   }
   if (!order) {
     return (
       <>
-        <h1 className="page-title">We can&apos;t show this order here</h1>
-        <p className="mt-2 max-w-[54ch] text-graphite-700">Open it on the device you ordered from, or sign in to the account you used.</p>
+        <h1 className="page-title">{t("account.orderHiddenTitle")}</h1>
+        <p className="mt-2 max-w-[54ch] text-graphite-700">{t("account.orderHiddenIntro")}</p>
         <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2">
-          {!isAuthenticated && <Link href="/login?next=/account/purchases" className={buttonClasses()}>Sign in</Link>}
-          <Link href="/support?category=ORDER_ISSUE" className="text-link inline-flex min-h-touch items-center">Ask us about it</Link>
+          {!isAuthenticated && <Link href="/login?next=/account/purchases" className={buttonClasses()}>{t("common.signIn")}</Link>}
+          <Link href="/support?category=ORDER_ISSUE" className="text-link inline-flex min-h-touch items-center">{t("account.orderAskUs")}</Link>
         </div>
       </>
     );
@@ -115,6 +118,7 @@ export default function PurchaseDetailsPage() {
 
   const breakdown = orderMoneyBreakdown(order);
   const number = order.orderNumber;
+  // The subject goes on the ticket our staff read, so it stays in English.
   const about = (category: string, subject: string) =>
     `/support?orderId=${encodeURIComponent(order.id)}&category=${category}&subject=${encodeURIComponent(number ? `${subject} ${number}` : subject)}`;
   const several = order.sellerOrders.length > 1;
@@ -124,30 +128,30 @@ export default function PurchaseDetailsPage() {
 
   return (
     <>
-      <p><Link href="/account/purchases" className="text-link inline-flex min-h-touch items-center">All orders</Link></p>
-      <h1 className="page-title">{number ? <>Order <span className="part-number ltr-isolate break-anywhere">{number}</span></> : "Your order"}</h1>
-      <p className="mt-1 text-lg text-graphite-800">{orderDate(order.createdAt)}, {paymentLabel(order).toLowerCase()}</p>
+      <p><Link href="/account/purchases" className="text-link inline-flex min-h-touch items-center">{t("account.allOrders")}</Link></p>
+      <h1 className="page-title">{number ? <>{t("account.orderWord")} <span className="part-number ltr-isolate break-anywhere">{number}</span></> : t("account.yourOrder")}</h1>
+      <p className="mt-1 text-lg text-graphite-800">{t("account.dateAndStatus", { date: orderDate(order.createdAt, lang), status: paymentLabel(order, t).toLowerCase() })}</p>
 
       <div className="mt-5 grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-4">
           <section aria-labelledby="delivery" className="panel">
-            <h2 id="delivery" className="px-4 pt-4 text-lg font-semibold sm:px-5">Delivery</h2>
+            <h2 id="delivery" className="px-4 pt-4 text-lg font-semibold sm:px-5">{t("common.delivery")}</h2>
             <ul className="divide-y divide-slate-200">
               {order.sellerOrders.map((shipment, index) => {
                 const url = safeTrackingUrl(shipment.trackingUrl);
-                const state = shipmentLabel(shipment.status);
+                const state = shipmentLabel(shipment.status, t);
                 return (
                   <li key={shipment.id || index} className="px-4 py-4 sm:px-5">
-                    <p className="font-semibold text-graphite-950">{[several && `Shipment ${index + 1}`, state].filter(Boolean).join(": ") || "Waiting for news"}</p>
-                    {!live && <p className="mt-1 text-graphite-700">From the last time this device checked. {isAuthenticated ? "We can't reach the order right now." : "Sign in to see the latest."}</p>}
+                    <p className="font-semibold text-graphite-950">{[several && t("account.shipmentN", { n: index + 1 }), state].filter(Boolean).join(": ") || t("account.shipmentWaiting")}</p>
+                    {!live && <p className="mt-1 text-graphite-700">{t("account.orderStale")} {isAuthenticated ? t("account.orderUnreachable") : t("account.orderSignInLatest")}</p>}
                     {shipment.trackingNumber ? (
                       <p className="mt-1 flex flex-wrap items-center gap-x-4">
-                        <span>{shipment.carrier ?? "Tracking number"}</span>
+                        <span>{shipment.carrier ?? t("account.trackingNumber")}</span>
                         <CopyNumber value={shipment.trackingNumber} />
-                        {url && <a href={url} target="_blank" rel="noopener noreferrer" className="text-link inline-flex min-h-touch items-center">Track it<span className="sr-only"> (opens in a new tab)</span></a>}
+                        {url && <a href={url} target="_blank" rel="noopener noreferrer" className="text-link inline-flex min-h-touch items-center">{t("account.trackIt")}<span className="sr-only">{" "}{t("common.opensInNewTab")}</span></a>}
                       </p>
                     ) : shipment.status === "DELIVERED" || shipment.status === "CANCELLED" || !live ? null : (
-                      <p className="mt-1 text-graphite-700">The tracking number shows here once it ships.</p>
+                      <p className="mt-1 text-graphite-700">{t("account.trackingLater")}</p>
                     )}
                   </li>
                 );
@@ -156,10 +160,10 @@ export default function PurchaseDetailsPage() {
           </section>
 
           <section aria-labelledby="parts" className="panel">
-            <h2 id="parts" className="px-4 pt-4 text-lg font-semibold sm:px-5">Parts</h2>
+            <h2 id="parts" className="px-4 pt-4 text-lg font-semibold sm:px-5">{t("account.parts")}</h2>
             <ul className="divide-y divide-slate-200">
               {order.items.map((item) => {
-                const view = cartLineView(item);
+                const view = cartLineView(item, t);
                 const part = item.sellerOffer.canonicalPart;
                 return (
                   <li key={item.id} className="grid grid-cols-[4rem_minmax(0,1fr)] gap-4 px-4 py-4 sm:px-5">
@@ -187,17 +191,17 @@ export default function PurchaseDetailsPage() {
 
         <aside className="space-y-4">
           <div className="panel p-4 sm:p-5">
-            <h2 className="text-lg font-semibold">{order.paymentStatus === "CASH_ON_DELIVERY" ? "To pay in cash" : "Total"}</h2>
+            <h2 className="text-lg font-semibold">{order.paymentStatus === "CASH_ON_DELIVERY" ? t("account.toPayInCash") : t("common.total")}</h2>
             <dl className="mt-3 space-y-2">
-              <div className="flex justify-between gap-4"><dt>Parts</dt><dd className="price">{formatPrice(breakdown.itemsSubtotal, order.currency)}</dd></div>
-              <div className="flex justify-between gap-4"><dt>Delivery</dt><dd className="price">{formatPrice(breakdown.shippingTotal, order.currency)}</dd></div>
-              {discount > 0 && <div className="flex justify-between gap-4"><dt>Discount code</dt><dd className="price">−{formatPrice(discount, order.currency)}</dd></div>}
-              <div className="flex justify-between gap-4 border-t border-slate-200 pt-3 text-lg font-semibold"><dt>Total</dt><dd className="price">{formatPrice(breakdown.totalAmount, order.currency)}</dd></div>
+              <div className="flex justify-between gap-4"><dt>{t("account.parts")}</dt><dd className="price">{formatPrice(breakdown.itemsSubtotal, order.currency)}</dd></div>
+              <div className="flex justify-between gap-4"><dt>{t("common.delivery")}</dt><dd className="price">{formatPrice(breakdown.shippingTotal, order.currency)}</dd></div>
+              {discount > 0 && <div className="flex justify-between gap-4"><dt>{t("account.discountCode")}</dt><dd className="price">−{formatPrice(discount, order.currency)}</dd></div>}
+              <div className="flex justify-between gap-4 border-t border-slate-200 pt-3 text-lg font-semibold"><dt>{t("common.total")}</dt><dd className="price">{formatPrice(breakdown.totalAmount, order.currency)}</dd></div>
             </dl>
           </div>
           {address?.line1 && (
             <div className="panel p-4 sm:p-5">
-              <h2 className="text-lg font-semibold">Delivery address</h2>
+              <h2 className="text-lg font-semibold">{t("account.deliveryAddress")}</h2>
               <address className="mt-2 break-words not-italic">
                 {address.name}<br />
                 {[address.line1, address.line2].filter(Boolean).join(", ")}<br />
@@ -207,8 +211,8 @@ export default function PurchaseDetailsPage() {
           )}
           <OrderDocument orderNumber={order.orderNumber} />
           <p className="flex flex-wrap gap-x-6 print:hidden">
-            <Link href={about("ORDER_ISSUE", "Question about order")} className="text-link inline-flex min-h-touch items-center">Ask about this order</Link>
-            <Link href={about("RETURNS", "Return for order")} className="text-link inline-flex min-h-touch items-center">Return a part</Link>
+            <Link href={about("ORDER_ISSUE", "Question about order")} className="text-link inline-flex min-h-touch items-center">{t("account.orderAsk")}</Link>
+            <Link href={about("RETURNS", "Return for order")} className="text-link inline-flex min-h-touch items-center">{t("account.returnAPart")}</Link>
           </p>
         </aside>
       </div>

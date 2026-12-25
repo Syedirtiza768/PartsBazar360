@@ -1,4 +1,5 @@
 import type { FitmentState } from "./fitment";
+import { translator, type T } from "./i18n";
 
 export type PurchaseShippingStatus =
   | "CHECKING"
@@ -48,15 +49,16 @@ export function selectPurchaseActionPolicy(input: {
   garageHref: string;
   alternativesHref: string;
   freightQuoteHref: string;
-}): PurchaseActionPolicy {
+}, t: T = translator("en")): PurchaseActionPolicy {
   if (input.offerProblem) {
     const sold = input.offerProblem === "SOLD_OUT";
+    const label = sold ? t("part.findAnother") : t("part.askCheckListing");
     return {
       canPurchase: false,
       requiresFitmentAcknowledgment: false,
-      addLabel: sold ? "Find another one" : "Ask us to check this listing",
-      buyLabel: sold ? "Find another one" : "Ask us to check this listing",
-      blockedLabel: sold ? "Find another one" : "Ask us to check this listing",
+      addLabel: label,
+      buyLabel: label,
+      blockedLabel: label,
       blockedHref: sold ? input.alternativesHref : input.askHref,
       buyHref: null,
       note: null,
@@ -68,9 +70,9 @@ export function selectPurchaseActionPolicy(input: {
     input.shipping === "REVIEW"
   ) {
     const copy: Record<BlockingShippingStatus, string> = {
-      UNAVAILABLE: "No delivery to this country",
-      FREIGHT_QUOTE: "Get a delivery quote",
-      REVIEW: "Get a delivery quote",
+      UNAVAILABLE: t("part.noDeliveryToCountry"),
+      FREIGHT_QUOTE: t("part.getDeliveryQuote"),
+      REVIEW: t("part.getDeliveryQuote"),
     };
     const quoteable = input.shipping !== "UNAVAILABLE";
     return {
@@ -87,8 +89,8 @@ export function selectPurchaseActionPolicy(input: {
 
   const buyable = {
     canPurchase: true,
-    addLabel: "Add to cart",
-    buyLabel: "Buy now",
+    addLabel: t("common.addToCart"),
+    buyLabel: t("part.buyNow"),
     blockedLabel: null,
     blockedHref: null,
     buyHref: null,
@@ -98,9 +100,9 @@ export function selectPurchaseActionPolicy(input: {
     return {
       canPurchase: false,
       requiresFitmentAcknowledgment: false,
-      addLabel: "Find one that fits",
-      buyLabel: "Find one that fits",
-      blockedLabel: "Find one that fits",
+      addLabel: t("part.findOneThatFits"),
+      buyLabel: t("part.findOneThatFits"),
+      blockedLabel: t("part.findOneThatFits"),
       blockedHref: input.alternativesHref,
       buyHref: null,
       note: null,
@@ -124,6 +126,6 @@ export function selectPurchaseActionPolicy(input: {
     requiresFitmentAcknowledgment: true,
     note: input.hasSelectedVehicle || input.hasExactIdentifier
       ? null
-      : "This listing has no part number. Ask us to check it before you order.",
+      : t("part.noNumberNote"),
   };
 }

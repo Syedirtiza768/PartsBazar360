@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { useT } from "@/lib/i18n/client";
 import { partName } from "@/lib/part-view";
 import { partHref } from "@/lib/seo";
 import { PartImage } from "./PartImage";
@@ -17,6 +18,7 @@ import { lowestOfferPrice, offerCurrency } from "@/lib/format";
  * are pruned without blocking first paint.
  */
 export function RecentlyViewed({ excludeId }: { excludeId?: string }) {
+  const t = useT();
   const [items, setItems] = useState<RecentPart[] | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
 
@@ -113,7 +115,7 @@ export function RecentlyViewed({ excludeId }: { excludeId?: string }) {
 
   return (
     <section ref={sectionRef} aria-labelledby="recently-viewed-heading">
-      <h2 id="recently-viewed-heading" className="section-title">Recently viewed</h2>
+      <h2 id="recently-viewed-heading" className="section-title">{t("part.recentlyViewed")}</h2>
       <ul className="scroll-rail mt-3 items-stretch gap-3 pb-2">
         {items.map((item) => (
           <li key={item.id} className="w-40 shrink-0">
@@ -122,7 +124,7 @@ export function RecentlyViewed({ excludeId }: { excludeId?: string }) {
                 <PartImage src={item.image} alt="" className="object-contain p-2 mix-blend-multiply" imageSize={300} />
               </span>
               <span className="flex flex-1 flex-col p-3">
-                <span className="line-clamp-2 break-words text-sm font-medium text-graphite-950 group-hover:text-brand-700" dir="auto">{partName(item)}</span>
+                <span className="line-clamp-2 break-words text-sm font-medium text-graphite-950 group-hover:text-brand-700" dir="auto">{partName(item, t)}</span>
                 {item.price != null && <Price amount={item.price} currency={item.currency} size="sm" className="mt-auto pt-1.5" />}
               </span>
             </Link>

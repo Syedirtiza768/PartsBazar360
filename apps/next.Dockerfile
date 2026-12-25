@@ -21,6 +21,12 @@ ARG SITE_URL=https://partsbazar360.com/buyer
 ENV SITE_URL=${SITE_URL}
 ARG NEXT_PUBLIC_CHECKOUT_OTP_BYPASS=0
 ENV NEXT_PUBLIC_CHECKOUT_OTP_BYPASS=${NEXT_PUBLIC_CHECKOUT_OTP_BYPASS}
+# Buyer storefront only. Arabic stays off until its wording has been reviewed;
+# the install link and offline page are on unless switched off.
+ARG NEXT_PUBLIC_ARABIC=0
+ENV NEXT_PUBLIC_ARABIC=${NEXT_PUBLIC_ARABIC}
+ARG NEXT_PUBLIC_APP_INSTALL=1
+ENV NEXT_PUBLIC_APP_INSTALL=${NEXT_PUBLIC_APP_INSTALL}
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1

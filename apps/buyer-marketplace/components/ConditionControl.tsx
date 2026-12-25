@@ -9,6 +9,8 @@ import {
   type ConditionPreference,
 } from "@repo/catalog-contracts";
 import { API_BASE_URL } from "@/lib/api";
+import { numberLocale, type MessageKey } from "@/lib/i18n";
+import { useLang, useT } from "@/lib/i18n/client";
 import {
   conditionLabel,
   csvList,
@@ -16,10 +18,10 @@ import {
 } from "@/lib/filter-params";
 import { useConditionPreference } from "@/lib/condition-context";
 
-const OPTIONS: Array<{ value: ConditionPreference | null; label: string }> = [
-  { value: null, label: "All" },
-  { value: "NEW", label: "New" },
-  { value: "USED", label: "Used" },
+const OPTIONS: Array<{ value: ConditionPreference | null; label: MessageKey }> = [
+  { value: null, label: "part.conditionAll" },
+  { value: "NEW", label: "common.new" },
+  { value: "USED", label: "common.used" },
 ];
 
 /**
@@ -30,12 +32,13 @@ const OPTIONS: Array<{ value: ConditionPreference | null; label: string }> = [
  * next listing opens with.
  */
 export function ConditionControl({ className }: { className?: string }) {
+  const t = useT();
   const { controlValue, choose, pending } = useConditionPreference();
 
   return (
     <div
       role="group"
-      aria-label="Part condition"
+      aria-label={t("part.partCondition")}
       aria-busy={pending || undefined}
       className={cn("flex shrink-0 items-stretch", className)}
     >
@@ -54,7 +57,7 @@ export function ConditionControl({ className }: { className?: string }) {
                 : "text-graphite-600 hover:text-graphite-950",
             )}
           >
-            {option.label}
+            {t(option.label)}
           </button>
         );
       })}
@@ -82,6 +85,7 @@ export function ConditionListingSync({
   applicable: boolean;
   className?: string;
 }) {
+  const t = useT();
   const {
     preference,
     ready,
@@ -136,20 +140,19 @@ export function ConditionListingSync({
 
   const urlHasCondition = csvList(params.condition).length > 0;
   if (!ready || !preference || urlHasCondition) return null;
-  const label = conditionLabel(preference);
+  const label = conditionLabel(preference, t);
 
   if (!applicable) {
     return (
       <p className={cn("text-sm text-graphite-600", className)}>
-        Every condition is listed for a part-number search. Your “{label}”
-        choice is not applied here.
+        {t("part.conditionNotApplied", { condition: label })}
       </p>
     );
   }
   if (pending) {
     return (
       <p role="status" className={cn("text-sm text-graphite-600", className)}>
-        Showing {label.toLowerCase()} parts only, as you chose…
+        {t("part.showingConditionOnly", { condition: label.toLowerCase() })}
       </p>
     );
   }
@@ -175,6 +178,8 @@ export function AllConditionsLink({
   condition: string | undefined;
   className?: string;
 }) {
+  const t = useT();
+  const lang = useLang();
   const [count, setCount] = useState<number | null>(null);
   const query = JSON.stringify(countParams);
 
@@ -207,9 +212,10 @@ export function AllConditionsLink({
   }, [query]);
 
   const chosen = csvList(condition).map((value) =>
-    conditionLabel(value).toLowerCase(),
+    conditionLabel(value, t).toLowerCase(),
   );
   if (chosen.length === 0 || !count) return null;
+  const counted = lang === "ar" ? count.toLocaleString(numberLocale(lang)) : count.toLocaleString();
 
   return (
     <div
@@ -219,16 +225,15 @@ export function AllConditionsLink({
       )}
     >
       <p className="text-graphite-800">
-        Nothing here is listed as {chosen.join(" or ")}.{" "}
-        {count.toLocaleString()} {count === 1 ? "part is" : "parts are"} listed
-        in other conditions.
+        {t("part.nothingListedAs", { conditions: chosen.join(t("part.joinOr")) })}{" "}
+        {t(count === 1 ? "part.otherConditionsOne" : "part.otherConditionsMany", { count: counted })}
       </p>
       <Link
         href={href}
         rel="nofollow"
         className="text-link inline-flex min-h-touch items-center"
       >
-        Show all conditions
+        {t("part.showAllConditions")}
       </Link>
     </div>
   );
