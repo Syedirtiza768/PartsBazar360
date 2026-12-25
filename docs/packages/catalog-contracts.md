@@ -49,6 +49,14 @@ mis-encoded or spelled "Fuer", so it no longer reaches the title, description, b
 text or structured data. It is dropped rather than translated because the brand it points at is
 moved to the front of the name. A "für" inside a title is left alone, and so is the slug.
 
+**The condition a page states** (2026-12-25). `partCondition(part)` in `src/seo/indexability.ts`
+decides the one condition word the description and structured data may use. It asks the offers a
+buyer can act on: if they agree, that condition; if a new and a used offer share the part, nothing;
+if nothing is on sale, the same over every offer; only with no offer to ask does it read the part
+row's `qualityTier`. The part row defaults to USED, and a one-off load on 2026-12-06 left about
+3,000 new parts at that default, so their pages told search engines "used condition" beside an
+offer marked new. Each offer's own `itemCondition` was already taken from the offer.
+
 **Note on tests:** `apps/api`'s jest maps `@repo/catalog-contracts` to this
 package's **source**, not `dist/`. Before that mapping existed, a spec was
 silently passing against a stale build.

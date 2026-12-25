@@ -20,6 +20,7 @@ import {
   imageAlt,
   isCatalogHidden,
   isMeaningfulBrand,
+  partCondition,
   partH1,
   partImages,
   partTitle,
@@ -1091,6 +1092,88 @@ describe('a leading German "Für" in a supplier title', () => {
     ).toMatch(/Furniture/);
     expect(partH1(makePart({ title: 'Fuel Pump for Toyota Corolla' }))).toMatch(
       /Fuel Pump/,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The condition a page states comes from the offers, not from the part row.
+// ---------------------------------------------------------------------------
+describe('the condition a page states', () => {
+  const offer = (condition: string, extra: Record<string, unknown> = {}) => ({
+    price: 188.29,
+    currency: 'AED',
+    condition,
+    inStock: true,
+    ...extra,
+  });
+  /** Everything the page says about the part to a search engine. */
+  const published = (part: SeoPartInput) => {
+    const doc = buildPartSeoDocument(part);
+    return `${doc.description} | ${JSON.stringify(doc.structuredData)}`;
+  };
+
+  it('follows the offer when the part row was left at its default', () => {
+    // A load that sets the offer and leaves the part row alone: the row
+    // defaults to USED while the stock is new.
+    const part = makePart({
+      description: null,
+      qualityTier: 'USED',
+      offers: [offer('NEW')],
+    });
+
+    expect(partCondition(part)).toBe('NEW');
+    expect(published(part)).toContain('new condition');
+    expect(published(part)).toContain('"name":"Condition","value":"New"');
+    expect(published(part)).toContain('schema.org/NewCondition');
+    expect(published(part)).not.toMatch(/used condition|UsedCondition|"Used"/);
+  });
+
+  it('says nothing when a new and a used offer share the part', () => {
+    const part = makePart({
+      description: null,
+      qualityTier: 'USED',
+      offers: [offer('NEW'), offer('USED', { price: 90 })],
+    });
+
+    expect(partCondition(part)).toBe('');
+    expect(published(part)).not.toMatch(/\b(new|used) condition/);
+    expect(published(part)).not.toContain('"name":"Condition"');
+  });
+
+  it('ignores an offer that cannot be bought while another can', () => {
+    const part = makePart({
+      qualityTier: 'USED',
+      offers: [offer('NEW'), offer('USED', { inStock: false })],
+    });
+    expect(partCondition(part)).toBe('NEW');
+  });
+
+  it('still uses the offers when nothing is on sale', () => {
+    const part = makePart({
+      qualityTier: 'USED',
+      offers: [offer('NEW', { inStock: false })],
+    });
+    expect(partCondition(part)).toBe('NEW');
+  });
+
+  it('reads the quality tier of an offer that has no condition', () => {
+    const part = makePart({
+      qualityTier: 'USED',
+      offers: [{ price: 10, currency: 'AED', qualityTier: 'Refurbished' }],
+    });
+    expect(partCondition(part)).toBe('REFURBISHED');
+  });
+
+  it('falls back to the part row when there is no offer to ask', () => {
+    expect(partCondition(makePart({ offers: [] }))).toBe('USED');
+    expect(partCondition(makePart({ qualityTier: null, offers: [] }))).toBe('');
+  });
+
+  it('leaves a part whose row and offers agree as it was', () => {
+    expect(partCondition(makePart())).toBe('USED');
+    expect(published(makePart({ description: null }))).toContain(
+      'used condition',
     );
   });
 });

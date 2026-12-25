@@ -14,7 +14,11 @@
  */
 
 import { seoConfig } from './config';
-import { availabilityFor, purchasableOffers } from './indexability';
+import {
+  availabilityFor,
+  partCondition,
+  purchasableOffers,
+} from './indexability';
 import { primaryPartNumber } from './slug';
 import {
   humanizeToken,
@@ -134,7 +138,7 @@ export function offersJsonLd(
       '@type': 'Offer',
       url: canonical,
       availability,
-      itemCondition: conditionUrl(part.qualityTier),
+      itemCondition: conditionUrl(partCondition(part)),
     });
   }
 
@@ -226,7 +230,7 @@ export function specificationProperties(
   const named: Array<[string, unknown]> = [
     ['Part type', part.partType && humanizeToken(part.partType)],
     ['Part source', part.partSource && humanizeToken(part.partSource)],
-    ['Condition', part.qualityTier && humanizeToken(part.qualityTier)],
+    ['Condition', humanizeToken(partCondition(part))],
     ['Position', part.position],
     ['Vehicle system', part.vehicleSystem],
     ['Material', part.material],
@@ -323,7 +327,7 @@ export function productJsonLd(
     category: text(part.category) || undefined,
     image: images.map((image) => image.url),
     material: text(part.material) || undefined,
-    itemCondition: conditionUrl(part.qualityTier),
+    itemCondition: conditionUrl(partCondition(part)),
     identifier: alternateNumbers.length ? alternateNumbers : undefined,
     isAccessoryOrSparePartFor: vehicles.length ? vehicles : undefined,
     additionalProperty: specificationProperties(part),
