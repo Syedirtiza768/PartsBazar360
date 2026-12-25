@@ -50,6 +50,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   { label: "Listings", href: "/listings", icon: PackageIcon, matchPrefix: true },
   { label: "Sellers", href: "/sellers", icon: StoreIcon, matchPrefix: true },
+  { label: "Trade accounts", href: "/trade", icon: StoreIcon, matchPrefix: true },
   { label: "Coupons", href: "/coupons", icon: TagIcon, matchPrefix: true },
   {
     label: "Payment links",

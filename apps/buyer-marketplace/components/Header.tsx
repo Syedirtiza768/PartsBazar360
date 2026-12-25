@@ -72,7 +72,7 @@ export function Header({ categories }: { categories: NavCategory[] }) {
       {/* On a phone the logo row scrolls away and the search field stays. The
           row comes back when a keyboard reaches it, and nothing stays on a
           screen too short to share. */}
-      <header className="sticky -top-[2.625rem] z-header border-b border-slate-200 bg-canvas-raised pt-safe has-[[data-logo-row]_:focus-visible]:top-0 lg:top-0 [@media(max-height:30rem)_and_(max-width:1023px)]:static">
+      <header className="print:hidden sticky -top-[2.625rem] z-header border-b border-slate-200 bg-canvas-raised pt-safe has-[[data-logo-row]_:focus-visible]:top-0 lg:top-0 [@media(max-height:30rem)_and_(max-width:1023px)]:static">
         <div className="mx-auto max-w-wide gutter">
           <div data-logo-row className="flex h-12 items-center gap-1 lg:h-[4.5rem] lg:gap-5">
             <button

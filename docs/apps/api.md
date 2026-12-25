@@ -117,6 +117,24 @@ shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
 
+## 2026-12-25 trade desk
+
+`modules/trade`, three additive tables (migration `20261225130000_trade_desk`).
+
+- **Trade account** (`TradeAccount`, one per user): `GET /trade/account`, `POST /trade/account`
+  (JWT, `BUYER`). Status `PENDING`, `APPROVED` or `REJECTED`. Changing an approved account's
+  company name, licence or tax number sends it back to `PENDING`; changing the city does not.
+  A new or re-opened application emails the admin inbox.
+- **Staff:** `GET /trade/admin/accounts?status=`, `POST /trade/admin/accounts/:id/decision
+  { status, note }` (JWT, `ADMIN`).
+- **Quotes** (`Quote`, `QuoteLine`): `GET /trade/quotes`, `POST /trade/quotes`,
+  `GET /trade/quotes/:id`, `DELETE /trade/quotes/:id`. Up to 50 lines. Each line is matched
+  here, five at a time, by the rule the form shows: the first browse result, unless the
+  search loosened the words or failed. The listing id, its title and the first in-stock
+  offer's price are kept as a record of that day. Nothing reserves stock or holds a price.
+
+Approval changes no price, and there are no trade prices, quantity breaks or credit terms.
+
 ## 2026-12-25 part alerts
 
 `modules/alerts`: `GET /alerts`, `POST /alerts { query }`, `DELETE /alerts/:id` (JWT, role

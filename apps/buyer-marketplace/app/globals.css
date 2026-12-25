@@ -101,3 +101,18 @@ select[class],
 textarea[class] {
   font-size: 1rem;
 }
+
+/* Printing a page (an order, a quote): the page itself. The site header,
+   footer and account menu carry `print:hidden`; floating buttons and sticky
+   bars are fixed and go here. */
+@media print {
+  .fixed {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+  }
+  .panel {
+    break-inside: avoid;
+  }
+}

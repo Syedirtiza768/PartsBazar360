@@ -1,6 +1,6 @@
 # admin-portal
 
-**Last reviewed:** 2026-12-19
+**Last reviewed:** 2026-12-25
 
 Internal admin console. Lives at `apps/admin-portal`, Next.js, dev port 3000 (same caveat as [[seller-portal]] re: port conflicts when running multiple apps locally).
 
@@ -144,3 +144,12 @@ the page polls the job and shows transferred/failed progress while the API
 paces and retries rate-limited RealTrack writes. Seller choices come from the
 admin seller directory; the API remains authoritative for the default ACTIVE
 status and all transfer eligibility checks.
+
+## 2026-12-25 trade accounts
+
+`/trade` ("Trade accounts" in the menu) lists the company details workshops and traders gave
+on the storefront, filtered To review / Approved / Not approved / All, with Approve and Do not
+approve and an optional note the buyer sees. It calls `GET /trade/admin/accounts` and
+`POST /trade/admin/accounts/:id/decision` (see [[api]]). Approving prints the company's name
+and tax number on its order documents; it changes no price.
+

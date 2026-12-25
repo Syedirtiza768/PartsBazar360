@@ -67,6 +67,8 @@ const tickets = [];
 const garages = new Map(); // account email -> saved vehicles
 const savedParts = new Map(); // account email -> [{ partId, savedAt }]
 const alerts = new Map(); // account email -> [{ id, query, createdAt, lastNotifiedAt }]
+const tradeAccounts = new Map(); // account email -> trade account
+const quotes = new Map(); // account email -> [quote]
 /** Requests received per route, so tests can prove "exactly one order". */
 const log = [];
 
@@ -491,6 +493,44 @@ async function answerLocally(req, res, path, url) {
     const user = users.get(email);
     return user ? send(res, 200, { user: user.view }) : fail(res, 401, "Unauthorized");
   }
+  // Trade desk: company details and quotes. Kept here, per account.
+  if (path.startsWith("/trade/")) {
+    const email = String(req.headers.authorization || "").split("preview-token:")[1];
+    if (!users.has(email)) return fail(res, 401, "Unauthorized");
+    if (path === "/trade/account") {
+      if (method === "POST") {
+        const companyName = String(body.companyName ?? "").trim();
+        if (companyName.length < 2) return fail(res, 400, "Enter the company name");
+        tradeAccounts.set(email, { id: tradeAccounts.get(email)?.id ?? randomUUID(), status: "PENDING", reviewNote: null, tradeLicenceNo: null, taxNumber: null, contactName: null, city: null, country: null, ...tradeAccounts.get(email), ...Object.fromEntries(Object.entries(body).map(([key, value]) => [key, String(value ?? "").trim() || null])), companyName });
+      }
+      return send(res, 200, { account: tradeAccounts.get(email) ?? null });
+    }
+    const mine = quotes.get(email) ?? quotes.set(email, []).get(email);
+    const id = path.split("/")[3];
+    if (path === "/trade/quotes" && method === "POST") {
+      const lines = (Array.isArray(body.lines) ? body.lines : []).filter((line) => String(line?.text ?? "").trim());
+      if (!lines.length) return fail(res, 400, "Add at least one part");
+      // The same match the API makes: the first search result, here among the fixtures.
+      const find = (text) => FIXTURE_PARTS.find((part) => [part.manufacturerPartNumber, part.title].some((value) => value && String(value).toLowerCase().includes(text.toLowerCase())));
+      const quote = {
+        id: randomUUID(), number: `Q-PREVIEW-${String(mine.length + 1).padStart(3, "0")}`, createdAt: new Date().toISOString(),
+        reference: body.reference?.trim() || null, vehicle: body.vehicle?.trim() || null, country: body.country || null, note: body.note?.trim() || null,
+        lines: lines.map((line, position) => {
+          const part = find(String(line.text).trim());
+          const offer = part?.offers.find((entry) => entry.inStock !== false);
+          return { id: randomUUID(), position, text: String(line.text).trim(), quantity: Number(line.quantity) || 1, canonicalPartId: part?.id ?? null, matchedTitle: part?.title ?? null, unitPrice: offer?.price ?? null, currency: offer?.currency ?? null };
+        }),
+      };
+      mine.unshift(quote);
+      return send(res, 201, quote);
+    }
+    if (path === "/trade/quotes") return send(res, 200, mine.map(({ lines, ...quote }) => ({ ...quote, lineCount: lines.length, matchedCount: lines.filter((line) => line.canonicalPartId).length })));
+    const at = mine.findIndex((quote) => quote.id === id);
+    if (at < 0) return fail(res, 404, "Quote not found");
+    if (method === "DELETE") { mine.splice(at, 1); return send(res, 200, { removed: true }); }
+    return send(res, 200, mine[at]);
+  }
+
   // "Tell me when one arrives". Kept here; nothing is ever sent.
   if (path === "/alerts" || path.startsWith("/alerts/")) {
     const email = String(req.headers.authorization || "").split("preview-token:")[1];
@@ -694,12 +734,12 @@ createServer(async (req, res) => {
       }
       if (action === "reset" && req.method === "POST") {
         scenario = structuredClone(DEFAULTS);
-        for (const store of [carts, checkouts, orders, users, garages, savedParts, alerts]) store.clear();
+        for (const store of [carts, checkouts, orders, users, garages, savedParts, alerts, tradeAccounts, quotes]) store.clear();
         tickets.length = 0;
         log.length = 0;
         return send(res, 200, { ok: true });
       }
-      return send(res, 200, { scenario, orders: [...orders.values()], tickets, garages: Object.fromEntries(garages), savedParts: Object.fromEntries(savedParts), alerts: Object.fromEntries(alerts), log: log.slice(-300) });
+      return send(res, 200, { scenario, orders: [...orders.values()], tickets, garages: Object.fromEntries(garages), savedParts: Object.fromEntries(savedParts), alerts: Object.fromEntries(alerts), tradeAccounts: Object.fromEntries(tradeAccounts), quotes: Object.fromEntries(quotes), log: log.slice(-300) });
     }
 
     const path = url.pathname.replace(/^\/api/, "").replace(/\/$/, "") || "/";
