@@ -1,6 +1,6 @@
 # api
 
-**Last reviewed:** 2026-12-24
+**Last reviewed:** 2026-12-25
 
 NestJS backend for the whole marketplace. Lives at `apps/api`.
 
@@ -116,6 +116,21 @@ order item's canonical part identity/unit price/quantity, and seller-order
 shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
+
+## 2026-12-25 buyer browse: the "recommended" order
+
+`GET /search/parts?sort=recommended` is the order of a category, brand or vehicle page when
+the buyer has chosen none (`BrowseSort` in `search/opensearch.service.ts`): listings with a
+photo, then newest. When every chosen category is a wear or service category
+(`isServiceCategory` in `@repo/catalog-contracts`, for example Brake Pads, Oil Filters,
+Struts & Shocks) and no condition filter is set, parts with a new offer come first, by a
+nested script sort on `offers.condition`. Used listings stay in the list and in the count.
+With a search term, vehicle scope or brand scope it means Best match. `newest`, `price_asc`
+and `price_desc` are unchanged.
+
+The shared SEO helpers changed with it: `primaryPartNumber` ignores a number field that holds
+a word ("USED"), and `scoreRelated` no longer accepts a shared category alone. Slugs are
+assigned once (`ensureSlug`), so existing page addresses do not change.
 
 ## 2026-12-12 storefront search index v4: builder and rebuild job (code only)
 

@@ -20,6 +20,9 @@ export * from "./part-identity";
 export * from "./query-condition";
 export * from "./condition-preference";
 
+/** Wear and service categories, where new parts are shown first by default. */
+export * from "./service-categories";
+
 export const PART_TYPES = [
   "GENUINE_OEM",
   "OEM_EQUIVALENT",

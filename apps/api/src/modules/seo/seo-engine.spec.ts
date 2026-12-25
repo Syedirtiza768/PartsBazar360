@@ -693,6 +693,7 @@ describe('related products', () => {
           id: 'a',
           slug: 'a',
           category: 'Cameras',
+          makes: ['Toyota'],
           imageUrls: ['https://cdn/a.jpg'],
         },
         {
@@ -706,6 +707,31 @@ describe('related products', () => {
     );
     expect(selected).toHaveLength(1);
     expect(selected[0]!.candidate.id).toBe('a');
+  });
+
+  it('does not call a part related for sharing a category alone', () => {
+    // Every candidate is fetched from the part's own category, so a category
+    // match by itself put parts for other cars under each listing.
+    const otherCar = scoreRelated(base, {
+      id: 'other-car',
+      slug: 'other-car',
+      category: 'Cameras',
+      makes: ['Nissan'],
+      imageUrls: ['https://cdn/a.jpg'],
+    });
+    expect(otherCar.score).toBe(0);
+  });
+
+  it('does not match two parts on a word in the number field', () => {
+    const junk = { ...base, manufacturerPartNumber: 'USED', oeNumbers: ['USED'] };
+    const other = scoreRelated(junk, {
+      id: 'other',
+      slug: 'other',
+      manufacturerPartNumber: 'USED',
+      oeNumbers: ['USED'],
+      imageUrls: ['https://cdn/a.jpg'],
+    });
+    expect(other.score).toBe(0);
   });
 
   it('excludes candidates with no image or no slug', () => {

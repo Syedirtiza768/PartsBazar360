@@ -10,7 +10,9 @@ import {
   isMeaningfulBrand,
   meaningfulBrand,
   partIdentityLabels,
+  partNumberInTitle,
   partTypeFromLegacy,
+  usablePartNumber,
 } from "@repo/catalog-contracts";
 import type { Offer, Part } from "./types";
 
@@ -30,6 +32,20 @@ export function publicLabel(value: unknown): string | null {
   const text = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
   if (!text || JUNK_LABELS.has(text.toLowerCase()) || UUID.test(text)) return null;
   return text;
+}
+
+/**
+ * Whether a brand-field value can be offered as a brand to filter by.
+ *
+ * The field also holds part numbers ("1623703186") and whole listing titles
+ * ("2896B LEFT REAR BRAKE CALIPER LAND ROVER DISCOVERY"). A brand is a short
+ * name: at most four words and never mostly digits.
+ */
+export function isBrandChoice(value: unknown): boolean {
+  const label = publicLabel(value);
+  if (!label || !isMeaningfulBrand(label) || label.length > 32) return false;
+  if (label.split(" ").length > 4) return false;
+  return label.replace(/\D/g, "").length < 4;
 }
 
 const CONDITIONS: Record<string, string> = {
@@ -108,13 +124,28 @@ export function describeOffer(part: PartLike | null | undefined, offer: OfferLik
   };
 }
 
-/** The part's own number, and what it may be called. */
+/** A stored number a buyer can use. A word in the number field ("USED") is not one. */
+const numberLabel = (value: unknown): string | null => {
+  const label = publicLabel(value);
+  return label && usablePartNumber(label) ? label : null;
+};
+
+/**
+ * The part's own number, and what it may be called.
+ *
+ * When the number fields hold nothing usable, the number written in the
+ * listing's title is shown as a plain "Part number": the title does not say
+ * whose number it is.
+ */
 export function ownNumber(part: PartLike, offer?: OfferLike): { value: string; label: string } | null {
   const { kind } = describeOffer(part, offer).identity;
-  const mpn = publicLabel(part.manufacturerPartNumber);
-  const oe = publicLabel(part.oeNumbers?.[0]);
+  const mpn = numberLabel(part.manufacturerPartNumber);
+  const oe = (part.oeNumbers ?? []).map(numberLabel).find(Boolean) ?? null;
   const value = mpn ?? oe;
-  if (!value) return null;
+  if (!value) {
+    const written = partNumberInTitle(part.title);
+    return written ? { value: written, label: "Part number" } : null;
+  }
   const genuine = kind === "genuine" || kind === "original";
   return {
     value,
@@ -133,7 +164,7 @@ export function referenceNumbers(part: PartLike): string[] {
   const listed = [...(part.oeNumbers ?? []), ...(part.oemCrossReferences ?? []).map((r) => r.number)]
     .flatMap((entry) => String(entry ?? "").split(/[,;|]/));
   for (const raw of listed) {
-    const value = publicLabel(raw);
+    const value = numberLabel(raw);
     if (!value || seen.has(compact(value))) continue;
     seen.add(compact(value));
     out.push(value);
@@ -161,12 +192,61 @@ function calmCase(text: string): string {
     .join(" ");
 }
 
+const POSITION_ORDER = ["front", "rear", "upper", "lower", "inner", "outer", "left", "right"] as const;
+type PositionWord = (typeof POSITION_ORDER)[number];
+const POSITION_WORDS: Record<string, PositionWord> = {
+  front: "front", frt: "front", rear: "rear",
+  left: "left", lh: "left", right: "right", rh: "right",
+  upper: "upper", lower: "lower", inner: "inner", outer: "outer",
+};
+const OPPOSITES: [PositionWord, PositionWord][] = [["front", "rear"], ["left", "right"], ["upper", "lower"], ["inner", "outer"]];
+
+/** Where on the car a text says the part goes. Both sides named means no side. */
+function positionWords(source: unknown): PositionWord[] {
+  const words = String(source ?? "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const found = new Set<PositionWord>();
+  words.forEach((word, i) => {
+    const next = words[i + 1] ?? "";
+    // "Left hand drive" says which market the car is for, not where the part goes.
+    if (POSITION_WORDS[word]) { if (next !== "hand") found.add(POSITION_WORDS[word]); }
+    // Vendor shorthand: "Fr. LH", "F Axle RH", "R Axle".
+    else if (word === "fr" && POSITION_WORDS[next] && POSITION_WORDS[next] !== "front") found.add("front");
+    else if (/^(f|fr|r)$/.test(word) && /^ax(le|l)$/.test(next)) found.add(word === "r" ? "rear" : "front");
+  });
+  for (const [a, b] of OPPOSITES) if (found.has(a) && found.has(b)) { found.delete(a); found.delete(b); }
+  return POSITION_ORDER.filter((word) => found.has(word));
+}
+
+/**
+ * The side and position of a part whose name does not say: "front right",
+ * "front lower right".
+ *
+ * Vendor titles were rewritten to "Lemforder BMW Control Arm" and lost the
+ * position, so eleven different arms read alike. The position field is the
+ * source; failing that, the part's page address, which was made from the
+ * vendor's own description ("track-control-arm-frt-right") and still says it.
+ * Null when the name already says where the part goes.
+ */
+export function partPosition(part: PartLike): string | null {
+  if (positionWords(part.title).length) return null;
+  const stated = positionWords(part.position);
+  const words = stated.length ? stated : positionWords(part.slug);
+  return words.length ? words.join(" ") : null;
+}
+
 /**
  * "DELPHI LP1305 Aftermarket Brake Pads - New Aftermarket" → "Delphi brake
  * pads". Condition, origin and number are shown beside the name, so they are
  * taken out of it. If too little is left, the listing's own title stands.
+ * A position the title lost is put back: "Lemforder BMW Control Arm, front right".
  */
 export function partName(part: PartLike): string {
+  const name = nameFromTitle(part);
+  const position = partPosition(part);
+  return position && name !== "Car part" ? `${name}, ${position}` : name;
+}
+
+function nameFromTitle(part: PartLike): string {
   const title = (part.title ?? "").replace(/\s+/g, " ").trim();
   if (!title) return "Car part";
   const own = ownNumber(part);
@@ -177,7 +257,11 @@ export function partName(part: PartLike): string {
   const nice = brand && brand.length > 4 && brand === brand.toUpperCase()
     ? brand.charAt(0) + brand.slice(1).toLowerCase()
     : brand;
-  if (brand) rest = rest.replace(new RegExp(`^\\s*${escape(brand)}\\b`, "i"), nice ?? brand);
+  if (brand) {
+    rest = rest.replace(new RegExp(`^\\s*${escape(brand)}\\b`, "i"), nice ?? brand);
+    // "Lemforder BMW Control Arm - Lemforder 33326792544": the brand need not be said twice.
+    rest = rest.replace(new RegExp(`(.)\\s+[-–|]\\s*${escape(brand)}(?=\\s|$)`, "i"), "$1");
+  }
 
   rest = rest.replace(/\(\s*\)/g, " ").replace(/\b(OEM|OE)\s*(?=$|[,·])/gi, " ")
     .replace(/\s+([,.)])/g, "$1").replace(/\s+/g, " ").replace(/^[\s,·–-]+|[\s,·–(-]+$/g, "");
