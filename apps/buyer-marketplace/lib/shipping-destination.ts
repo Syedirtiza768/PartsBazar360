@@ -261,11 +261,47 @@ function isoToListedCountry(code: string): string {
   }
 }
 
-/** Prefer saved destination; otherwise map the geo ISO code to a listed country. */
+/** The six Gulf countries, by the time zone a device there is set to. */
+const GULF_TIME_ZONES: Record<string, string> = {
+  "asia/dubai": "UAE",
+  "asia/riyadh": "Saudi Arabia",
+  "asia/kuwait": "Kuwait",
+  "asia/qatar": "Qatar",
+  "asia/bahrain": "Bahrain",
+  "asia/muscat": "Oman",
+};
+
+/**
+ * The delivery country a device's time zone points to, for the Gulf only.
+ *
+ * The site sits behind no network that reports a visitor's country, so the
+ * geo hint is empty and every visitor was asked to choose a country before
+ * seeing a delivery price. A phone set to Dubai time is almost always in the
+ * UAE. Other zones cover several countries, so they are left for the buyer
+ * to choose.
+ */
+export function destinationForTimeZone(timeZone: string | null | undefined): string {
+  return GULF_TIME_ZONES[String(timeZone ?? "").trim().toLowerCase()] ?? "";
+}
+
+function deviceTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The saved destination; else the country the network reports; else the Gulf
+ * country the device's clock is set to. A guess is shown, never saved: it
+ * becomes the buyer's choice only when they change or confirm it at checkout.
+ */
 export function resolveShippingCountry(detectedIso?: string | null): string {
   const saved = getShippingCountry();
   if (saved) return saved;
-  if (!detectedIso) return "";
-  const code = detectedIso.trim().toUpperCase();
-  return ISO_TO_DESTINATION[code] || isoToListedCountry(code);
+  const code = (detectedIso ?? "").trim().toUpperCase();
+  const reported = code ? ISO_TO_DESTINATION[code] || isoToListedCountry(code) : "";
+  if (reported) return reported;
+  return typeof window === "undefined" ? "" : destinationForTimeZone(deviceTimeZone());
 }

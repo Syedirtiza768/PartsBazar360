@@ -5,7 +5,7 @@ function Grid({ id, heading, note, items }: { id: string; heading: string; note?
   if (!items.length) return null;
   return (
     <section aria-labelledby={id} className="mt-12">
-      <h2 id={id} className="section-title">{heading}</h2>
+      <h2 id={id} className="section-title scroll-mt-32">{heading}</h2>
       {note && <p className="mt-1 max-w-[60ch] text-graphite-700">{note}</p>}
       <ul className="mt-4 grid gap-3 sm:grid-cols-2 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 lg:gap-6">
         {items.map((part, index) => <li key={part.id} className={index > 3 ? "hidden sm:block" : undefined}><ProductCard part={part} /></li>)}

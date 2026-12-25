@@ -9,6 +9,7 @@ import { RecentlyViewed } from "@/components/RecentlyViewed";
 import {
   RelatedPartsSection,
   RelatedPartsSkeleton,
+  SamePartSummary,
 } from "@/components/RelatedPartsSection";
 import { SeoLinkCloud } from "@/components/SeoLinkCloud";
 import { SalvagePanel } from "@/components/SalvagePanel";
@@ -108,7 +109,13 @@ export default async function ProductDetailsPage({ params }: PartPageProps) {
         }))}
       />
 
-      <PartDetailLive part={part} imageAlt={seo.primaryImage?.alt} isUsed={isUsed} heading={heading}>
+      <PartDetailLive
+        part={part}
+        imageAlt={seo.primaryImage?.alt}
+        isUsed={isUsed}
+        heading={heading}
+        aside={<Suspense fallback={null}><SamePartSummary part={part} /></Suspense>}
+      >
         {isUsed && <SalvagePanel units={part.salvageUnits ?? []} className={DETAIL} />}
 
         <section aria-labelledby="details" className={DETAIL}>

@@ -2,6 +2,14 @@
 
 **Last reviewed:** 2026-12-25
 
+## 2026-12-25 — A Gulf device gets its country as the delivery default; no warranty is stated until one is set
+
+**Decision:** With no saved country and no country from the network, a device set to a Gulf time zone (Dubai, Riyadh, Kuwait, Qatar, Bahrain, Muscat) is shown delivery to that country. The guess is not saved. The part page gains a "Before you buy" block: a fit check by chassis number on WhatsApp, the published returns sentence, and the payment methods for that country. It says nothing about warranty.
+
+**Why:** The geo hint is empty in production, so every visitor was told "Choose a country to see the delivery price" on the page where they decide. A Gulf time zone names one country; most others span several, so they are not guessed. A warranty is a promise only the owner can make, and none has been agreed. The chassis number is typed by the buyer in WhatsApp and never placed in a link.
+
+**Revisit when:** A network in front of the site reports the visitor's country (then the time zone is only a fallback). When the owner sets warranty terms per condition, dispatch times per stock source, and the rule for a part that does not fit after our check. When Tabby has a merchant account.
+
 ## 2026-12-25 — The storefront reads past known listing faults; the data is still to be corrected at the source
 
 **Decision:** Where a stored field is plainly wrong, the storefront shows what the listing itself still says elsewhere. A number field holding a word is ignored and the number in the title is shown as "Part number". A name that lost its side and position gets them back from the position field or from the part's slug. "Related" needs a shared number, or a shared category and a shared vehicle. Category pages open on a recommended order that puts new parts first in wear and service categories.

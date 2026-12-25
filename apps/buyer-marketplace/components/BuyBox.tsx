@@ -10,14 +10,14 @@ import { WhatsAppGlyph } from "@/components/luxury/WhatsAppGlyph";
 import { FITMENT_COPY } from "@/lib/fitment";
 import { leadTimeText, lowestOfferPrice, offerCurrency } from "@/lib/format";
 import { useGarage, vehicleShortLabel } from "@/lib/garage-context";
-import { describeOffer, publicLabel, referenceNumbers } from "@/lib/part-view";
+import { describeOffer, partName, publicLabel, referenceNumbers } from "@/lib/part-view";
 import { pushRecentlyViewed } from "@/lib/recent";
 import type { Part } from "@/lib/types";
 import { whatsappHref } from "@/lib/whatsapp";
 import { CopyNumber } from "./CopyNumber";
 import { FitmentBadge } from "./FitmentBadge";
 import { usePdpPurchaseState } from "./PdpPurchaseContext";
-import { ReturnsPolicyNote } from "./ReturnsPolicyNote";
+import { BuyerProtection } from "./BuyerProtection";
 import { ShippingDestinationPicker } from "./ShippingDestinationPicker";
 import { VehiclePickerSheet } from "./VehiclePickerSheet";
 import { WatchlistButton } from "./WatchlistButton";
@@ -177,7 +177,7 @@ function Delivery() {
 
 /** Price, fit, delivery and the action, all about the chosen offer. */
 export function BuyBox({ part, actionRef }: { part: Part; actionRef: RefObject<HTMLDivElement | null> }) {
-  const { offer, view, quantity, actionPolicy, busy, purchase } = usePdpPurchaseState();
+  const { offer, view, number, destination, quantity, actionPolicy, busy, purchase } = usePdpPurchaseState();
   const { format, convert, currency } = useCurrency();
   const soldOut = !offer || offer.inStock === false;
   const ask = `/support?partId=${part.id}&category=GENERAL&source=ask-part&subject=${encodeURIComponent(`Question about ${part.title}`)}`;
@@ -194,6 +194,7 @@ export function BuyBox({ part, actionRef }: { part: Part; actionRef: RefObject<H
           <>
             <p className="price text-3xl">{format(offer.price, offer.currency)}</p>
             <p className="mt-1 text-graphite-800">{[view.summary || "Condition not stated", "In stock"].join(" · ")}</p>
+            {view.meaning && <p className="mt-0.5 text-sm text-graphite-700">{view.meaning}</p>}
             {quantity > 1 && (
               <p className="mt-1 text-sm text-graphite-700">
                 Sold {quantity} at a time: {format(convert(offer.price, offer.currency) * quantity, currency)}
@@ -224,7 +225,13 @@ export function BuyBox({ part, actionRef }: { part: Part; actionRef: RefObject<H
           <Link href={ask} className="text-link inline-flex min-h-touch items-center">Ask about this part</Link>
           <WatchlistButton part={part} />
         </div>
-        <ReturnsPolicyNote className="mt-2 border-t border-slate-200 pt-3" />
+        <BuyerProtection
+          name={partName(part)}
+          number={number?.value}
+          isUsed={view.isUsed}
+          destination={destination}
+          className="mt-2 border-t border-slate-200 pt-3"
+        />
       </div>
     </div>
   );
