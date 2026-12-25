@@ -57,7 +57,7 @@ function SignupForm() {
   return (
     <AuthPage
       title="Create an account"
-      intro="Keep your orders in one place. It's optional: you can check out without one."
+      intro="Keep your orders, vehicles and saved parts in one place, on any device. It's optional: you can check out without one."
       footer={<>Already have one? <Link href={`/login${next !== "/account" ? `?next=${encodeURIComponent(next)}` : ""}`} className="text-link">Sign in</Link></>}
     >
       <form onSubmit={onSubmit} className="space-y-4">

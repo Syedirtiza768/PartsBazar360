@@ -64,6 +64,8 @@ const checkouts = new Map(); // checkoutSessionId -> session
 const orders = new Map(); // orderId -> order
 const users = new Map(); // email -> user
 const tickets = [];
+const garages = new Map(); // account email -> saved vehicles
+const savedParts = new Map(); // account email -> [{ partId, savedAt }]
 /** Requests received per route, so tests can prove "exactly one order". */
 const log = [];
 
@@ -473,6 +475,34 @@ async function answerLocally(req, res, path, url) {
     const user = users.get(email);
     return user ? send(res, 200, { user: user.view }) : fail(res, 401, "Unauthorized");
   }
+  // What an account remembers: vehicles and saved parts. Kept here, per account.
+  if (path === "/garage" || path.startsWith("/garage/") || path === "/saved-parts" || path.startsWith("/saved-parts/")) {
+    const email = String(req.headers.authorization || "").split("preview-token:")[1];
+    if (!users.has(email)) return fail(res, 401, "Unauthorized");
+    const id = decodeURIComponent(path.split("/")[2] ?? "");
+    if (path.startsWith("/garage")) {
+      const mine = garages.get(email) ?? garages.set(email, []).get(email);
+      if (method === "GET") return send(res, 200, mine);
+      if (method === "POST") {
+        let row = mine.find((entry) => entry.vehicleConfigId === body.vehicleConfigId);
+        if (!row) mine.unshift(row = { id: randomUUID(), vehicleConfigId: body.vehicleConfigId, nickname: null, createdAt: new Date().toISOString() });
+        if (body.nickname) row.nickname = body.nickname;
+        return send(res, 201, row);
+      }
+      const at = mine.findIndex((entry) => entry.id === id);
+      if (at < 0) return fail(res, 404, "Not in your garage.");
+      if (method === "PATCH") { mine[at].nickname = body.nickname || null; return send(res, 200, mine[at]); }
+      if (method === "DELETE") return send(res, 200, mine.splice(at, 1)[0]);
+    } else {
+      const mine = savedParts.get(email) ?? savedParts.set(email, []).get(email);
+      const add = (partId) => { if (!mine.some((entry) => entry.partId === partId)) mine.unshift({ partId, savedAt: new Date().toISOString() }); };
+      if (method === "POST" && id === "merge") (Array.isArray(body.partIds) ? body.partIds : []).forEach(add);
+      else if (method === "PUT") add(id);
+      else if (method === "DELETE") { const at = mine.findIndex((entry) => entry.partId === id); if (at >= 0) mine.splice(at, 1); }
+      else if (method !== "GET") return fail(res, 405, "Not allowed.");
+      return send(res, 200, mine);
+    }
+  }
   if (path === "/auth/forgot-password" || path === "/auth/reset-password")
     return send(res, 201, { ok: true, message: "PREVIEW: no message was sent." });
   if (path === "/auth/verify-email")
@@ -628,12 +658,12 @@ createServer(async (req, res) => {
       }
       if (action === "reset" && req.method === "POST") {
         scenario = structuredClone(DEFAULTS);
-        for (const store of [carts, checkouts, orders, users]) store.clear();
+        for (const store of [carts, checkouts, orders, users, garages, savedParts]) store.clear();
         tickets.length = 0;
         log.length = 0;
         return send(res, 200, { ok: true });
       }
-      return send(res, 200, { scenario, orders: [...orders.values()], tickets, log: log.slice(-300) });
+      return send(res, 200, { scenario, orders: [...orders.values()], tickets, garages: Object.fromEntries(garages), savedParts: Object.fromEntries(savedParts), log: log.slice(-300) });
     }
 
     const path = url.pathname.replace(/^\/api/, "").replace(/\/$/, "") || "/";

@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -31,6 +32,15 @@ export class GarageController {
     @Body() body: { vehicleConfigId: string; nickname?: string; vin?: string },
   ) {
     return this.garageService.addVehicleToGarage(user.userId, body);
+  }
+
+  @Patch(':id')
+  async renameVehicle(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: { nickname?: string | null },
+  ) {
+    return this.garageService.renameVehicle(user.userId, id, body?.nickname);
   }
 
   @Delete(':id')

@@ -141,6 +141,45 @@ const reading = {
     assert.doesNotMatch(await main(none), /Fits your/);
     await close(none);
   },
+  "an account carries saved parts and vehicles from one device to another": async () => {
+    // Its own account, and no reset: other journeys run beside this one and share the gateway.
+    const email = `sync-${Date.now()}@example.test`;
+    const api = (path, init) => fetch(`http://localhost:4010/api${path}`, { headers: { "content-type": "application/json" }, ...init }).then((r) => r.json());
+    const { accessToken } = await api("/auth/register", { method: "POST", body: JSON.stringify({ name: "Sync", email, password: "preview-pass-1" }) });
+    const signIn = (page) => page.evaluate((token) => localStorage.setItem("pb360_access_token", token), accessToken);
+
+    // First device: a guest with a vehicle saves a part, then signs in.
+    const first = await visit("/parts/preview-fits/", { width: 1280, height: 900, storage: garage });
+    await buyBox(first).getByRole("button", { name: "Save this part" }).click();
+    await first.waitForTimeout(300);
+    assert.equal((await state()).savedParts[email], undefined, "a guest's saved part stays on the device");
+    await signIn(first);
+    await first.reload({ waitUntil: "load" });
+    await first.waitForTimeout(1500);
+    const afterSignIn = await state();
+    assert.equal(afterSignIn.savedParts[email].length, 1, "the saved part reached the account");
+    assert.deepEqual(afterSignIn.garages[email].map((v) => v.vehicleConfigId), ["preview-config"], "the vehicle reached the account");
+    // Signing in again sends nothing twice.
+    await first.reload({ waitUntil: "load" });
+    await first.waitForTimeout(1200);
+    assert.equal((await state()).garages[email].length, 1);
+    await close(first);
+
+    // Second device: nothing on it, the same account.
+    const second = await visit("/contact/", { width: 390 });
+    await signIn(second);
+    await second.goto(SITE + "/watchlist/", { waitUntil: "load" });
+    await second.waitForTimeout(2000);
+    const text = await main(second);
+    assert.match(text, /on your account/);
+    assert.doesNotMatch(text, /Nothing saved yet/);
+    // Removing it here removes it from the account, and the first device does not put it back.
+    await second.getByRole("button", { name: "Remove from saved parts" }).first().click();
+    await second.waitForTimeout(500);
+    assert.equal((await state()).savedParts[email].length, 0);
+    await close(second);
+  },
+
   "a saved vehicle, currency and part do not break the page as it starts": async () => {
     for (const path of ["/", "/parts/preview-fits/", "/search/?q=radiator", "/parts/bmw-radiator-17118743664-18j0xk/"]) {
       const page = await visit("/contact/", { storage: garage });

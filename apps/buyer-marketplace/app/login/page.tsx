@@ -41,7 +41,7 @@ function LoginForm() {
   return (
     <AuthPage
       title="Sign in"
-      intro="See your orders on any device. You can check out without an account."
+      intro="Your orders, vehicles and saved parts, on any device. You can check out without an account."
       footer={<>New here? <Link href={`/signup${next !== "/account" ? `?next=${encodeURIComponent(next)}` : ""}`} className="text-link">Create an account</Link></>}
     >
       <form onSubmit={onSubmit} className="space-y-4">

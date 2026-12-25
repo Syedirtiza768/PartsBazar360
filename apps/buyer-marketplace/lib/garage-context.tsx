@@ -7,20 +7,27 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
+import { planGarageSync, type AccountVehicle } from "./account-sync";
+import { API_BASE_URL } from "./api";
+import { useAuth } from "./auth-context";
 import { useHydrated } from "./use-hydrated";
 
 /**
- * Device-local garage. There is no buyer authentication yet (the server
- * garage endpoint is a single shared mock user), so the buyer's vehicles and
- * "active vehicle" live in localStorage. The shape mirrors UserVehicle +
- * VehicleConfiguration so a future auth'd sync is a straight mapping.
+ * The buyer's vehicles. A guest's live on the device (localStorage). For a
+ * signed-in buyer the same list is also kept on the account (`/garage`): the
+ * two are joined at sign-in by `planGarageSync`, and each change after that
+ * goes to both. The device stays the source the pages read, so the garage
+ * works the same signed in or out, and offline. A VIN stays on the device.
  */
 
 export interface SavedVehicle {
   id: string;
+  /** The account's id for this vehicle, once it is saved there. */
+  serverId?: string | null;
   configId: string;
   makeName: string;
   modelName: string;
@@ -85,10 +92,53 @@ export function GarageProvider({ children }: { children: ReactNode }) {
     setReady(true);
   }, []);
 
+  // Callbacks and the sync below read the latest list without re-subscribing.
+  const latest = useRef(state);
   const persist = useCallback((next: GarageState) => {
+    latest.current = next;
     setState(next);
     writeStorage(next);
   }, []);
+  useEffect(() => { latest.current = state; }, [state]);
+
+  const { token, ready: authReady } = useAuth();
+  /** A request to the account's garage. Failures are silent: the device list still works. */
+  const account = useCallback(
+    async (path: string, init: RequestInit = {}): Promise<unknown> => {
+      if (!token) return null;
+      try {
+        const res = await fetch(`${API_BASE_URL}/garage${path}`, {
+          ...init,
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        });
+        return res.ok ? await res.json() : null;
+      } catch {
+        return null;
+      }
+    },
+    [token],
+  );
+
+  // At sign-in (and on each page load while signed in): join the device's
+  // vehicles with the account's.
+  useEffect(() => {
+    if (!ready || !authReady || !token) return;
+    let cancelled = false;
+    (async () => {
+      const rows = await account("");
+      if (cancelled || !Array.isArray(rows)) return;
+      const plan = planGarageSync(latest.current.vehicles, rows as AccountVehicle[], randomId);
+      const sent = await Promise.all(plan.upload.map((vehicle) =>
+        account("", { method: "POST", body: JSON.stringify({ vehicleConfigId: vehicle.configId, nickname: vehicle.nickname ?? undefined }) })));
+      if (cancelled) return;
+      const serverIds = new Map(plan.upload.map((vehicle, i) => [vehicle.id, (sent[i] as AccountVehicle | null)?.id ?? null]));
+      const vehicles = plan.vehicles.map((vehicle) =>
+        serverIds.get(vehicle.id) ? { ...vehicle, serverId: serverIds.get(vehicle.id) } : vehicle);
+      const activeId = vehicles.some((vehicle) => vehicle.id === latest.current.activeId) ? latest.current.activeId : null;
+      persist({ vehicles, activeId });
+    })();
+    return () => { cancelled = true; };
+  }, [ready, authReady, token, account, persist]);
 
   const addVehicle = useCallback(
     (vehicle: Omit<SavedVehicle, "id" | "addedAt">) => {
@@ -103,9 +153,15 @@ export function GarageProvider({ children }: { children: ReactNode }) {
         addedAt: new Date().toISOString(),
       };
       persist({ vehicles: [saved, ...state.vehicles], activeId: saved.id });
+      void account("", { method: "POST", body: JSON.stringify({ vehicleConfigId: saved.configId }) }).then((row) => {
+        const serverId = (row as AccountVehicle | null)?.id;
+        if (!serverId) return;
+        const now = latest.current;
+        persist({ ...now, vehicles: now.vehicles.map((v) => (v.id === saved.id ? { ...v, serverId } : v)) });
+      });
       return saved;
     },
-    [state, persist],
+    [state, persist, account],
   );
 
   const updateVehicle = useCallback(
@@ -114,18 +170,24 @@ export function GarageProvider({ children }: { children: ReactNode }) {
         ...state,
         vehicles: state.vehicles.map((v) => (v.id === id ? { ...v, ...patch } : v)),
       });
+      // The name goes to the account; the VIN stays on this device.
+      const serverId = state.vehicles.find((v) => v.id === id)?.serverId;
+      if (serverId && "nickname" in patch)
+        void account(`/${serverId}`, { method: "PATCH", body: JSON.stringify({ nickname: patch.nickname ?? null }) });
     },
-    [state, persist],
+    [state, persist, account],
   );
 
   const removeVehicle = useCallback(
     (id: string) => {
+      const serverId = state.vehicles.find((v) => v.id === id)?.serverId;
       persist({
         vehicles: state.vehicles.filter((v) => v.id !== id),
         activeId: state.activeId === id ? null : state.activeId,
       });
+      if (serverId) void account(`/${serverId}`, { method: "DELETE" });
     },
-    [state, persist],
+    [state, persist, account],
   );
 
   const setActive = useCallback(

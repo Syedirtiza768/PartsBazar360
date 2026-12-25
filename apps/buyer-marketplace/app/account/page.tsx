@@ -38,7 +38,7 @@ export default function AccountOverviewPage() {
         </p>
       ) : (
         <>
-          <p className="mt-2 max-w-[52ch] text-graphite-700">Sign in to see your orders on any device. You can check out without an account.</p>
+          <p className="mt-2 max-w-[52ch] text-graphite-700">Sign in to have your orders, vehicles and saved parts on any device. You can check out without an account.</p>
           <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
             <Link href="/login" className={buttonClasses()}>Sign in</Link>
             <Link href="/signup" className="text-link inline-flex min-h-touch items-center">Create an account</Link>

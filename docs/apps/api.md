@@ -117,6 +117,22 @@ shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
 
+## 2026-12-25 what a buyer account remembers
+
+`modules/garage` now serves both lists a signed-in buyer keeps (JWT, role `BUYER`):
+
+- `GET /garage`, `POST /garage`, `PATCH /garage/:id` (rename), `DELETE /garage/:id`. Saving a
+  vehicle the account already holds returns that entry, so two devices with the same car leave
+  one row. Responses carry the make, model and generation names.
+- `GET /saved-parts`, `PUT /saved-parts/:partId`, `DELETE /saved-parts/:partId` and
+  `POST /saved-parts/merge` (`{ partIds }`, up to 200). Each answers the account's whole list
+  as `{ partId, savedAt }`, newest first. Ids that are not parts are skipped; saving twice or
+  merging the same list again changes nothing.
+
+New table `SavedPart` (migration `20261225100000_saved_part`, additive): one row per buyer
+and part, removed with the buyer or the part. The API keeps ids only; the storefront reads
+each part's live record, so a saved part that has sold shows as sold.
+
 ## 2026-12-25 buyer browse: the "recommended" order
 
 `GET /search/parts?sort=recommended` is the order of a category, brand or vehicle page when

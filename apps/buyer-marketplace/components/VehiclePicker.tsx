@@ -440,7 +440,7 @@ configs.length > 1 ? "Pick the one that matches your vehicle." : undefined
       </div>
 
       <p className="mt-4 text-sm text-graphite-600">
-        Saved on this device only. Many listings have no vehicle information, so match the part number too.
+        Many listings have no vehicle information, so match the part number too.
       </p>
     </section>
   );

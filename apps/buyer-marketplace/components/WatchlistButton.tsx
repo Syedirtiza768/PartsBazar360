@@ -3,6 +3,7 @@
 import { randomId } from "@/lib/uuid";
 import { HeartIcon } from "@repo/ui/icons";
 import { cn } from "@repo/ui/cn";
+import { useAuth } from "@/lib/auth-context";
 import { useWatchlist } from "@/lib/watchlist-context";
 import { useToast } from "@/lib/toast-context";
 import type { Part } from "@/lib/types";
@@ -19,6 +20,7 @@ export function WatchlistButton({
   className?: string;
 }) {
   const { isWatched, toggle, ready } = useWatchlist();
+  const { isAuthenticated } = useAuth();
   const { push } = useToast();
   const watched = ready && isWatched(part.id);
 
@@ -44,7 +46,7 @@ export function WatchlistButton({
         }
         push({
           title: added ? "Part saved" : "Removed from saved parts",
-          description: added ? "Find it under Saved on this device." : undefined,
+          description: added ? (isAuthenticated ? "Find it under Saved, on any device you sign in on." : "Find it under Saved on this device.") : undefined,
           tone: added ? "success" : "info",
         });
       }}
