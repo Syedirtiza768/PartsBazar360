@@ -14,6 +14,45 @@ Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-mar
   delivery switch (`GET /api/checkout/payment-options`); COD shows only for
   UAE deliveries and skips the hosted payment page ([[CHECKOUT_GUEST_FIRST]])
 
+## 2026-12-25 browsing: makes and models, job lists, guides
+
+Four ways into the range that do not start with a search.
+
+- **Makes and models.** `/vehicles` lists every make with a page; the ten fullest show their
+  six fullest models. `/vehicles/<make>` and `/vehicles/<make>/<model>` still render through
+  `TaxonomyLanding`, and on the first unfiltered page they open with `MarqueShelf`: the
+  make's models with counts, the areas of the car we hold parts for (links that filter the
+  same page by `categoryGroup`), new against used, and the four latest listings with a
+  photo. A filtered, sorted or later page starts with its list. `lib/marque.ts` holds the
+  rules: two spellings of one make ("KIA", "Kia") are one line, only models with a page are
+  listed, and "Other" and "General" are never offered as an area of the car.
+- **What the pages do not say.** Nothing names a fault a model is "known" for, and there
+  are no pages per model generation: the fitment rows are too wide (1975 to 2026 on many
+  parts) to split a model honestly. There are no model photographs.
+- **Job lists** (`/kits`, `/kits/<job>`). A job is a fixed list of roles in `lib/kits.ts`
+  ("brake pads", "brake discs"). The page asks for a make, then a model, then searches the
+  live catalogue for new parts for each role (`make`, `q = model + role`, `condition=NEW`).
+  A result is kept only when its own title places it in the role's category
+  (`placeByTitle`), so a pad wear sensor is never offered as brake pads, and a search the
+  API loosened is not used. A role with nothing in stock offers an alert and a link to
+  used parts. The page says it is a way to find parts: no kit price, no claim the parts
+  were chosen to work together, no claim that any fits. The make and model are in the
+  address so a list can be shared; only the bare address is indexed. A saved vehicle is
+  offered as a link ("Use my Toyota Land Cruiser") and never applied.
+- **Guides.** Six buying guides ship in `lib/guides.ts` and are listed first on `/blog`.
+  A post published in the admin console under the same address replaces the built-in one.
+  A guide may describe how listings work and what is true of car parts in general; a unit
+  test rejects a guarantee, a price, a delivery time or "tested". Category pages point to
+  the guides written for their group (`guidesForGroup`).
+- **Links inside a guide** are now the storefront's own links (`storefrontPath`), so
+  "/blog/...", "/search" and "/buyer/search" all stay inside the storefront. They were plain
+  anchors, which sent "/blog/..." to the site root, where nothing answers.
+- `/kits` is a new top-level address: it is in the root-path redirect list in
+  `nginx/nginx.conf` and `nginx-local.conf`, so the nginx reload in `update.sh` is needed.
+
+Unit tests: `tests/browsing.test.ts`, `tests/category-placement.test.ts`. Journeys: "makes
+and models", "a job list", "guides".
+
 ## 2026-12-25 trade desk: company details, quotes, order document
 
 - **Trade account** (`/account/trade`, `lib/trade.ts`): a signed-in buyer gives the company

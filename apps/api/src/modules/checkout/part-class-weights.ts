@@ -11,6 +11,8 @@
  * `category` plus title keywords instead.
  */
 
+import { groupForCategory } from '@repo/catalog-contracts';
+
 export interface PartClassProfile {
   key: string;
   /** Coarse `CanonicalPart.category` this class rolls up into. */
@@ -1158,7 +1160,11 @@ export function resolvePartClassKey({
   }
 
   if (resolved === DEFAULT_PART_CLASS.key && normalizedCategory) {
-    const fallback = CATEGORY_FALLBACKS[normalizedCategory];
+    // A specific category ("Brake Pads") falls back to its group's class
+    // ("Brakes"), so placing a part in a category never costs it its class.
+    const fallback =
+      CATEGORY_FALLBACKS[normalizedCategory] ??
+      CATEGORY_FALLBACKS[groupForCategory(normalizedCategory) ?? ''];
     if (fallback) resolved = fallback.key;
   }
 

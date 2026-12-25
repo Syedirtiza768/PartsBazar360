@@ -551,6 +551,88 @@ const reading = {
     assert.equal(await words.evaluate(() => (window.dataLayer ?? []).filter((e) => e.event === "search_no_results").length), 1);
     await close(words);
   },
+  "makes and models: the makes page, a make that opens with its models and areas, a model": async () => {
+    const makes = await visit("/vehicles/", { width: 1280, height: 900 });
+    assert.match(await main(makes), /Parts by make and model/);
+    assert.ok((await makes.locator("main a[href$='/vehicles/audi/']").count()) > 0, "Audi is listed");
+    assert.ok((await makes.locator("main a[href*='/vehicles/audi/a']").count()) > 0, "Audi's models are listed");
+    await close(makes);
+
+    const audi = await visit("/vehicles/audi/", { width: 1280, height: 900 });
+    const shelf = audi.locator("[data-marque-shelf]");
+    const text = await shelf.innerText();
+    assert.match(text, /Audi models/);
+    assert.match(text, /Audi parts by area of the car/);
+    assert.match(text, /All Audi parts/);
+    assert.ok((await shelf.locator("a[href*='/vehicles/audi/a6']").count()) > 0, "the A6 is among the models");
+    // The areas are parts of a car: the catch-all groups are never a way in.
+    const areas = await shelf.locator("a[href*='categoryGroup=']").evaluateAll((links) => links.map((a) => new URL(a.href).searchParams.get("categoryGroup")));
+    assert.ok(areas.length >= 3, "areas of the car");
+    assert.ok(!areas.includes("Other") && !areas.includes("General"), areas.join(", "));
+    // One page title, and the list below the shelf keeps its own heading.
+    assert.equal(await audi.locator("main h1").count(), 1);
+    await close(audi);
+
+    // A filtered page starts with its list.
+    const filtered = await visit("/vehicles/audi/?categoryGroup=Brakes", { width: 1280, height: 900 });
+    assert.equal(await filtered.locator("[data-marque-shelf]").count(), 0);
+    assert.ok((await filtered.locator("main li a[href*='/parts/']").count()) > 0, "filtered list");
+    await close(filtered);
+
+    const model = await visit("/vehicles/audi/a6/");
+    assert.match(await model.locator("[data-marque-shelf]").innerText(), /Audi A6 parts by area of the car/);
+    await close(model);
+  },
+  "a job list: choose the make and model, then new parts for each part of the job": async () => {
+    const index = await visit("/kits/");
+    assert.equal(await index.locator("main li a[href*='/kits/']").count(), 6);
+    await close(index);
+
+    const page = await visit("/kits/brake-service/", { storage: garage });
+    assert.match(await main(page), /Choose your make/);
+    assert.match(await main(page), /What this job uses/);
+    // A saved vehicle is offered, not applied.
+    await page.getByRole("link", { name: "Use my Toyota Land Cruiser" }).waitFor();
+    await page.getByRole("link", { name: "BMW", exact: true }).click();
+    await page.getByRole("heading", { name: "Choose your BMW model" }).waitFor();
+    await page.getByRole("link", { name: /^X5\b/ }).first().click();
+    await page.getByRole("heading", { level: 1, name: "Brake service for BMW X5" }).waitFor();
+    const text = await main(page);
+    assert.match(text, /Check each part number against your old part/);
+    assert.doesNotMatch(text, /guarantee|kit price|Fits your/i);
+    const pads = page.getByRole("region", { name: "Brake pads" });
+    assert.ok((await pads.locator("li a[href*='/parts/']").count()) > 0, "brake pads in new stock");
+    // A pad wear sensor is not offered as brake pads.
+    assert.doesNotMatch(await pads.innerText(), /wear sensor/i);
+    assert.equal(await page.locator("meta[name='robots'][content*='noindex']").count(), 1);
+    await close(page);
+
+    // A make or model the catalogue does not know is ignored.
+    const unknown = await visit("/kits/brake-service/?make=Nothing&model=Nope");
+    assert.match(await main(unknown), /Choose your make/);
+    await close(unknown);
+    const missing = await visit("/kits/engine-rebuild/");
+    assert.match(await missing.locator("body").innerText(), /not found|can.t find|doesn.t exist/i);
+    await close(missing);
+  },
+  "guides: the buying guides are listed, link to parts and job lists, and category pages point to them": async () => {
+    const index = await visit("/blog/");
+    const listed = await main(index);
+    assert.match(listed, /How to check that a part fits your car/);
+    assert.match(listed, /New, used or aftermarket/);
+    await close(index);
+
+    const guide = await visit("/blog/parts-for-a-job/");
+    assert.equal(await guide.locator("main h1").innerText(), "Buying the parts for one job together");
+    assert.ok((await guide.locator("main a[href*='/buyer/kits/brake-service']").count()) > 0, "links to the brake job list");
+    await guide.locator("main a[href*='/buyer/kits/brake-service']").first().click();
+    await guide.getByRole("heading", { level: 1, name: "Brake service" }).waitFor();
+    await close(guide);
+
+    const brakes = await visit("/parts/system/brakes/");
+    assert.ok((await brakes.locator("main a[href*='/blog/left-right-front-rear']").count()) > 0, "the brakes page points to a guide");
+    await close(brakes);
+  },
 };
 
 /** Journeys that change the gateway's scenario, one after the other. */

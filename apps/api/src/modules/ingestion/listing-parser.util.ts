@@ -7,6 +7,12 @@
  * manually-reviewed fitment data.
  */
 
+import {
+  groupForCategory,
+  isUnplacedCategory,
+  placeByTitle,
+} from '@repo/catalog-contracts';
+
 const CATEGORY_KEYWORDS: Record<string, string[]> = {
   Engine: [
     'engine',
@@ -63,6 +69,59 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
   Cooling: ['radiator', 'cooling fan', 'water pump'],
   Exhaust: ['exhaust', 'muffler', 'catalytic'],
 };
+
+/**
+ * The category and group an imported listing is filed under.
+ *
+ * In order: a feed category the storefront already uses, with its group; the
+ * part named in the title; and last the feed's own word or the broad keyword
+ * guess, with no group, which leaves the part outside the category pages
+ * until staff or a later import can place it.
+ */
+export function categoryForImport(
+  title: string,
+  feedCategory?: string | null,
+): { category: string; categoryGroup: string | null } {
+  const fed = (feedCategory || '').trim();
+  const fedGroup = fed ? groupForCategory(fed) : null;
+  if (fed && fedGroup && !isUnplacedCategory(fedGroup)) {
+    return { category: fed, categoryGroup: fedGroup };
+  }
+  const placed = placeByTitle(title);
+  if (placed) {
+    return { category: placed.category, categoryGroup: placed.categoryGroup };
+  }
+  return { category: fed || extractCategory(title), categoryGroup: null };
+}
+
+/**
+ * What an import may write to an existing part's category columns. A part
+ * that already sits in a real group, or whose category staff locked, keeps
+ * both columns: a re-import must not undo a category that staff or the
+ * classification set.
+ */
+export function categoryUpdateForImport(
+  stored: {
+    category?: string | null;
+    categoryGroup?: string | null;
+    feedLockedFields?: readonly string[] | null;
+  },
+  incoming: { category: string; categoryGroup: string | null },
+): { category: string | null; categoryGroup: string | null } {
+  // A locked category keeps its group too: the two columns move together.
+  const locked = (stored.feedLockedFields ?? []).includes('category');
+  if (locked || !isUnplacedCategory(stored.categoryGroup)) {
+    return {
+      category: stored.category ?? null,
+      categoryGroup: stored.categoryGroup ?? null,
+    };
+  }
+  if (incoming.categoryGroup) return incoming;
+  return {
+    category: stored.category || incoming.category,
+    categoryGroup: stored.categoryGroup ?? null,
+  };
+}
 
 export function extractCategory(title: string): string {
   const lower = title.toLowerCase();

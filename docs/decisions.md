@@ -2,6 +2,16 @@
 
 **Last reviewed:** 2026-12-25
 
+## 2026-12-25 — Parts are placed in categories by their title, and browsing pages state only what stock shows
+
+**Decision:** A part with no real category group is placed by the part its title names, using one shared table of part names (`@repo/catalog-contracts`). The import uses it for every new and re-imported listing; a backfill script uses it for the parts already live and is run only on the owner's go-ahead. Placement fills a gap and never overrules a stored group or a category staff locked. A title that names no part stays unplaced. Make and model pages open with the models, areas of the car and latest arrivals in stock. Job lists search new stock for each part of a repair for one make and model. Buying guides ship with the storefront and can be replaced from the admin console.
+
+**Why:** 62,471 of 106,671 live parts were outside every category page, so more than half the range could be reached only by search. The plan assumed this was a mapping job from the PIM's category. It is not: the pushed listing carries that category empty for nine in ten of those parts, and the import guessed from ten words by substring. The title is the one field every listing has, and it names the part. Reading it with whole-word rules places 82% and agrees with the existing specific categories at group level 96% of the time. For the browsing pages, the catalogue holds no record of what a model needs or how it fails, and fitment rows are too wide to split a model into generations, so those pages show counts of what is in stock and nothing else. A job list is a search, so it cannot show a part that is not for sale; calling it a kit with one price would promise a selection nobody made.
+
+**Accepted consequence:** About 11,000 live parts stay unplaced (brackets, clips, bolts, covers and titles in another language). Some placements are wrong at category level while right at group level, for example a "front windshield wiper system module" filed under Windshields. A specific category now resolves to its group's weight class, which can change the estimated weight of a part that has no stored weight.
+
+**Revisit when:** The PIM push carries its category filled (then `categoryForImport` should prefer it through a mapping table, and the title becomes the fallback). When staff review the unplaced remainder (the script's dry run lists it). When fitment rows are narrowed to real model years (then generation pages are possible). When the owner wants curated kits with a kit price (they need a chosen part per role and a pricing rule). When a pricing assignment by category is created (it must name the stored category).
+
 ## 2026-12-25 — The trade desk lives in the storefront, keeps quotes as records, and promises no trade price or tax invoice
 
 **Decision:** Workshops and traders use the same storefront and sign-in. A trade account holds company details that staff approve. A parts list sent while signed in is kept as a quote that shows today's prices and adds what is in stock to the cart. The order page prints as a document with the company's name and tax number. There are no trade prices, quantity breaks, credit terms or held prices, and the printed document is an order summary, not a tax invoice.

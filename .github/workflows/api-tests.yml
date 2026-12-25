@@ -74,3 +74,6 @@ jobs:
 
       - name: Run the granular-category script test
         run: node --test apps/api/scripts/apply-granular-categories.test.mjs
+
+      - name: Run the category placement script test
+        run: node --test apps/api/scripts/place-uncategorised.test.mjs

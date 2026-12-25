@@ -117,6 +117,52 @@ shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
 
+## 2026-12-25 category placement by title
+
+On 2026-12-25, 62,471 of 106,671 live parts sat outside the category pages: the group was
+empty (45,333) or "General" (17,138). Three causes, all read from production that day:
+
+- the import set `category` by substring guess from ten words and never set
+  `categoryGroup` ("Trim" contains "rim", so a pillar trim was filed under Wheels; "motor"
+  made a window motor an Engine part);
+- the PIM's own category does not arrive: the pushed listing carries `categoryName` and
+  `categoryId` empty for about nine in ten of the staged rows behind those parts (37,390 of
+  39,778 checked), and the names that do arrive do
+  not match the PIM's (id 33571 arrives as "Shock Absorbers");
+- vendor feeds carry supplier words ("Suspension and Steering") the storefront has no
+  page for.
+
+`@repo/catalog-contracts` now reads the part out of the title (`category-placement.ts`,
+table in `category-rules.ts`): whole words, the longest name wins, a general name ("trim
+cover") loses to any specific one, text after "with" or "for" is read only when nothing
+before it names a part, and a title that names nothing is not placed. Category names are
+the storefront's existing ones. Measured on that day's titles: 51,452 of the 62,471 placed
+(82%); on 6,367 parts that already had a specific category, 97.5% matched and 96% landed
+in the same group.
+
+Where it runs:
+
+- **Import.** `categoryForImport` (in `ingestion/listing-parser.util.ts`) is used by the
+  RealTrack pull and push and by the spreadsheet upload: a feed category the storefront
+  already uses is kept with its group; otherwise the title decides; otherwise the old
+  value with no group. `categoryUpdateForImport` protects an existing part: a part already
+  in a real group, or whose category staff locked, keeps both columns. Before this, every
+  re-import overwrote `category` with the keyword guess.
+- **Backfill.** `scripts/place-uncategorised.mjs` (library and test beside it) places live
+  parts whose group is empty, "General" or "Other". It always writes its plan as CSV first
+  (old and new values, the undo record), changes nothing without `CONFIRM=1`, repeats the
+  "still unplaced" condition in each update, and queues each changed part in `SearchOutbox`.
+  `SKIP_LOCKED=1` leaves category-locked parts (68,928 parts carry that lock). **It has not
+  been run.**
+- **Weight class.** `resolvePartClassKey` falls back from a specific category to its
+  group's class ("Brake Pads" to the Brakes class). Without this a placed part with no
+  title keyword would drop to the generic class. Parts that already had a specific
+  category gain the same fallback, so their estimated weight can change where the part
+  has no stored weight.
+- **Pricing.** `PricingService.quote` can match an assignment by category. Production had
+  no pricing policies or assignments on 2026-12-25, so placement changes no price today; a
+  future category assignment must name the stored category.
+
 ## 2026-12-25 trade desk
 
 `modules/trade`, three additive tables (migration `20261225130000_trade_desk`).
@@ -1198,4 +1244,4 @@ regression, revert the release commit and deploy that reviewed reversal through
 
 ## Tests and CI
 
-`npm test --workspace=api` runs the jest suite under `apps/api/src`. The granular-category script test runs separately, with `node --test apps/api/scripts/apply-granular-categories.test.mjs`, because jest does not pick it up. `.github/workflows/api-tests.yml` runs both on every pull request, after the Dockerfile's build steps. The check blocks a merge only once branch protection marks it as required. The 2026-12-22 entry in [[../decisions]] explains what it leaves out.
+`npm test --workspace=api` runs the jest suite under `apps/api/src`. The granular-category script test runs separately, with `node --test apps/api/scripts/apply-granular-categories.test.mjs`, because jest does not pick it up. The placement script test (`apps/api/scripts/place-uncategorised.test.mjs`) runs the same way. `.github/workflows/api-tests.yml` runs both on every pull request, after the Dockerfile's build steps. The check blocks a merge only once branch protection marks it as required. The 2026-12-22 entry in [[../decisions]] explains what it leaves out.

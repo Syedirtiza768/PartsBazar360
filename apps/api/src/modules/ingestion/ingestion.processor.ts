@@ -15,7 +15,8 @@ import {
 } from '../search/legacy-browse-refresh.service';
 import { SearchOutboxService } from '../search/index/search-outbox.service';
 import {
-  extractCategory,
+  categoryForImport,
+  categoryUpdateForImport,
   parseVehicleFromTitle,
   extractOeNumbers,
   ParsedVehicle,
@@ -793,7 +794,9 @@ export class IngestionProcessor extends WorkerHost {
       return 'skipped_non_english_title';
     }
     const parsedVehicle = parseVehicleFromTitle(title);
-    const category = extractCategory(title);
+    const feedCategory =
+      typeof listing.categoryName === 'string' ? listing.categoryName : null;
+    const { category, categoryGroup } = categoryForImport(title, feedCategory);
     const oeNumbers = extractListingOeNumbers(listing, extractOeNumbers(title));
     const description = extractListingDescription(listing);
     const brand =
@@ -935,7 +938,7 @@ export class IngestionProcessor extends WorkerHost {
         data: {
           title,
           brand: brand || canonicalPart.brand,
-          category: category || canonicalPart.category,
+          ...categoryUpdateForImport(canonicalPart, { category, categoryGroup }),
           oeNumbers: oeNumbers.length > 0 ? oeNumbers : canonicalPart.oeNumbers,
           manufacturerPartNumber: mpn || canonicalPart.manufacturerPartNumber,
           description: description || canonicalPart.description,
@@ -961,6 +964,7 @@ export class IngestionProcessor extends WorkerHost {
           title,
           brand,
           category,
+          categoryGroup,
           oeNumbers,
           manufacturerPartNumber: mpn,
           description,

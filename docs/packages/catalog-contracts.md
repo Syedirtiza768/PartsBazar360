@@ -1,6 +1,6 @@
 # @repo/catalog-contracts
 
-**Last reviewed:** 2026-12-24
+**Last reviewed:** 2026-12-25
 
 Shared types/schemas for the parts catalog, consumed by [[../apps/api]], [[../apps/buyer-marketplace]], [[../apps/seller-portal]], and [[../apps/admin-portal]] (notably **not** [[../apps/workshop-portal]] — see that note).
 
@@ -9,6 +9,18 @@ This is the contract boundary between the backend and the frontends — changes 
 ## Open questions / TODO
 - Document the actual shape of the core catalog entities (part, listing, compatibility/fitment, brand) once you're working in here.
 - Link this note to [[../MOTOR_PARTS_CATALOG_ARCHITECTURE]] entity-by-entity.
+
+## Category placement (`src/category-placement.ts`, `src/category-rules.ts`)
+
+Since 2026-12-25 the package reads a part's category out of its title. `placeByTitle(title)`
+returns the storefront category and group, or null when the title names no part;
+`placeCategory(part)` keeps a stored real group and only fills a gap; `isUnplacedCategory`
+says whether a group is one of the import's fallbacks ("General", "Other", empty);
+`groupForCategory` maps a category to its group. The table of part names is
+`category-rules.ts`: one row per category, names separated by `|`, a leading `~` for a
+general name that loses to any specific one. The API uses it at import and for the weight
+class fallback; the storefront uses it for job lists. Rules and measurements are in
+[[../apps/api]] under "category placement by title". Rebuild `dist` after editing the table.
 
 ## SEO engine (`src/seo/`)
 
