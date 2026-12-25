@@ -265,8 +265,10 @@ the page. A number is called an OE number only when the listing's part type supp
 rule now applies to the `<h1>` built in `packages/catalog-contracts/src/seo/metadata.ts`.
 
 **Foreign titles** (2026-12-25). Some vendor titles are German or Italian. `partName` puts a leading
-"Für" into English wherever a name is shown; the browser-tab title (`partTitle` in catalog-contracts)
-still uses the vendor's words. `readsAsEnglish` keeps titles that are foreign throughout out of the
+"Für" into English wherever a name is shown. The breadcrumb, browser-tab title, description, share
+titles, image text and structured data come from `partNameCore` in catalog-contracts, which drops
+that leading word instead (see [[../packages/catalog-contracts]]). The page address is stored with
+the part and keeps `fur-`. `readsAsEnglish` keeps titles that are foreign throughout out of the
 homepage's "Just added"; those parts stay on sale and in search. It is a short word list for the front
 page, not the import's stricter `looksLikeEnglishTitle`.
 
