@@ -1,6 +1,6 @@
 # buyer-marketplace
 
-**Last reviewed:** 2026-12-24
+**Last reviewed:** 2026-12-25
 
 Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-marketplace`, Next.js, dev port 3000.
 
@@ -25,6 +25,12 @@ line, saved part and checkout line show: name, number and its label, condition, 
 value is left out. Placeholder values ("General", "Unclassified", "undefined", raw ids) never reach
 the page. A number is called an OE number only when the listing's part type supports it; the same
 rule now applies to the `<h1>` built in `packages/catalog-contracts/src/seo/metadata.ts`.
+
+**Foreign titles** (2026-12-25). Some vendor titles are German or Italian. `partName` puts a leading
+"Für" into English wherever a name is shown; the browser-tab title (`partTitle` in catalog-contracts)
+still uses the vendor's words. `readsAsEnglish` keeps titles that are foreign throughout out of the
+homepage's "Just added"; those parts stay on sale and in search. It is a short word list for the front
+page, not the import's stricter `looksLikeEnglishTitle`.
 
 **What can be bought.** `lib/purchase-action-policy.ts` decides which buttons a product page shows.
 Buying is blocked by: no stock, a listing whose title and condition contradict each other, no

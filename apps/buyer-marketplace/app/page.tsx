@@ -20,7 +20,7 @@ import type { VehicleMakeOption } from "@/components/VehiclePicker";
 import { INTERNAL_API_URL } from "@/lib/api";
 import { WHATSAPP_NUMBER } from "@/lib/luxury-campaign";
 import { CATEGORY_PHOTOS, photoSrc } from "@/lib/part-photos";
-import { describeOffer, publicLabel } from "@/lib/part-view";
+import { describeOffer, publicLabel, readsAsEnglish } from "@/lib/part-view";
 import { getTaxonomy } from "@/lib/taxonomy";
 import type { BrowseResponse, FacetsResponse, Part } from "@/lib/types";
 
@@ -45,11 +45,11 @@ async function read<T>(path: string, revalidate: number, timeout = 8_000): Promi
   }
 }
 
-/** A listing fit for the front page: a photo, a name we can stand behind, no contradiction. */
+/** A listing fit for the front page: a photo, an English name we can stand behind, no contradiction. */
 function presentable(part: Part) {
   const photo = part.imageUrls?.[0];
   const offer = part.offers?.[0];
-  return Boolean(photo && !/\.svg(\?|$)/i.test(photo) && offer && !describeOffer(part, offer).conflict);
+  return Boolean(photo && !/\.svg(\?|$)/i.test(photo) && offer && readsAsEnglish(part) && !describeOffer(part, offer).conflict);
 }
 
 const CONDITION_PATHS = [

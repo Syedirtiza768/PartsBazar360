@@ -4,7 +4,7 @@ import { cartLineView, groupByShipment } from "@/lib/cart-line";
 import type { CartItem } from "@/lib/cart-context";
 import { buyerVisibleOffers } from "@/lib/format";
 import { fitmentForConfig, FITMENT_COPY } from "@/lib/fitment";
-import { describeOffer, ownNumber, partHeading, partName, publicLabel, referenceNumbers } from "@/lib/part-view";
+import { describeOffer, ownNumber, partHeading, partName, publicLabel, readsAsEnglish, referenceNumbers } from "@/lib/part-view";
 import { selectPurchaseActionPolicy } from "@/lib/purchase-action-policy";
 import type { Part } from "@/lib/types";
 
@@ -47,6 +47,15 @@ test("names drop what is printed beside them, and long names survive", () => {
   assert.equal(partName(part({ title: "DELPHI LP1305 Aftermarket Brake Pads - New Aftermarket", brand: "DELPHI", manufacturerPartNumber: "LP1305", category: "Brake Pads" })), "Delphi brake pads");
   assert.equal(partName(part({ title: "" })), "Car part");
   assert.match(partHeading(part({ title: "ذراع التحكم الأمامي", manufacturerPartNumber: "A222" })), /ذراع التحكم الأمامي · A222/);
+});
+
+test("a stray German \"for\" is put into English, and foreign names stay off the front page", () => {
+  assert.equal(partName(part({ title: "Für MEYLE 014 322 0001 OIL FILTER" })), "For Meyle 014 322 0001 Oil Filter");
+  assert.equal(partName(part({ title: "Für MEYLE 025 232 7117/PD BRAKE PAD SET, DISC BRAKE" })), "For Meyle 025 232 7117/PD Brake Pad Set, Disc Brake");
+  for (const title of ["Für MEYLE 014 322 0001 OIL FILTER", "Stabilizer links, front left, for BMW", "Brembo brake disc", "Radiator cover, Neutral switch", ""])
+    assert.equal(readsAsEnglish(part({ title })), true, title);
+  for (const title of ["Anlasser BOSCH 1986S00690", "Stoßdämpfer BILSTEIN", "FÃ¼hrungsgelenk Mercedes W114", "Sonda Lambda bosch 0258003478", "FAHRWERKSFEDER VORNE MEYLE"])
+    assert.equal(readsAsEnglish(part({ title })), false, title);
 });
 
 test("cart lines read like the product page, grouped by shipment", () => {
