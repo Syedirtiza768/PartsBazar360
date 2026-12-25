@@ -176,6 +176,73 @@ const reading = {
     await close(page);
   },
 
+  "tell me when one arrives: a guest is sent to sign in, a buyer keeps and removes an alert": async () => {
+    const wanted = `zzq${Date.now()}`;
+    const email = `alerts-${Date.now()}@example.test`;
+    const api = (path, init) => fetch(`http://localhost:4010/api${path}`, { headers: { "content-type": "application/json" }, ...init }).then((r) => r.json());
+    const { accessToken } = await api("/auth/register", { method: "POST", body: JSON.stringify({ name: "Alerts", email, password: "preview-pass-1" }) });
+
+    // A search that finds nothing offers the alert; a guest is sent to sign in and back.
+    const page = await visit(`/search/?q=${wanted}`, { width: 1280, height: 900 });
+    const signIn = page.getByRole("link", { name: "Sign in to be told when one arrives" });
+    await signIn.waitFor();
+    assert.match(decodeURIComponent(await signIn.getAttribute("href")), new RegExp(`next=/search/\\?q=${wanted}`));
+
+    await page.evaluate((token) => localStorage.setItem("pb360_access_token", token), accessToken);
+    await page.reload({ waitUntil: "load" });
+    await page.getByRole("button", { name: "Tell me when one arrives" }).click();
+    await page.getByText(/We'll write to you when/).waitFor();
+    assert.deepEqual((await state()).alerts[email].map((a) => a.query), [wanted]);
+
+    // It is in the account, and can be removed there.
+    await page.goto(SITE + "/account/alerts/", { waitUntil: "load" });
+    await page.getByRole("link", { name: wanted }).waitFor();
+    await page.getByRole("button", { name: new RegExp(`Remove the alert for ${wanted}`) }).click();
+    await page.getByText(/You have no alerts/).waitFor();
+    assert.equal((await state()).alerts[email].length, 0);
+    await close(page);
+
+    // A sold-out part offers the same.
+    const sold = await visit("/parts/preview-sold/", { width: 1280, height: 900 });
+    await sold.getByRole("link", { name: "Sign in to be told when one arrives" }).waitFor();
+    await close(sold);
+  },
+
+  "orders are found with the mobile number they were placed with": async () => {
+    const page = await visit("/account/purchases/");
+    await page.getByRole("heading", { name: "Find your orders" }).waitFor();
+    await page.getByLabel("Mobile number").fill(`0502${String(Date.now()).slice(-6)}`);
+    await page.getByRole("button", { name: "Text me a code" }).click();
+    await page.getByLabel("Digit 1 of 6").click();
+    await page.keyboard.type("123456", { delay: 40 });
+    // Signed in on the same page: the look-up goes, the account's orders load.
+    await page.getByRole("heading", { name: "Find your orders" }).waitFor({ state: "detached" });
+    assert.match(await page.evaluate(() => localStorage.getItem("pb360_access_token")), /^preview-token:/);
+    await close(page);
+  },
+
+  "a past order offers to buy a part again, or to find another when it has sold": async () => {
+    const line = (id, title, number, offerId) => ({
+      id: `line-${id}`, quantity: 1,
+      sellerOffer: { id: offerId, price: 32, currency: "AED", condition: "NEW", canonicalPart: { id: `00000000-0000-4000-8000-0000000000${id}`, slug: null, title, manufacturerPartNumber: number, oeNumbers: [], imageUrls: [] } },
+    });
+    const order = {
+      id: "preview-old-order", orderNumber: "PB-PREVIEW-1", createdAt: "2026-11-01T10:00:00.000Z", status: "PAID", paymentStatus: "SUCCEEDED",
+      totalAmount: 2132, currency: "AED", sellerOrders: [{ id: "so-1", subTotal: 2132, shippingTotal: 0 }],
+      items: [line("04", "Preview fixture oil filter HU816X", "HU816X", "fixture-offer-fits"), line("06", "Preview fixture headlight", "PREVIEW-SOLD-1", "fixture-offer-sold")],
+      shippingAddress: { name: "Preview", email: "", line1: "1 Street", city: "Dubai", country: "UAE" }, vehicle: null,
+    };
+    const page = await visit("/account/purchases/preview-old-order/", { width: 1280, height: 900, storage: { pb360_purchase_history_v1: [order] } });
+    // In stock now: one press puts it in the cart.
+    await page.getByRole("button", { name: "Buy again" }).click();
+    await page.getByText(/Added to your cart/).waitFor();
+    // Sold: the page sends the buyer to look for another unit by its number.
+    const find = page.getByRole("link", { name: "Find this part again" });
+    await find.waitFor();
+    assert.match(decodeURIComponent(await find.getAttribute("href")), /q=PREVIEW-SOLD-1/);
+    await close(page);
+  },
+
   "an account carries saved parts and vehicles from one device to another": async () => {
     // Its own account, and no reset: other journeys run beside this one and share the gateway.
     const email = `sync-${Date.now()}@example.test`;

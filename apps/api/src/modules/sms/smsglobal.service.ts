@@ -182,6 +182,18 @@ export class SmsGlobalService {
     );
   }
 
+  /** A part the buyer asked to hear about has been listed. One short text. */
+  async sendPartAlertSms(phone: string, query: string): Promise<void> {
+    const base = (process.env.BUYER_APP_URL || 'https://partsbazar360.com/buyer').replace(/\/$/, '');
+    const what = query.length > 40 ? `${query.slice(0, 39)}…` : query;
+    await this.sendMessage(
+      phone,
+      `PartsBazar360: a part matching "${what}" has been listed. See it: ${base}/search?q=${encodeURIComponent(query)}`,
+      'Part alert SMS is temporarily unavailable',
+      'Failed to send part alert SMS',
+    );
+  }
+
   async sendOrderUpdateSms(
     phone: string,
     update: {

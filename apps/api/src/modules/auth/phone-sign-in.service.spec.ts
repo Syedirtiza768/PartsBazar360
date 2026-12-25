@@ -19,6 +19,12 @@ function build(seed: { users?: any[]; customers?: any[] } = {}) {
     );
   const table = (rows: any[], prefix: string) => ({
     findUnique: async ({ where }: any) => rows.find((r) => matches(r, where)) ?? null,
+    findMany: async ({ where }: any) =>
+      rows.filter((r) =>
+        Object.entries(where ?? {}).every(([key, value]: [string, any]) =>
+          value && typeof value === 'object' && 'in' in value ? value.in.includes(r[key]) : r[key] === value,
+        ),
+      ),
     findFirst: async ({ where }: any) =>
       [...rows].reverse().find((r) => matches(r, where)) ?? null,
     count: async ({ where }: any) => rows.filter((r) => matches(r, where)).length,
@@ -108,6 +114,23 @@ describe('sign in with a mobile number and a code', () => {
     // Linked to the existing customer, so its orders are this account's.
     expect(t.customers).toHaveLength(1);
     expect(t.users[0]).toMatchObject({ customerId: 'c1', name: 'Guest Buyer' });
+  });
+
+  it('finds a guest order stored without the plus sign, but never guesses from a local number', async () => {
+    // Stored by a checkout with the code switched off: the digits as typed.
+    const full = build({ customers: [{ id: 'c1', phoneNormalized: '971501234567', name: 'Guest' }] });
+    const a = await full.service.request(PHONE);
+    await full.service.verify(a.challengeId, full.texts[0]!);
+    expect(full.customers).toHaveLength(1);
+    expect(full.customers[0].phoneNormalized).toBe(PHONE);
+    expect(full.users[0].customerId).toBe('c1');
+
+    // "0501234567" names no country: it is not linked, a new customer is made.
+    const local = build({ customers: [{ id: 'c1', phoneNormalized: '0501234567' }] });
+    const b = await local.service.request(PHONE);
+    await local.service.verify(b.challengeId, local.texts[0]!);
+    expect(local.customers).toHaveLength(2);
+    expect(local.users[0].customerId).not.toBe('c1');
   });
 
   it('refuses a wrong code, and stops after five', async () => {

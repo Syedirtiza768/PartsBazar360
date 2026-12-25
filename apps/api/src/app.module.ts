@@ -8,6 +8,7 @@ import { IngestionModule } from './modules/ingestion/ingestion.module';
 import { OperationsModule } from './modules/operations/operations.module';
 import { VehicleModule } from './modules/vehicle/vehicle.module';
 import { GarageModule } from './modules/garage/garage.module';
+import { AlertsModule } from './modules/alerts/alerts.module';
 import { SearchModule } from './modules/search/search.module';
 import { CartModule } from './modules/cart/cart.module';
 import { OrderModule } from './modules/order/order.module';
@@ -45,6 +46,7 @@ import { SalvageOsWebhookModule } from './modules/salvageos-webhooks/salvageos-w
     OperationsModule,
     VehicleModule,
     GarageModule,
+    AlertsModule,
     SearchModule,
     CartModule,
     OrderModule,

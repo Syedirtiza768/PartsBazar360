@@ -1,3 +1,4 @@
+import { AlertButton } from "@/components/AlertButton";
 import { SearchFailureTracker } from "@/components/SearchFailureTracker";
 import { SearchAdvertisingTracker } from "@/components/SearchAdvertisingTracker";
 import type { Metadata } from "next";
@@ -543,6 +544,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
                       Ask us to find it
                     </Link>
                   )}
+                  {params.q && <AlertButton query={params.q} />}
                   <Link
                     href="/search"
                     className={buttonClasses({ variant: "outline" })}

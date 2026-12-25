@@ -117,6 +117,28 @@ shipping totals. Tax is derived from the charged total after item subtotal,
 coupon discount, and shipping because tax is not currently stored as a
 separate order column.
 
+## 2026-12-25 part alerts
+
+`modules/alerts`: `GET /alerts`, `POST /alerts { query }`, `DELETE /alerts/:id` (JWT, role
+`BUYER`). An alert is a search the buyer wants to hear about: a part number, or a name and a
+car. One per buyer and search (compared without case or extra spaces), twenty per buyer, 3 to
+120 characters. Table `PartAlert` (migration `20261225120000_part_alert`, additive).
+
+`PartAlertsRunner` runs in the worker and is **off unless `PART_ALERTS_ENABLED=true`**. Every
+five minutes (`PART_ALERTS_TICK_MS`) it takes up to 25 alerts not looked at in the last half
+hour and runs each as a normal browse query, newest first. A listing counts only if it was
+created after the alert (or after its last message), has an offer in stock, and matched the
+search as typed: a result the search had to loosen is ignored, and so is a failed search. The
+buyer gets one message per alert per day and three in all, then the alert is removed. It goes
+by email (`EmailService.sendPartAlert`) when the account has a real address, otherwise by text
+(`SmsGlobalService.sendPartAlertSms`) to its number. Staff accounts are never written to.
+
+With the switch off, buyers can set and remove alerts and nothing is sent.
+
+Sign-in by code also now finds a checkout customer whose number was stored without its "+"
+("971501234567", "00971501234567") and rewrites it to the proved form. A local form
+("0501234567") names no country and is never linked.
+
 ## 2026-12-25 sign-in by mobile number and code
 
 `POST /auth/phone/request { phone }` texts a six-digit code and answers

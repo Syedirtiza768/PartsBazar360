@@ -66,6 +66,7 @@ const users = new Map(); // email -> user
 const tickets = [];
 const garages = new Map(); // account email -> saved vehicles
 const savedParts = new Map(); // account email -> [{ partId, savedAt }]
+const alerts = new Map(); // account email -> [{ id, query, createdAt, lastNotifiedAt }]
 /** Requests received per route, so tests can prove "exactly one order". */
 const log = [];
 
@@ -490,6 +491,26 @@ async function answerLocally(req, res, path, url) {
     const user = users.get(email);
     return user ? send(res, 200, { user: user.view }) : fail(res, 401, "Unauthorized");
   }
+  // "Tell me when one arrives". Kept here; nothing is ever sent.
+  if (path === "/alerts" || path.startsWith("/alerts/")) {
+    const email = String(req.headers.authorization || "").split("preview-token:")[1];
+    if (!users.has(email)) return fail(res, 401, "Unauthorized");
+    const mine = alerts.get(email) ?? alerts.set(email, []).get(email);
+    if (method === "POST") {
+      const query = String(body.query ?? "").replace(/\s+/g, " ").trim();
+      if (query.length < 3 || query.length > 120) return fail(res, 400, "Describe the part in 3 to 120 characters: its number, or its name and the car.");
+      let alert = mine.find((entry) => entry.query.toLowerCase() === query.toLowerCase());
+      if (!alert) mine.unshift(alert = { id: randomUUID(), query, createdAt: new Date().toISOString(), lastNotifiedAt: null });
+      return send(res, 201, alert);
+    }
+    if (method === "DELETE") {
+      const at = mine.findIndex((entry) => entry.id === path.split("/")[2]);
+      if (at < 0) return fail(res, 404, "Alert not found");
+      mine.splice(at, 1);
+    }
+    return send(res, 200, mine);
+  }
+
   // What an account remembers: vehicles and saved parts. Kept here, per account.
   if (path === "/garage" || path.startsWith("/garage/") || path === "/saved-parts" || path.startsWith("/saved-parts/")) {
     const email = String(req.headers.authorization || "").split("preview-token:")[1];
@@ -673,12 +694,12 @@ createServer(async (req, res) => {
       }
       if (action === "reset" && req.method === "POST") {
         scenario = structuredClone(DEFAULTS);
-        for (const store of [carts, checkouts, orders, users, garages, savedParts]) store.clear();
+        for (const store of [carts, checkouts, orders, users, garages, savedParts, alerts]) store.clear();
         tickets.length = 0;
         log.length = 0;
         return send(res, 200, { ok: true });
       }
-      return send(res, 200, { scenario, orders: [...orders.values()], tickets, garages: Object.fromEntries(garages), savedParts: Object.fromEntries(savedParts), log: log.slice(-300) });
+      return send(res, 200, { scenario, orders: [...orders.values()], tickets, garages: Object.fromEntries(garages), savedParts: Object.fromEntries(savedParts), alerts: Object.fromEntries(alerts), log: log.slice(-300) });
     }
 
     const path = url.pathname.replace(/^\/api/, "").replace(/\/$/, "") || "/";

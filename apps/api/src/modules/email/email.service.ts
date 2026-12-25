@@ -304,6 +304,35 @@ export class EmailService {
     );
   }
 
+  // --- Part alert to buyer -------------------------------------
+
+  /** A part the buyer asked to hear about has been listed. */
+  async sendPartAlert(
+    to: string,
+    alert: {
+      query: string;
+      matches: Array<{ id: string; slug: string | null; title: string }>;
+    },
+  ): Promise<void> {
+    const searchUrl = `${this.buyerAppUrl}/search?q=${encodeURIComponent(alert.query)}`;
+    const items = alert.matches
+      .map(
+        (part) =>
+          `<li><a href="${this.buyerAppUrl}/parts/${encodeURIComponent(part.slug || part.id)}/">${this.escapeHtml(part.title)}</a></li>`,
+      )
+      .join('');
+    const html = this.layout(`
+      <h1>A part you asked about has been listed</h1>
+      <p>You asked us to tell you when we list <strong>${this.escapeHtml(alert.query)}</strong>.</p>
+      <ul>${items}</ul>
+      <p>Most used parts are a single unit, so it may sell. Match the part number before you order.</p>
+      <a href="${searchUrl}" class="btn-outline">See the listings</a>
+      <hr class="divider" />
+      <p class="field">You get at most one message a day about this alert, and three in all. Remove it any time under <a href="${this.buyerAppUrl}/account/alerts/">Account, Alerts</a>.</p>
+    `);
+    await this.send(to, `Now listed: ${alert.query}`, html);
+  }
+
   // --- Ticket reply to buyer ------------------------------------
 
   async sendTicketReply(

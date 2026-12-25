@@ -14,6 +14,22 @@ Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-mar
   delivery switch (`GET /api/checkout/payment-options`); COD shows only for
   UAE deliveries and skips the hosted payment page ([[CHECKOUT_GUEST_FIRST]])
 
+## 2026-12-25 alerts, order look-up and buy again
+
+- **"Tell me when one arrives"** (`components/AlertButton.tsx`): on a search that finds nothing
+  (both empty states of `/search`) and on a sold-out part page. It keeps the search, or the
+  sold part's number, as an alert on the buyer's account (`POST /alerts`). A guest gets "Sign in
+  to be told when one arrives" and returns to the same page after signing in. `/account/alerts`
+  lists and removes alerts; "Alerts" is in the account menu.
+- **Order look-up.** `/account/purchases` shows a guest "Find your orders": the mobile number
+  the order was placed with, a texted code (`PhoneSignIn`), then every order for that number.
+  There is no look-up by order number alone: an order number can be guessed, a text cannot.
+- **Buy again** (`components/BuyAgain.tsx`) under each part of a past order. It reads the
+  part's live record: with a unit on sale it adds it to the cart, otherwise it links to a
+  search for the part's number ("Find this part again"). The order's old snapshot never decides.
+- The preview gateway answers `/alerts` from memory. Journeys: "tell me when one arrives…",
+  "orders are found with the mobile number…", "a past order offers to buy a part again…".
+
 ## 2026-12-25 sign in with a mobile number and a code
 
 `/login` opens on `PhoneSignIn` (`components/PhoneSignIn.tsx`): a mobile number, "Text me a

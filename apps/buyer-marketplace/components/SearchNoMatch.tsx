@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AlertButton } from "@/components/AlertButton";
 import { buttonClasses } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty-state";
 import { CarIcon, SearchIcon } from "@repo/ui/icons";
@@ -467,6 +468,7 @@ export function SearchNoMatch({
       >
         Ask us to find “{typed}”
       </Link>
+      <AlertButton query={typed} />
       <Link href="/search" className={buttonClasses({ variant: "outline" })}>
         Browse all parts
       </Link>
