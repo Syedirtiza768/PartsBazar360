@@ -701,6 +701,9 @@ model User {
   email               String?            @unique
   phone               String?            @unique
   phoneVerified       Boolean            @default(false)
+  /// When the holder of this number last proved it by a texted code. Null
+  /// when the number was only typed (checkout with the code switched off).
+  phoneProvenAt       DateTime?
   name                String?
   /**
    * BUYER | SELLER | ADMIN | SUPPORT_AGENT | FULFILLMENT_OPERATOR |
@@ -776,6 +779,27 @@ model UserVehicle {
 
   user          User                 @relation(fields: [userId], references: [id])
   vehicleConfig VehicleConfiguration @relation(fields: [vehicleConfigId], references: [id])
+}
+
+/// A texted code for signing in to an account by mobile number. Separate from
+/// PhoneVerificationChallenge, which belongs to a checkout session.
+model SignInChallenge {
+  id              String    @id @default(uuid())
+  phoneNormalized String
+  codeHash        String
+  expiresAt       DateTime
+  attempts        Int       @default(0)
+  maxAttempts     Int       @default(5)
+  lastSentAt      DateTime  @default(now())
+  consumedAt      DateTime?
+  deliveryStatus  String    @default("PENDING")
+  requestIpHash   String?
+  deviceHash      String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([phoneNormalized, createdAt])
+  @@index([requestIpHash, createdAt])
 }
 
 /// A part a signed-in buyer saved. Guests keep the same list on the device;

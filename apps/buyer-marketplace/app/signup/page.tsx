@@ -58,7 +58,7 @@ function SignupForm() {
     <AuthPage
       title="Create an account"
       intro="Keep your orders, vehicles and saved parts in one place, on any device. It's optional: you can check out without one."
-      footer={<>Already have one? <Link href={`/login${next !== "/account" ? `?next=${encodeURIComponent(next)}` : ""}`} className="text-link">Sign in</Link></>}
+      footer={<>Already have one, or prefer no password? <Link href={`/login${next !== "/account" ? `?next=${encodeURIComponent(next)}` : ""}`} className="text-link">Sign in with your mobile number</Link></>}
     >
       <form onSubmit={onSubmit} className="space-y-4">
         <Input label="Full name (optional)" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />

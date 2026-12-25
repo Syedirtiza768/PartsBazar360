@@ -38,8 +38,19 @@ type AuthContextValue = {
     password: string;
     name?: string;
   }) => Promise<AuthUser>;
+  /** Text a sign-in code to a mobile number. */
+  requestPhoneCode: (phone: string) => Promise<PhoneCodeSent>;
+  /** Match the code and sign in. Guest orders placed with the number appear in the account. */
+  verifyPhoneCode: (challengeId: string, code: string) => Promise<AuthUser>;
   logout: () => void;
   authHeaders: () => HeadersInit;
+};
+
+export type PhoneCodeSent = {
+  challengeId: string;
+  maskedPhone: string;
+  expiresInSeconds: number;
+  resendAfterSeconds: number;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -178,6 +189,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [persist],
   );
 
+  const requestPhoneCode = useCallback(async (phone: string) => {
+    const res = await fetch(`${API_BASE_URL}/auth/phone/request`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone }),
+    });
+    if (!res.ok) throw new Error(await parseError(res));
+    return (await res.json()) as PhoneCodeSent;
+  }, []);
+
+  const verifyPhoneCode = useCallback(
+    async (challengeId: string, code: string) => {
+      const res = await fetch(`${API_BASE_URL}/auth/phone/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challengeId, code }),
+      });
+      if (!res.ok) throw new Error(await parseError(res));
+      const data = (await res.json()) as { user: AuthUser; accessToken: string };
+      persist(data.accessToken, data.user);
+      return data.user;
+    },
+    [persist],
+  );
+
   const logout = useCallback(() => persist(null, null), [persist]);
 
   const authHeaders = useCallback((): HeadersInit => {
@@ -194,6 +230,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       createCheckoutAccount,
       register,
+      requestPhoneCode,
+      verifyPhoneCode,
       logout,
       authHeaders,
     }),
@@ -204,6 +242,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       createCheckoutAccount,
       register,
+      requestPhoneCode,
+      verifyPhoneCode,
       logout,
       authHeaders,
     ],

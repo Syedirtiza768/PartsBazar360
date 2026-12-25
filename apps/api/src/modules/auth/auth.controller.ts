@@ -1,6 +1,16 @@
-import { Body, Controller, Get, Headers, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import type { Request } from 'express';
 import { IsEmail, IsOptional, IsString, MinLength } from 'class-validator';
 import { AuthService } from './auth.service';
+import { PhoneSignInService } from './phone-sign-in.service';
 
 class RegisterBuyerDto {
   @IsEmail()
@@ -33,6 +43,19 @@ class PhoneLoginDto {
   password!: string;
 }
 
+class PhoneCodeRequestDto {
+  @IsString()
+  phone!: string;
+}
+
+class PhoneCodeVerifyDto {
+  @IsString()
+  challengeId!: string;
+
+  @IsString()
+  code!: string;
+}
+
 class ForgotPasswordDto {
   @IsEmail()
   email!: string;
@@ -49,7 +72,10 @@ class ResetPasswordDto {
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly phoneSignIn: PhoneSignInService,
+  ) {}
 
   @Post('register')
   registerBuyer(@Body() body: RegisterBuyerDto) {
@@ -64,6 +90,23 @@ export class AuthController {
   @Post('login/phone')
   loginWithPhone(@Body() body: PhoneLoginDto) {
     return this.auth.loginWithPhone(body);
+  }
+
+  /** Text a sign-in code to a mobile number. Says nothing about accounts. */
+  @Post('phone/request')
+  requestPhoneCode(@Body() body: PhoneCodeRequestDto, @Req() request: Request) {
+    const agent = request.headers['user-agent'];
+    return this.phoneSignIn.request(
+      body.phone,
+      request.ip,
+      Array.isArray(agent) ? agent[0] : agent,
+    );
+  }
+
+  /** Match the code and sign in to the buyer account for that number. */
+  @Post('phone/verify')
+  verifyPhoneCode(@Body() body: PhoneCodeVerifyDto) {
+    return this.phoneSignIn.verify(body.challengeId, body.code);
   }
 
   @Get('me')
