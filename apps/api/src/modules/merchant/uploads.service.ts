@@ -16,7 +16,7 @@ import {
 } from '../search/import-index-breaker';
 import { SearchOutboxService } from '../search/index/search-outbox.service';
 import {
-  extractCategory,
+  categoryForImport,
   extractOeNumbers,
   parseVehicleFromTitle,
 } from '../ingestion/listing-parser.util';
@@ -974,7 +974,7 @@ export class MerchantUploadsService {
       ...extractOeNumbers(title),
     ].filter((v): v is string => Boolean(v?.trim()));
     const parsedVehicle = parseVehicleFromTitle(title);
-    const category = raw.category?.trim() || extractCategory(title);
+    const { category, categoryGroup } = categoryForImport(title, raw.category);
     const partClassKey = resolvePartClassKey({ title, category });
     const resolved = resolveItemWeight({
       weightKg: shippingMetrics.weightKg,
@@ -1262,6 +1262,7 @@ export class MerchantUploadsService {
           primaryBrandId: brandMaster?.id,
           manufacturerPartNumber,
           category,
+          categoryGroup,
           oeNumbers: Array.from(new Set(oeNumbers.map((v) => v.toUpperCase()))),
           fitmentFlags: reviewReasons,
           imageUrls,

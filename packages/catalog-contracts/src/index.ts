@@ -23,6 +23,10 @@ export * from "./condition-preference";
 /** Wear and service categories, where new parts are shown first by default. */
 export * from "./service-categories";
 
+/** Reading a part's category out of its title, for listings that arrive
+ *  without one. Used by the import and by the backfill. */
+export * from "./category-placement";
+
 export const PART_TYPES = [
   "GENUINE_OEM",
   "OEM_EQUIVALENT",

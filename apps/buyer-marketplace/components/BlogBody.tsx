@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { blogLinks } from "@repo/ui/blog-links";
+import { storefrontPath } from "@/lib/guides";
 
 function renderInline(line: string) {
   const content: ReactNode[] = [];
@@ -8,13 +10,9 @@ function renderInline(line: string) {
   for (const link of blogLinks(line)) {
     content.push(
       line.slice(offset, link.start),
-      <a
-        key={link.start}
-        href={link.href}
-        className="text-link"
-      >
+      <Link key={link.start} href={storefrontPath(link.href)} className="text-link">
         {link.label}
-      </a>,
+      </Link>,
     );
     offset = link.end;
   }

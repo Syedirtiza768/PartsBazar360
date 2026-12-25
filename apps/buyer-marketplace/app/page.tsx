@@ -221,7 +221,10 @@ export default async function Home() {
 
       {(makes.length > 0 || brands.length > 0) && (
         <section aria-labelledby="by-make" className="mx-auto max-w-wide gutter py-10 lg:py-16">
-          <h2 id="by-make" className="section-title">Browse by vehicle make</h2>
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 id="by-make" className="section-title">Browse by vehicle make</h2>
+            <Link href="/vehicles" className="text-link min-h-touch content-center">All makes and models</Link>
+          </div>
           <ul className="mt-2 grid grid-cols-2 gap-x-6 sm:grid-cols-3 lg:grid-cols-4">
             {makes.map((make) => (
               <li key={make.slug}>

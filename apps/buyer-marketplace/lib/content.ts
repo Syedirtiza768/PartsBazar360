@@ -1,4 +1,5 @@
 import { INTERNAL_API_URL } from "@/lib/api";
+import { builtInGuide, withBuiltInGuides } from "@/lib/guides";
 
 export type BlogPostSummary = {
   id: string;
@@ -52,12 +53,17 @@ async function fetchContent<T>(path: string, fallback: T): Promise<T> {
     return fallback;
   }
 }
-export const getPublishedPosts = () =>
-  fetchContent<BlogPostSummary[]>("/blog/posts", []);
-export const getPublishedPost = (slug: string) =>
-  fetchContent<BlogPost | null>(
+/**
+ * Published posts, then the guides that ship with the storefront. A published
+ * post with a guide's address replaces that guide. When the API is down the
+ * built-in guides are still listed.
+ */
+export const getPublishedPosts = async (): Promise<BlogPostSummary[]> =>
+  withBuiltInGuides(await fetchContent<BlogPostSummary[]>("/blog/posts", []));
+export const getPublishedPost = async (slug: string): Promise<BlogPost | null> =>
+  (await fetchContent<BlogPost | null>(
     "/blog/posts/" + encodeURIComponent(slug),
     null,
-  );
+  )) ?? builtInGuide(slug);
 export const getShippingPolicy = () =>
   fetchContent<ShippingPolicy>("/policy/shipping", FALLBACK_SHIPPING_POLICY);

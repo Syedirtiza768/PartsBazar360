@@ -21,6 +21,7 @@ import {
   type SearchParamsShape,
 } from "@/components/FilterSidebar";
 import { ListingLayout, ListToolbar, ResultList } from "@/components/ListingLayout";
+import { MarqueShelf } from "@/components/MarqueShelf";
 import { SeoLinkCloud } from "@/components/SeoLinkCloud";
 import { SortSelect } from "@/components/SortSelect";
 import { VehicleScopeLink } from "@/components/VehicleScopeLink";
@@ -28,6 +29,7 @@ import {
   AllConditionsLink,
   ConditionListingSync,
 } from "@/components/ConditionControl";
+import { guidesForGroup } from "@/lib/guides";
 import { taxonomySeo } from "@/lib/seo";
 import type { FacetsResponse } from "@/lib/types";
 import {
@@ -188,6 +190,17 @@ export async function TaxonomyLanding({
   const hasFacets = Object.values(facets).some((values) => values.length > 0);
 
   const filtered = countActiveFilters(rawFilterParams) > 0;
+  // Buying guides written for this part of the car.
+  const guides = guidesForGroup(
+    node.kind === "categoryGroup"
+      ? node.name
+      : node.kind === "category"
+        ? node.parents?.find((parent) => parent.kind === "categoryGroup")?.name
+        : null,
+  );
+  const marque =
+    (node.kind === "make" || node.kind === "model") &&
+    page === 1 && !filtered && !rawFilterParams.sort && results.items.length > 0;
 
   return (
     <div className="mx-auto max-w-wide gutter pb-12 pt-0 sm:pt-2 lg:pt-4">
@@ -211,6 +224,11 @@ export async function TaxonomyLanding({
           {filtered ? " with your filters" : ""}
         </p>
       </header>
+
+      {/* A make or model opens with its models, areas of the car and latest
+          arrivals. Only on the first page with no filter, so a filtered or
+          later page starts with its list. */}
+      {marque && <MarqueShelf node={node} facets={facets} basePath={taxonomyBasePath} />}
 
       <ListingLayout facets={hasFacets ? facets : null} params={filterParams} resultCount={results.total} path={taxonomyBasePath}>
         {/* Only for a buyer with a saved vehicle. The link goes to /search,
@@ -252,7 +270,7 @@ export async function TaxonomyLanding({
           </>
         ) : (
           <>
-            <ResultList items={results.items} />
+            <ResultList items={results.items} heading={marque ? "h3" : "h2"} />
             {/* Real anchors, server-rendered: how a crawler reaches deep pages. */}
             <Pagination
               page={page}
@@ -265,6 +283,14 @@ export async function TaxonomyLanding({
 
       {/* Page copy, not only a meta tag: the text that sets this page apart. */}
       {page === 1 && <p className="mt-12 max-w-[68ch] text-graphite-700">{seo.description}</p>}
+      {page === 1 && guides.length > 0 && (
+        <p className="mt-4 flex flex-wrap gap-x-6 text-graphite-700">
+          <span className="inline-flex min-h-touch items-center">Guides:</span>
+          {guides.map((guide) => (
+            <Link key={guide.slug} href={`/blog/${guide.slug}`} className="text-link inline-flex min-h-touch items-center">{guide.title}</Link>
+          ))}
+        </p>
+      )}
       <SeoLinkCloud
         heading={`Other ${node.kind === "brand" ? "brands" : node.kind === "make" || node.kind === "model" ? "vehicles" : "parts"}`}
         links={siblingLinks}

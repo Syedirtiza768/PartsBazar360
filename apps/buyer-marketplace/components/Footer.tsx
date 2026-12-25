@@ -15,6 +15,8 @@ const GROUPS: Array<{ title: string; links: Array<[string, string]> }> = [
       [categoryPath("Suspension"), "Suspension"],
       [categoryPath("Brakes"), "Brakes"],
       [categoryPath("Engine"), "Engine"],
+      ["/vehicles", "Makes and models"],
+      ["/kits", "Parts for a job"],
       [brandPath("FEBEST"), "FEBEST parts"],
       ["/luxury", "Luxury car parts"],
     ],
