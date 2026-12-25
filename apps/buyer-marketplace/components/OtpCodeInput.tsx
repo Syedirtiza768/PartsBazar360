@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { cn } from "@repo/ui/cn";
+import { useT } from "@/lib/i18n/client";
 
 export function OtpCodeInput({
   value,
@@ -15,6 +16,7 @@ export function OtpCodeInput({
   error?: string | null;
 }) {
   const refs = useRef<Array<HTMLInputElement | null>>([]);
+  const t = useT();
 
   useEffect(() => {
     if (!disabled) refs.current[0]?.focus();
@@ -39,9 +41,11 @@ export function OtpCodeInput({
   return (
     <div>
       <label className="mb-2 block text-sm font-medium text-slate-700">
-        Verification code
+        {t("checkout.otpLabel")}
       </label>
+      {/* A code is read left to right in Arabic too, so the six boxes keep that order. */}
       <div
+        dir="ltr"
         className="grid w-full max-w-[20rem] grid-cols-6 gap-1 sm:gap-2"
         onPaste={(event) => {
           if (applyWholeCode(event.clipboardData.getData("text"))) {
@@ -55,7 +59,7 @@ export function OtpCodeInput({
             ref={(element) => {
               refs.current[index] = element;
             }}
-            aria-label={`Digit ${index + 1} of 6`}
+            aria-label={t("checkout.otpDigit", { n: index + 1 })}
             value={value[index] || ""}
             disabled={disabled}
             inputMode="numeric"

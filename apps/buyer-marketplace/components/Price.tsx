@@ -2,6 +2,7 @@
 
 import { cn } from "@repo/ui/cn";
 import { useCurrency } from "@/lib/currency-context";
+import { useT } from "@/lib/i18n/client";
 
 const SIZES = {
   sm: "text-sm",
@@ -24,12 +25,13 @@ export function Price({
   from?: boolean;
   className?: string;
 }) {
+  const t = useT();
   const { format } = useCurrency();
 
   return (
     <span className={cn("inline-flex items-baseline gap-1", className)}>
-      {from && <span className="text-xs font-normal text-graphite-600">From</span>}
-      <span className={cn("price", SIZES[size])}>{format(amount, currency)}</span>
+      {from && <span className="text-xs font-normal text-graphite-600">{t("part.priceFrom")}</span>}
+      <span className={cn("price ltr-isolate", SIZES[size])}>{format(amount, currency)}</span>
     </span>
   );
 }

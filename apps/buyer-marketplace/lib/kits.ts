@@ -14,12 +14,15 @@
 import { placeByTitle } from "@repo/catalog-contracts";
 import { fetchCatalogue } from "@/lib/catalogue-down";
 import { INTERNAL_API_URL } from "@/lib/api";
+import type { MessageKey } from "@/lib/i18n";
 import type { BrowseResponse, Part } from "@/lib/types";
 
 export interface KitRole {
   key: string;
   /** What the buyer reads: "Brake pads". */
   name: string;
+  /** The message that holds `name` in the buyer's language. */
+  nameKey: MessageKey;
   /** The words searched for, after the model. */
   search: string;
   /** Storefront categories a result's title must place it in. */
@@ -28,12 +31,16 @@ export interface KitRole {
   title?: RegExp;
   /** One plain line on choosing: side, axle, quantity. */
   note?: string;
+  /** The message that holds `note`. */
+  noteKey?: MessageKey;
 }
 
 export interface KitJob {
   slug: string;
   name: string;
+  nameKey: MessageKey;
   summary: string;
+  summaryKey: MessageKey;
   roles: KitRole[];
 }
 
@@ -41,69 +48,81 @@ export const KIT_JOBS: KitJob[] = [
   {
     slug: "front-suspension-refresh",
     name: "Front suspension refresh",
+    nameKey: "listing.kitJobFrontSuspension",
     summary: "The joints, arms and dampers that wear together at the front of the car.",
+    summaryKey: "listing.kitJobFrontSuspensionSummary",
     roles: [
-      { key: "arms", name: "Control arms", search: "front control arm", categories: ["Control Arms"], note: "Left and right differ, and so do upper and lower. Check each side." },
-      { key: "ball-joints", name: "Ball joints", search: "ball joint", categories: ["Ball Joints"] },
-      { key: "links", name: "Sway bar links", search: "sway bar link", categories: ["Sway Bar Links"], note: "One for each side." },
-      { key: "tie-rods", name: "Tie rod ends", search: "tie rod end", categories: ["Tie Rods"], note: "Inner and outer are separate parts." },
-      { key: "mounts", name: "Strut mounts", search: "strut mount", categories: ["Strut Mounts"] },
-      { key: "shocks", name: "Shock absorbers", search: "front shock absorber", categories: ["Struts & Shocks"], note: "Replace in pairs across the axle." },
+      { key: "arms", name: "Control arms", nameKey: "listing.kitRoleControlArms", search: "front control arm", categories: ["Control Arms"], note: "Left and right differ, and so do upper and lower. Check each side.", noteKey: "listing.kitNoteSides" },
+      { key: "ball-joints", name: "Ball joints", nameKey: "listing.kitRoleBallJoints", search: "ball joint", categories: ["Ball Joints"] },
+      { key: "links", name: "Sway bar links", nameKey: "listing.kitRoleSwayBarLinks", search: "sway bar link", categories: ["Sway Bar Links"], note: "One for each side.", noteKey: "listing.kitNoteEachSide" },
+      { key: "tie-rods", name: "Tie rod ends", nameKey: "listing.kitRoleTieRodEnds", search: "tie rod end", categories: ["Tie Rods"], note: "Inner and outer are separate parts.", noteKey: "listing.kitNoteInnerOuter" },
+      { key: "mounts", name: "Strut mounts", nameKey: "listing.kitRoleStrutMounts", search: "strut mount", categories: ["Strut Mounts"] },
+      { key: "shocks", name: "Shock absorbers", nameKey: "listing.kitRoleShockAbsorbers", search: "front shock absorber", categories: ["Struts & Shocks"], note: "Replace in pairs across the axle.", noteKey: "listing.kitNotePairs" },
     ],
   },
   {
     slug: "rear-suspension-refresh",
     name: "Rear suspension refresh",
+    nameKey: "listing.kitJobRearSuspension",
     summary: "Arms, bushings, links, springs and dampers at the rear of the car.",
+    summaryKey: "listing.kitJobRearSuspensionSummary",
     roles: [
-      { key: "arms", name: "Arms and bushings", search: "rear arm bushing", categories: ["Control Arms"] },
-      { key: "links", name: "Sway bar links", search: "rear sway bar link", categories: ["Sway Bar Links"] },
-      { key: "springs", name: "Coil springs", search: "rear coil spring", categories: ["Coil Springs"], note: "Replace in pairs across the axle." },
-      { key: "shocks", name: "Shock absorbers", search: "rear shock absorber", categories: ["Struts & Shocks"], note: "Replace in pairs across the axle." },
+      { key: "arms", name: "Arms and bushings", nameKey: "listing.kitRoleArmsBushings", search: "rear arm bushing", categories: ["Control Arms"] },
+      { key: "links", name: "Sway bar links", nameKey: "listing.kitRoleSwayBarLinks", search: "rear sway bar link", categories: ["Sway Bar Links"] },
+      { key: "springs", name: "Coil springs", nameKey: "listing.kitRoleCoilSprings", search: "rear coil spring", categories: ["Coil Springs"], note: "Replace in pairs across the axle.", noteKey: "listing.kitNotePairs" },
+      { key: "shocks", name: "Shock absorbers", nameKey: "listing.kitRoleShockAbsorbers", search: "rear shock absorber", categories: ["Struts & Shocks"], note: "Replace in pairs across the axle.", noteKey: "listing.kitNotePairs" },
     ],
   },
   {
     slug: "brake-service",
     name: "Brake service",
+    nameKey: "listing.kitJobBrakes",
     summary: "Pads and discs for one axle, with the sensor and hoses that are checked at the same time.",
+    summaryKey: "listing.kitJobBrakesSummary",
     roles: [
-      { key: "pads", name: "Brake pads", search: "brake pads", categories: ["Brake Pads"], note: "A set covers one axle. Front and rear sets differ." },
-      { key: "discs", name: "Brake discs", search: "brake disc", categories: ["Brake Discs & Rotors"], note: "Sold singly unless the listing says pair. Check the diameter." },
-      { key: "sensors", name: "Pad wear sensors", search: "brake pad wear sensor", categories: ["Brakes"], title: /wear|sensor/i },
-      { key: "hoses", name: "Brake hoses", search: "brake hose", categories: ["Brake Hoses & Lines"] },
+      { key: "pads", name: "Brake pads", nameKey: "listing.kitRoleBrakePads", search: "brake pads", categories: ["Brake Pads"], note: "A set covers one axle. Front and rear sets differ.", noteKey: "listing.kitNotePadSet" },
+      { key: "discs", name: "Brake discs", nameKey: "listing.kitRoleBrakeDiscs", search: "brake disc", categories: ["Brake Discs & Rotors"], note: "Sold singly unless the listing says pair. Check the diameter.", noteKey: "listing.kitNoteDiscs" },
+      { key: "sensors", name: "Pad wear sensors", nameKey: "listing.kitRolePadSensors", search: "brake pad wear sensor", categories: ["Brakes"], title: /wear|sensor/i },
+      { key: "hoses", name: "Brake hoses", nameKey: "listing.kitRoleBrakeHoses", search: "brake hose", categories: ["Brake Hoses & Lines"] },
     ],
   },
   {
     slug: "engine-service",
     name: "Engine service",
+    nameKey: "listing.kitJobEngine",
     summary: "The filters and plugs changed at a service. Engines differ within a model, so check each number.",
+    summaryKey: "listing.kitJobEngineSummary",
     roles: [
-      { key: "oil-filter", name: "Oil filter", search: "oil filter", categories: ["Oil Filters"] },
-      { key: "air-filter", name: "Air filter", search: "air filter", categories: ["Air Filters"] },
-      { key: "cabin-filter", name: "Cabin filter", search: "cabin filter", categories: ["Cabin Air Filters"] },
-      { key: "fuel-filter", name: "Fuel filter", search: "fuel filter", categories: ["Fuel System"], title: /filter/i },
-      { key: "plugs", name: "Spark plugs", search: "spark plug", categories: ["Spark Plugs"], note: "Petrol engines only. One for each cylinder." },
+      { key: "oil-filter", name: "Oil filter", nameKey: "listing.kitRoleOilFilter", search: "oil filter", categories: ["Oil Filters"] },
+      { key: "air-filter", name: "Air filter", nameKey: "listing.kitRoleAirFilter", search: "air filter", categories: ["Air Filters"] },
+      { key: "cabin-filter", name: "Cabin filter", nameKey: "listing.kitRoleCabinFilter", search: "cabin filter", categories: ["Cabin Air Filters"] },
+      { key: "fuel-filter", name: "Fuel filter", nameKey: "listing.kitRoleFuelFilter", search: "fuel filter", categories: ["Fuel System"], title: /filter/i },
+      { key: "plugs", name: "Spark plugs", nameKey: "listing.kitRoleSparkPlugs", search: "spark plug", categories: ["Spark Plugs"], note: "Petrol engines only. One for each cylinder.", noteKey: "listing.kitNotePlugs" },
     ],
   },
   {
     slug: "cooling-refresh",
     name: "Cooling refresh",
+    nameKey: "listing.kitJobCooling",
     summary: "The pump, thermostat and plastic parts of the cooling circuit that age together.",
+    summaryKey: "listing.kitJobCoolingSummary",
     roles: [
-      { key: "pump", name: "Water pump", search: "water pump", categories: ["Water Pumps"] },
-      { key: "thermostat", name: "Thermostat", search: "thermostat", categories: ["Thermostats"] },
-      { key: "hoses", name: "Coolant hoses", search: "coolant hose", categories: ["Radiator Hoses"] },
-      { key: "tank", name: "Expansion tank", search: "expansion tank", categories: ["Cooling"], title: /tank|reservoir|cap/i },
+      { key: "pump", name: "Water pump", nameKey: "listing.kitRoleWaterPump", search: "water pump", categories: ["Water Pumps"] },
+      { key: "thermostat", name: "Thermostat", nameKey: "listing.kitRoleThermostat", search: "thermostat", categories: ["Thermostats"] },
+      { key: "hoses", name: "Coolant hoses", nameKey: "listing.kitRoleCoolantHoses", search: "coolant hose", categories: ["Radiator Hoses"] },
+      { key: "tank", name: "Expansion tank", nameKey: "listing.kitRoleExpansionTank", search: "expansion tank", categories: ["Cooling"], title: /tank|reservoir|cap/i },
     ],
   },
   {
     slug: "drive-belt",
     name: "Drive belt",
+    nameKey: "listing.kitJobDriveBelt",
     summary: "The belt that drives the alternator and pumps, with the tensioner and pulleys it runs on.",
+    summaryKey: "listing.kitJobDriveBeltSummary",
     roles: [
-      { key: "belt", name: "Belt", search: "drive belt", categories: ["Engine"], title: /belt/i },
-      { key: "tensioner", name: "Tensioner", search: "belt tensioner", categories: ["Engine", "Timing Belts & Chains"], title: /tension/i },
-      { key: "pulley", name: "Idler pulleys", search: "idler pulley", categories: ["Engine"], title: /pulley/i },
+      { key: "belt", name: "Belt", nameKey: "listing.kitRoleBelt", search: "drive belt", categories: ["Engine"], title: /belt/i },
+      { key: "tensioner", name: "Tensioner", nameKey: "listing.kitRoleTensioner", search: "belt tensioner", categories: ["Engine", "Timing Belts & Chains"], title: /tension/i },
+      { key: "pulley", name: "Idler pulleys", nameKey: "listing.kitRoleIdlerPulleys", search: "idler pulley", categories: ["Engine"], title: /pulley/i },
     ],
   },
 ];

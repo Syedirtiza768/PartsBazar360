@@ -63,7 +63,7 @@ function FieldShell({
           )}
         >
           {label}
-          {required && <span className="ml-0.5 text-red-500" aria-hidden="true">*</span>}
+          {required && <span className="ms-0.5 text-red-500" aria-hidden="true">*</span>}
         </label>
       )}
       {children}
@@ -134,13 +134,13 @@ export function Select({
           aria-describedby={describedBy(id, hint, error)}
           // `truncate` keeps a long option label (engine + transmission + trim)
           // from pushing the control wider than its grid cell.
-          className={cn(inputBaseClasses, borderFor(error), "appearance-none truncate pr-10")}
+          className={cn(inputBaseClasses, borderFor(error), "appearance-none truncate pe-10")}
           {...rest}
         >
           {children}
         </select>
         <svg
-          className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+          className="pointer-events-none absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"

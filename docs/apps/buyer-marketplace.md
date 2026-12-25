@@ -53,6 +53,73 @@ Four ways into the range that do not start with a search.
 Unit tests: `tests/browsing.test.ts`, `tests/category-placement.test.ts`. Journeys: "makes
 and models", "a job list", "guides".
 
+## 2026-12-25 reach: Arabic, chassis number, installable app
+
+**Two languages (`lib/i18n/`).** English is the source. `messages/*.ts` holds one file per
+area (`shell`, `part`, `listing`, `checkout`, `account`), each with an English object and an
+Arabic object typed to have the same keys, so a missing Arabic text is a type error.
+Client components read messages with `useT()` (`client.tsx`), server components with
+`await getT()` or a `t` prop (`server.ts`); functions in `lib/` that build buyer text take an
+optional last `t` that defaults to English, which is why the older unit tests did not change.
+
+- **The flag.** `NEXT_PUBLIC_ARABIC=1` at build time switches Arabic on (in production:
+  `STOREFRONT_ARABIC=1` in `.env`, then rebuild the storefront image). Without it
+  `getLang()` returns English without reading a cookie, the switch draws nothing, and pages
+  are cached exactly as before. With it, the root layout reads the `pb_lang` cookie, sets
+  `<html lang dir>`, and every page renders per request.
+- **The switch** (`LanguageSwitch`) is in the footer and the phone menu. It sets the cookie
+  and refreshes; there are no `/ar/` addresses, and `metadata` and JSON-LD stay English.
+- **What stays English:** part titles and descriptions, category, make, model and brand
+  names (the fourteen category groups do have Arabic names, `groupLabel`), all but the six
+  Gulf country names, the currency names, the printable order document, text that goes
+  into the support system (ticket subjects and the parts-list message), and the policies, guides and campaign page, which `EnglishOnly` wraps in a
+  left-to-right block under a one-line notice. On listing and part pages the header tells
+  an Arabic reader that part names are in English.
+- **Arabic search** (`arabic-search.ts`). A search with Arabic letters is read into the
+  English the catalogue is written in before it runs, in the search field and again on the
+  results page for links: "فحمات فرامل تويوتا كامري" becomes "brake pads Toyota Camry". The
+  list holds the words Gulf parts counters use beside the standard names, the makes, and
+  the common models. Part numbers and years pass through; small words are dropped; a word
+  the list does not know is left out.
+- **Right-to-left.** The layout already used logical spacing. Arabic text gets no letter
+  spacing (`:lang(ar)` in `globals.css`), numbers, prices and part numbers stay in Western
+  digits inside `ltr-isolate`, and the menu sheet opens from the right.
+- **Review before launch.** `npm run i18n:sheet` writes every message, English beside
+  Arabic, to `tmp/arabic-review.csv`. `tests/i18n.test.ts` checks that Arabic never uses a
+  placeholder its English lacks and that no Arabic value is a copy of the English.
+
+**Chassis number (`lib/vin.ts`, `ChassisLookup`).** On the garage page a buyer can type the
+17-character chassis number. It is read in the browser and never sent: characters 1 to 3
+give the make from a table of maker codes (308 checked against the public NHTSA reference,
+the rest are codes for cars built outside North America), character 10 gives the model year
+for North American and Asian-built cars and the Volkswagen group, and character 9 is
+checked where it is compulsory (North America, China), so a mistyped number is refused.
+The reading pre-selects the make in the vehicle picker, and the year when the chosen model
+has exactly one of the years the number can mean. The buyer chooses the model and engine:
+the page says the number does not state them. A code several makes share (Jeep, Dodge,
+Chrysler) asks which. A make we do not list is named, with a link that puts the number in
+the help form. The number is saved with the vehicle on the device only, as before. A
+number typed in the search field can be carried to the garage through the tab's storage,
+never in the address.
+
+**Installable app.** `app/manifest.ts` serves the manifest at `/buyer/manifest.webmanifest`
+(scope and start `/buyer/`, icons in `public/icons/`). `public/sw.js` is the service worker,
+registered by `AppInstall` in production builds only: on a page load that fails because the
+device is offline it shows `public/offline.html` (English and Arabic), and it touches no
+other request and stores no part, price or account page. The footer's "Install the app"
+opens the browser's own install prompt where there is one and says how on an iPhone; the
+site never opens a prompt by itself. `NEXT_PUBLIC_APP_INSTALL=0` (`STOREFRONT_APP_INSTALL=0`
+in `.env`, then rebuild) removes the link and unregisters the worker from devices on their
+next visit. Nothing in nginx changes: `/buyer/` already reaches all four files.
+
+**Journeys.** `tests/preview/regression.mjs` has one journey for each: the chassis number
+(read, refused when mistyped, never in a request or an address), Arabic (the switch,
+right-to-left, an Arabic search, no page wider than the phone, and, on a build with Arabic
+off, that the cookie alone changes nothing), and install (manifest, icons, worker, the
+offline page). The harness now answers the enrichment "prewarm" beacon itself: with
+requests intercepted, Chrome never completes a redirected beacon, and six of them hold
+every connection to the site. A plain browser does not do this.
+
 ## 2026-12-25 trade desk: company details, quotes, order document
 
 - **Trade account** (`/account/trade`, `lib/trade.ts`): a signed-in buyer gives the company

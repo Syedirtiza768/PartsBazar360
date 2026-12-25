@@ -1,11 +1,13 @@
 "use client";
 
+import { withNodes } from "@/lib/i18n/rich";
 import { FormEvent, useEffect, useState } from "react";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/field";
 import { FormError } from "@/components/AuthPage";
 import { OtpCodeInput } from "@/components/OtpCodeInput";
 import { useAuth, type PhoneCodeSent } from "@/lib/auth-context";
+import { useT } from "@/lib/i18n/client";
 
 /**
  * Sign in with a mobile number and a texted code. No password: the code
@@ -14,6 +16,7 @@ import { useAuth, type PhoneCodeSent } from "@/lib/auth-context";
  */
 export function PhoneSignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const { requestPhoneCode, verifyPhoneCode } = useAuth();
+  const t = useT();
   const [phone, setPhone] = useState("");
   const [sent, setSent] = useState<PhoneCodeSent | null>(null);
   const [code, setCode] = useState("");
@@ -37,7 +40,7 @@ export function PhoneSignIn({ onSignedIn }: { onSignedIn: () => void }) {
       setCode("");
       setWait(result.resendAfterSeconds);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "We couldn't send the code. Try again.");
+      setError(err instanceof Error ? err.message : t("checkout.signInSendFailed"));
     } finally {
       setBusy(false);
     }
@@ -51,7 +54,7 @@ export function PhoneSignIn({ onSignedIn }: { onSignedIn: () => void }) {
       await verifyPhoneCode(sent.challengeId, value);
       onSignedIn();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "We couldn't check the code. Try again.");
+      setError(err instanceof Error ? err.message : t("checkout.signInCheckFailed"));
       setCode("");
     } finally {
       setBusy(false);
@@ -62,26 +65,27 @@ export function PhoneSignIn({ onSignedIn }: { onSignedIn: () => void }) {
     return (
       <form onSubmit={(event: FormEvent) => { event.preventDefault(); void send(); }} className="space-y-4">
         <Input
-          label="Mobile number"
+          label={t("checkout.mobileNumber")}
           type="tel"
           inputMode="tel"
           autoComplete="tel"
+          dir="ltr"
           placeholder="050 123 4567"
-          hint="Outside the UAE, start with your country code, for example +966."
+          hint={t("checkout.signInPhoneHint")}
           required
           value={phone}
           onChange={(event) => setPhone(event.target.value)}
         />
         <FormError>{error}</FormError>
-        <Button type="submit" size="lg" fullWidth loading={busy}>Text me a code</Button>
-        <p className="text-sm text-graphite-700">No password needed. If you have ordered with this number, your orders will be in your account.</p>
+        <Button type="submit" size="lg" fullWidth loading={busy}>{t("checkout.textMeCode")}</Button>
+        <p className="text-sm text-graphite-700">{t("checkout.signInNoPassword")}</p>
       </form>
     );
   }
 
   return (
     <form onSubmit={(event: FormEvent) => { event.preventDefault(); void verify(code); }} className="space-y-4">
-      <p role="status" className="text-graphite-800">We texted a 6-digit code to <span className="ltr-isolate font-semibold">{sent.maskedPhone}</span>.</p>
+      <p role="status" className="text-graphite-800">{withNodes(t("checkout.signInCodeSentTo"), { phone: <span className="ltr-isolate font-semibold">{sent.maskedPhone}</span> })}</p>
       <OtpCodeInput
         value={code}
         onChange={(value) => { setCode(value); if (value.length === 6) void verify(value); }}
@@ -89,12 +93,12 @@ export function PhoneSignIn({ onSignedIn }: { onSignedIn: () => void }) {
         error={error}
       />
       <FormError>{error}</FormError>
-      <Button type="submit" size="lg" fullWidth loading={busy} disabled={code.length !== 6}>Sign in</Button>
+      <Button type="submit" size="lg" fullWidth loading={busy} disabled={code.length !== 6}>{t("common.signIn")}</Button>
       <p className="flex flex-wrap gap-x-5">
         <button type="button" className="text-link min-h-touch disabled:text-graphite-600 disabled:no-underline" disabled={wait > 0 || busy} onClick={() => void send()}>
-          {wait > 0 ? `Send another code in ${wait} s` : "Send another code"}
+          {wait > 0 ? t("checkout.signInResendIn", { seconds: wait }) : t("checkout.signInResend")}
         </button>
-        <button type="button" className="text-link min-h-touch" onClick={() => { setSent(null); setError(null); }}>Use a different number</button>
+        <button type="button" className="text-link min-h-touch" onClick={() => { setSent(null); setError(null); }}>{t("checkout.signInDifferentNumber")}</button>
       </p>
     </form>
   );

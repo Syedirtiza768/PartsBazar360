@@ -25,6 +25,10 @@ const state = () => fetch(`${GATEWAY}/state`).then((r) => r.json());
 async function visit(path, { width = 390, height = 844, storage = {} } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 768, hasTouch: width < 768 });
   await context.route(/^https?:\/\/(?!localhost)/, (route) => route.abort());
+  // With requests intercepted, Chrome never completes a beacon that is redirected
+  // (here: to the address with a trailing slash). Six of them hold every
+  // connection to the site, and the next page waits. Answer it in this layer.
+  await context.route(/\/search\/enrichment\/prewarm/, (route) => route.fulfill({ status: 201, contentType: "application/json", body: "{}" }));
   await context.addInitScript((values) => { for (const key in values) localStorage.setItem(key, JSON.stringify(values[key])); }, storage);
   const page = await context.newPage();
   page.setDefaultTimeout(9000);
@@ -632,6 +636,163 @@ const reading = {
     const brakes = await visit("/parts/system/brakes/");
     assert.ok((await brakes.locator("main a[href*='/blog/left-right-front-rear']").count()) > 0, "the brakes page points to a guide");
     await close(brakes);
+  },
+  "chassis number: read on the device, names the make, and never enters an address": async () => {
+    const vin = "JTMHX05J5E4056789";
+    const page = await visit("/garage/", { width: 1280, height: 900 });
+    const seen = [];
+    page.on("request", (request) => seen.push(request.url() + (request.postData() ?? "")));
+    const panel = page.locator("[data-chassis-lookup]");
+    const field = panel.getByRole("textbox", { name: "Chassis number (VIN)" });
+    const read = panel.getByRole("button", { name: "Read number" });
+
+    await field.fill("JTMHX05J5E40567");
+    await read.click();
+    await panel.getByText("A chassis number has 17 characters. This one has 15.").waitFor();
+    // A North American number with a wrong check character is a typing mistake.
+    await field.fill("1M8GDM9A1KP042788");
+    await read.click();
+    await panel.getByText(/does not add up/).waitFor();
+
+    // The letter O is read as zero, and the buyer is told.
+    await field.fill("jtmhx05j5e4o56789");
+    await read.click();
+    await panel.getByText("This number belongs to a Toyota.").waitFor();
+    const reading = await panel.locator("[data-chassis-reading]").innerText();
+    assert.match(reading, /Built in Japan\. Model year by the number: 2014 or 1984\./);
+    assert.match(reading, /read them as 1 and 0/);
+    assert.match(reading, /does not tell us the model or the engine/);
+    assert.doesNotMatch(reading, /identified|guaranteed|fits/i);
+
+    // The picker starts from the make. The buyer chooses the rest.
+    const chosen = (name) => page.getByRole("combobox", { name }).evaluate((select) => select.selectedOptions[0]?.textContent ?? "");
+    await page.waitForFunction(() => [...document.querySelectorAll("select")].some((select) => select.selectedOptions[0]?.textContent === "Toyota"));
+    assert.equal(await chosen("Make"), "Toyota");
+    for (const name of ["Model", "Year", "Engine or trim"]) {
+      const select = page.getByRole("combobox", { name });
+      await page.waitForFunction((label) => {
+        const node = [...document.querySelectorAll("label")].find((one) => one.textContent?.trim().startsWith(label))?.control;
+        return node && !node.disabled && node.options.length > 1;
+      }, name);
+      if (!(await select.inputValue())) await select.selectOption({ index: 1 });
+    }
+    await page.getByRole("button", { name: "Save vehicle only" }).click();
+    await page.getByText("VIN ends in").waitFor();
+    assert.match(await main(page), /VIN ends in\s*056789/);
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("pb360_garage_v1")).vehicles[0].vin);
+    assert.equal(kept, vin);
+    assert.ok(seen.every((sent) => !sent.toUpperCase().includes(vin)), "the chassis number was sent over the network");
+    await close(page);
+
+    // Typed in the search field: carried to the garage in the tab's storage, not the address.
+    const home = await visit("/", { width: 1280, height: 900 });
+    const box = home.getByRole("combobox", { name: "Search by part name or number" }).first();
+    await box.fill(vin);
+    await box.press("Enter");
+    await home.getByText("That looks like a VIN").waitFor();
+    await home.locator("[data-vin-to-garage]").click();
+    await home.waitForURL(/\/garage\/$/);
+    assert.doesNotMatch(home.url(), /JTMHX/i);
+    await home.locator("[data-chassis-lookup]").getByText("This number belongs to a Toyota.").waitFor();
+    await close(home);
+  },
+  "arabic: the switch turns the site right-to-left, Arabic part words find parts, and English comes back": async () => {
+    const page = await visit("/", { width: 1280, height: 900 });
+    assert.equal(await page.locator("html").getAttribute("dir"), "ltr");
+    assert.equal(await page.locator("main h1").innerText(), "Find new and used car parts");
+    if ((await page.locator("[data-language-switch]").count()) === 0) {
+      // A build with Arabic switched off: no switch, and the cookie alone changes nothing.
+      await page.context().addCookies([{ name: "pb_lang", value: "ar", url: "http://localhost:3000" }]);
+      await page.reload({ waitUntil: "load" });
+      assert.equal(await page.locator("html").getAttribute("lang"), "en");
+      assert.equal(await page.locator("html").getAttribute("dir"), "ltr");
+      assert.equal(await page.locator("main h1").innerText(), "Find new and used car parts");
+      await close(page);
+      return;
+    }
+    await page.locator("footer [data-language-switch='ar']").click();
+    await page.waitForFunction(() => document.documentElement.dir === "rtl");
+    assert.equal(await page.locator("html").getAttribute("lang"), "ar");
+    assert.match(await page.locator("main h1").innerText(), /قطع غيار/);
+    assert.match(await page.locator("header").innerText(), /السلة/);
+    // No message shows its placeholder, and nothing sticks out sideways.
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+    assert.doesNotMatch(await page.locator("body").innerText(), /\{\w+\}/);
+    assert.ok(await fits(), "the Arabic home page is wider than the window");
+
+    // Part titles are English, so Arabic part words are read into English.
+    const box = page.getByRole("combobox").first();
+    await box.fill("رديتر تويوتا");
+    await box.press("Enter");
+    await page.waitForURL(/\/search\/\?q=radiator\+Toyota/);
+    await page.locator("main li a[href*='/parts/']").first().waitFor();
+    assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
+    assert.doesNotMatch(await main(page), /\{\w+\}/);
+    assert.ok(await fits(), "the Arabic results page is wider than the window");
+
+    // A part page: the name stays as the catalogue has it, the buying words are Arabic.
+    await page.goto(`${SITE}/parts/preview-two-offers/`);
+    await page.getByRole("button", { name: "أضف إلى السلة" }).first().waitFor();
+    assert.doesNotMatch(await main(page), /\{\w+\}/);
+    assert.doesNotMatch(await main(page), /مضمون/, "no guarantee of fit in Arabic either");
+    assert.ok(await fits(), "the Arabic part page is wider than the window");
+
+    await page.locator("footer [data-language-switch='en']").click();
+    await page.waitForFunction(() => document.documentElement.dir === "ltr");
+    await page.getByRole("button", { name: "Add to cart" }).first().waitFor();
+    await close(page);
+
+    // On a phone: the tab bar, the cart, the garage and checkout's first step.
+    const phone = await visit("/");
+    await phone.context().addCookies([{ name: "pb_lang", value: "ar", url: "http://localhost:3000" }]);
+    for (const path of ["/", "/garage/", "/cart/", "/search/?q=brake+pads", "/parts/preview-two-offers/", "/account/trade/", "/support/"]) {
+      await phone.goto(SITE + path, { waitUntil: "load" });
+      await phone.waitForTimeout(600);
+      assert.equal(await phone.locator("html").getAttribute("dir"), "rtl", path);
+      assert.doesNotMatch(await phone.locator("body").innerText(), /\{\w+\}/, `a placeholder shows on ${path}`);
+      assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${path} is wider than the phone`);
+    }
+    // Pages that exist in English only say so, and keep their text left-to-right.
+    for (const path of ["/terms/", "/return-policy/", "/blog/how-to-check-a-part-fits/", "/luxury/"]) {
+      await phone.goto(SITE + path, { waitUntil: "load" });
+      await phone.locator("[data-english-only]").waitFor();
+      assert.equal(await phone.locator("[data-english-only] + div").getAttribute("dir"), "ltr", path);
+    }
+    await close(phone);
+  },
+  "install: the manifest, icons, offline page and worker are served, and the footer says how to install": async () => {
+    const origin = "http://localhost:3000";
+    const manifest = await fetch(`${SITE}/manifest.webmanifest`).then((response) => response.json());
+    assert.equal(manifest.start_url, "/buyer/");
+    assert.equal(manifest.scope, "/buyer/");
+    assert.equal(manifest.display, "standalone");
+    assert.ok(manifest.icons.some((icon) => icon.sizes === "512x512" && icon.purpose === "maskable"));
+    for (const icon of manifest.icons) {
+      const response = await fetch(origin + icon.src);
+      assert.equal(response.status, 200, icon.src);
+      assert.equal(response.headers.get("content-type"), "image/png");
+    }
+    const worker = await fetch(`${SITE}/sw.js`);
+    assert.equal(worker.status, 200);
+    assert.match(worker.headers.get("content-type") ?? "", /javascript/);
+
+    const page = await visit("/");
+    assert.equal(await page.locator("link[rel=manifest]").getAttribute("href"), "/buyer/manifest.webmanifest");
+    await page.waitForFunction(() => navigator.serviceWorker.getRegistration("/buyer/").then((one) => Boolean(one?.active)));
+    // The buyer asks for the app; the page never opens a prompt by itself.
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    await page.locator("footer [data-install-app]").click();
+    await page.getByRole("dialog", { name: "Install PartsBazar360" }).waitFor();
+    assert.match(await page.getByRole("dialog").innerText(), /home screen/i);
+    await page.keyboard.press("Escape");
+
+    // Offline: a page that says so, never an old price.
+    await page.reload({ waitUntil: "load" });
+    await page.context().setOffline(true);
+    await page.goto(`${SITE}/search/?q=radiator`, { waitUntil: "load" }).catch(() => null);
+    assert.match(await page.locator("body").innerText(), /You are offline/);
+    await page.context().setOffline(false);
+    await close(page);
   },
 };
 

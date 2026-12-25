@@ -8,6 +8,7 @@ import {
   type DisplayCurrency,
 } from "@/lib/currency";
 import { useCurrency } from "@/lib/currency-context";
+import { useT } from "@/lib/i18n/client";
 
 export function CurrencySwitcher({
   compact = false,
@@ -16,6 +17,7 @@ export function CurrencySwitcher({
   compact?: boolean;
   className?: string;
 }) {
+  const t = useT();
   const { currency, setCurrency, ready, detectedCountry } = useCurrency();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -63,22 +65,22 @@ export function CurrencySwitcher({
         <span className="text-xs opacity-70" aria-hidden="true">
           ▾
         </span>
-        <span className="sr-only">Change display currency</span>
+        <span className="sr-only">{t("part.changeDisplayCurrency")}</span>
       </button>
 
       {open && (
         <div
           id={listId}
           role="listbox"
-          aria-label="Display currency"
+          aria-label={t("part.displayCurrency")}
           className={cn(
             "absolute z-dropdown mt-1 min-w-[12rem] overflow-hidden border border-slate-200 bg-white shadow-overlay",
-            compact ? "right-0" : "left-0",
+            compact ? "end-0" : "start-0",
           )}
         >
           {detectedCountry && (
             <p className="border-b border-stone-200 px-3 py-2 text-xs text-graphite-600">
-              Suggested from location: {detectedCountry}
+              {t("part.suggestedFromLocation", { country: detectedCountry })}
             </p>
           )}
           {DISPLAY_CURRENCIES.map((code) => (
@@ -89,7 +91,7 @@ export function CurrencySwitcher({
               aria-selected={code === currency}
               onClick={() => pick(code)}
               className={cn(
-                "flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-stone-50",
+                "flex w-full items-center justify-between gap-3 px-3 py-2.5 text-start text-sm transition-colors hover:bg-stone-50",
                 code === currency ? "bg-brand-50 font-semibold text-brand-800" : "text-graphite-800",
               )}
             >
@@ -98,7 +100,7 @@ export function CurrencySwitcher({
             </button>
           ))}
           <p className="border-t border-stone-200 px-3 py-2 text-xs leading-snug text-graphite-600">
-            Browse and pay in this currency. Stripe settles to AED for PartsBazar360.
+            {t("part.currencyNote")}
           </p>
         </div>
       )}

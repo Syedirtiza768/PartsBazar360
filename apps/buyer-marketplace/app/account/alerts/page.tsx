@@ -7,11 +7,14 @@ import { Skeleton } from "@repo/ui/skeleton";
 import { PhoneSignIn } from "@/components/PhoneSignIn";
 import { API_BASE_URL } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useLang, useT } from "@/lib/i18n/client";
 import { orderDate } from "@/lib/order-status";
 
 type Alert = { id: string; query: string; createdAt: string; lastNotifiedAt: string | null };
 
 export default function AlertsPage() {
+  const t = useT();
+  const lang = useLang();
   const { isAuthenticated, ready, authHeaders } = useAuth();
   const [alerts, setAlerts] = useState<Alert[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -33,26 +36,26 @@ export default function AlertsPage() {
 
   return (
     <>
-      <h1 className="page-title">Alerts</h1>
+      <h1 className="page-title">{t("account.alerts")}</h1>
       <p className="mt-2 max-w-[60ch] text-graphite-700">
-        When a search finds nothing, ask us to tell you when the part is listed. We write at most once a day about an alert, three times in all.
+        {t("account.alertsIntro")}
       </p>
       {!ready ? (
-        <div role="status" aria-label="Opening your alerts" className="mt-5"><Skeleton className="h-24 w-full rounded-xl" /></div>
+        <div role="status" aria-label={t("account.alertsOpening")} className="mt-5"><Skeleton className="h-24 w-full rounded-xl" /></div>
       ) : !isAuthenticated ? (
         <div className="panel mt-5 max-w-md p-4 sm:p-5">
-          <h2 className="text-lg font-semibold">Sign in to keep alerts</h2>
-          <p className="mb-4 mt-1 text-graphite-700">We need to know where to write to you.</p>
+          <h2 className="text-lg font-semibold">{t("account.alertsSignInTitle")}</h2>
+          <p className="mb-4 mt-1 text-graphite-700">{t("account.alertsSignInWhy")}</p>
           <PhoneSignIn onSignedIn={() => undefined} />
         </div>
       ) : failed ? (
-        <p role="alert" className="mt-5 font-medium text-red-700">Your alerts aren&apos;t loading. Try again in a moment.</p>
+        <p role="alert" className="mt-5 font-medium text-red-700">{t("account.alertsFailed")}</p>
       ) : !alerts ? (
-        <div role="status" aria-label="Opening your alerts" className="mt-5"><Skeleton className="h-24 w-full rounded-xl" /></div>
+        <div role="status" aria-label={t("account.alertsOpening")} className="mt-5"><Skeleton className="h-24 w-full rounded-xl" /></div>
       ) : alerts.length === 0 ? (
         <div className="mt-5">
-          <p className="text-graphite-800">You have no alerts. Search for a part; if we don&apos;t have it, press “Tell me when one arrives”.</p>
-          <Link href="/search" className={`${buttonClasses()} mt-4`}>Search for a part</Link>
+          <p className="text-graphite-800">{t("account.alertsNone")}</p>
+          <Link href="/search" className={`${buttonClasses()} mt-4`}>{t("account.alertsSearch")}</Link>
         </div>
       ) : (
         <ul className="mt-5 divide-y divide-slate-200 rounded-xl border border-slate-300 bg-white">
@@ -61,12 +64,13 @@ export default function AlertsPage() {
               <div className="min-w-0">
                 <Link href={`/search?q=${encodeURIComponent(alert.query)}`} className="break-words font-semibold hover:text-brand-700" dir="auto">{alert.query}</Link>
                 <p className="text-sm text-graphite-700">
-                  Set {orderDate(alert.createdAt)}
-                  {alert.lastNotifiedAt ? `, last message ${orderDate(alert.lastNotifiedAt)}` : ""}
+                  {alert.lastNotifiedAt
+                    ? t("account.alertSetLastMessage", { date: orderDate(alert.createdAt, lang), last: orderDate(alert.lastNotifiedAt, lang) })
+                    : t("account.alertSet", { date: orderDate(alert.createdAt, lang) })}
                 </p>
               </div>
               <button type="button" className="text-link min-h-touch" onClick={() => void load(`/${alert.id}`, "DELETE")}>
-                Remove<span className="sr-only"> the alert for {alert.query}</span>
+                {t("common.remove")}<span className="sr-only">{" "}{t("account.alertRemoveSr", { query: alert.query })}</span>
               </button>
             </li>
           ))}

@@ -1,22 +1,28 @@
 import type { ReactNode } from "react";
 import { FilterRail } from "@/components/FilterSectionsClient";
 import type { SearchParamsShape } from "@/lib/filter-params";
+import { translator, type T } from "@/lib/i18n";
 import type { FacetsResponse, Part } from "@/lib/types";
 import { ProductCard } from "./ProductCard";
 
-/** Filters beside the results on a desktop, results alone on smaller screens. */
-export function ListingLayout({ facets, params, resultCount, path, children }: {
+/**
+ * Filters beside the results on a desktop, results alone on smaller screens.
+ * This file is also read by pages that run in the browser, so the language
+ * comes from the page that renders it, as `t`.
+ */
+export function ListingLayout({ facets, params, resultCount, path, t = translator("en"), children }: {
   /** Null when there is nothing to filter. */
   facets: FacetsResponse | null;
   params: SearchParamsShape;
   resultCount?: number;
   path?: string;
+  t?: T;
   children: ReactNode;
 }) {
   if (!facets) return <div className="mt-5">{children}</div>;
   return (
     <div className="mt-1.5 lg:mt-6 lg:grid lg:grid-cols-[15.5rem_minmax(0,1fr)] lg:gap-8">
-      <aside aria-label="Filters" className="hidden lg:block">
+      <aside aria-label={t("listing.filters")} className="hidden lg:block">
         <div className="sticky top-[8.25rem]">
           <FilterRail facets={facets} params={params} resultCount={resultCount} path={path} />
         </div>

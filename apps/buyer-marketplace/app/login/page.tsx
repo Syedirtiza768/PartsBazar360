@@ -8,9 +8,11 @@ import { Input } from "@repo/ui/field";
 import { AuthPage, FormError } from "@/components/AuthPage";
 import { PhoneSignIn } from "@/components/PhoneSignIn";
 import { useAuth } from "@/lib/auth-context";
+import { useT } from "@/lib/i18n/client";
 import { safeNextPath } from "@/lib/next-path";
 
 function LoginForm() {
+  const t = useT();
   const { login, isAuthenticated, ready } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -35,7 +37,7 @@ function LoginForm() {
       await login(identifier.trim(), password);
       router.replace(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "We couldn't sign you in. Try again.");
+      setError(err instanceof Error ? err.message : t("account.loginFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -43,21 +45,21 @@ function LoginForm() {
 
   return (
     <AuthPage
-      title="Sign in"
-      intro="Your orders, vehicles and saved parts, on any device. You can check out without an account."
-      footer={<>New here? <Link href={`/signup${next !== "/account" ? `?next=${encodeURIComponent(next)}` : ""}`} className="text-link">Create an account</Link></>}
+      title={t("common.signIn")}
+      intro={t("account.loginIntro")}
+      footer={<>{t("account.loginNewHere")} <Link href={`/signup${next !== "/account" ? `?next=${encodeURIComponent(next)}` : ""}`} className="text-link">{t("account.createAnAccount")}</Link></>}
     >
       {method === "code" ? (
         <>
           <PhoneSignIn onSignedIn={() => router.replace(next)} />
           <p className="mt-6 border-t border-slate-200 pt-4">
-            <button type="button" className="text-link min-h-touch" onClick={() => setMethod("password")}>Sign in with email and password instead</button>
+            <button type="button" className="text-link min-h-touch" onClick={() => setMethod("password")}>{t("account.loginUsePassword")}</button>
           </p>
         </>
       ) : (
       <form onSubmit={onSubmit} className="space-y-4">
         <Input
-          label="Email or mobile number"
+          label={t("account.loginIdentifier")}
           type="text"
           inputMode="text"
           autoComplete="username"
@@ -68,12 +70,12 @@ function LoginForm() {
           value={identifier}
           onChange={(e) => setIdentifier(e.target.value)}
         />
-        <Input label="Password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        <Input label={t("account.password")} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         <FormError>{error}</FormError>
-        <Button type="submit" size="lg" fullWidth loading={submitting}>Sign in</Button>
+        <Button type="submit" size="lg" fullWidth loading={submitting}>{t("common.signIn")}</Button>
         <p className="flex flex-wrap gap-x-5">
-          <Link href="/forgot-password" className="text-link inline-flex min-h-touch items-center">Forgot your password?</Link>
-          <button type="button" className="text-link min-h-touch" onClick={() => { setMethod("code"); setError(null); }}>Sign in with a texted code</button>
+          <Link href="/forgot-password" className="text-link inline-flex min-h-touch items-center">{t("account.loginForgot")}</Link>
+          <button type="button" className="text-link min-h-touch" onClick={() => { setMethod("code"); setError(null); }}>{t("account.loginUseCode")}</button>
         </p>
       </form>
       )}
@@ -82,9 +84,10 @@ function LoginForm() {
 }
 
 export default function LoginPage() {
+  const t = useT();
   return (
     <Suspense
-      fallback={<p className="gutter py-16">Opening…</p>}
+      fallback={<p className="gutter py-16">{t("account.opening")}</p>}
     >
       <LoginForm />
     </Suspense>

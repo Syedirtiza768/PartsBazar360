@@ -290,6 +290,9 @@ services:
       args:
         APP_NAME: buyer-marketplace
         NEXT_PUBLIC_CHECKOUT_OTP_BYPASS: ${CHECKOUT_OTP_BYPASS:-0}
+        # Build-time switches: set in .env, then rebuild the storefront image.
+        NEXT_PUBLIC_ARABIC: ${STOREFRONT_ARABIC:-0}
+        NEXT_PUBLIC_APP_INSTALL: ${STOREFRONT_APP_INSTALL:-1}
     environment:
       # Server components/route handlers run inside this container and can
       # reach the API directly over the compose network (faster + avoids an

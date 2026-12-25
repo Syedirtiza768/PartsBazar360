@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { WhatsAppGlyph } from "@/components/luxury/WhatsAppGlyph";
+import { useT } from "@/lib/i18n/client";
 import { whatsappHref } from "@/lib/whatsapp";
 
 /**
@@ -10,16 +11,17 @@ import { whatsappHref } from "@/lib/whatsapp";
  */
 export function WhatsAppButton() {
   const pathname = usePathname() ?? "";
+  const t = useT();
   if (pathname.startsWith("/checkout")) return null;
 
   return (
-    <aside aria-label="WhatsApp" className="hidden lg:block">
+    <aside aria-label={t("account.whatsApp")} className="hidden lg:block">
       <a
         data-pb-ad="whatsapp"
         href={whatsappHref()}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Chat with us on WhatsApp"
+        aria-label={t("account.whatsAppChat")}
         className="fixed bottom-6 end-6 z-sticky flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition-colors hover:bg-[#1fb857]"
       >
         <WhatsAppGlyph className="h-7 w-7" />

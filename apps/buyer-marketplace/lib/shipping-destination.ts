@@ -1,3 +1,5 @@
+import { translator, type MessageKey, type T } from "./i18n";
+
 const STORAGE_KEY = "pb360_shipping_country";
 
 /** Common ISO → shipping-destination labels the rate engine recognizes. */
@@ -218,6 +220,25 @@ export const SHIPPING_COUNTRIES: string[] = [
   "Zambia",
   "Zimbabwe",
 ];
+
+/** The Gulf countries, where most orders go, have a name in each language. */
+const COUNTRY_NAMES: Record<string, MessageKey> = {
+  UAE: "part.countryUae",
+  "Saudi Arabia": "part.countrySaudiArabia",
+  Kuwait: "part.countryKuwait",
+  Qatar: "part.countryQatar",
+  Bahrain: "part.countryBahrain",
+  Oman: "part.countryOman",
+};
+
+/**
+ * A delivery country's name for reading. The name in SHIPPING_COUNTRIES is
+ * what is stored and sent to the rate engine; this is only what is shown.
+ */
+export function countryLabel(country: string, t: T = translator("en")): string {
+  const key = COUNTRY_NAMES[country];
+  return key ? t(key) : country;
+}
 
 export function getShippingCountry(): string {
   if (typeof window === "undefined") return "";

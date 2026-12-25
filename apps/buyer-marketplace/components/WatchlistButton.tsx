@@ -4,6 +4,7 @@ import { randomId } from "@/lib/uuid";
 import { HeartIcon } from "@repo/ui/icons";
 import { cn } from "@repo/ui/cn";
 import { useAuth } from "@/lib/auth-context";
+import { useT } from "@/lib/i18n/client";
 import { useWatchlist } from "@/lib/watchlist-context";
 import { useToast } from "@/lib/toast-context";
 import type { Part } from "@/lib/types";
@@ -19,6 +20,7 @@ export function WatchlistButton({
   compact?: boolean;
   className?: string;
 }) {
+  const t = useT();
   const { isWatched, toggle, ready } = useWatchlist();
   const { isAuthenticated } = useAuth();
   const { push } = useToast();
@@ -28,7 +30,7 @@ export function WatchlistButton({
     <button
       type="button"
       aria-pressed={watched}
-      aria-label={watched ? "Remove from saved parts" : "Save this part"}
+      aria-label={watched ? t("part.removeFromSaved") : t("part.saveThisPart")}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -45,8 +47,8 @@ export function WatchlistButton({
           }
         }
         push({
-          title: added ? "Part saved" : "Removed from saved parts",
-          description: added ? (isAuthenticated ? "Find it under Saved, on any device you sign in on." : "Find it under Saved on this device.") : undefined,
+          title: added ? t("part.partSaved") : t("part.removedFromSaved"),
+          description: added ? (isAuthenticated ? t("part.savedAnyDevice") : t("part.savedThisDevice")) : undefined,
           tone: added ? "success" : "info",
         });
       }}
@@ -58,7 +60,7 @@ export function WatchlistButton({
       )}
     >
       <HeartIcon className={cn("h-[18px] w-[18px]", watched && "fill-current")} />
-      {!compact && (watched ? "Saved" : "Save")}
+      {!compact && (watched ? t("part.savedState") : t("common.save"))}
     </button>
   );
 }

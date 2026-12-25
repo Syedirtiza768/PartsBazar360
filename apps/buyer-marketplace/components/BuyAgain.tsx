@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useCart } from "@/lib/cart-context";
 import { buyerVisibleOffers } from "@/lib/format";
+import { useT } from "@/lib/i18n/client";
 import { fetchLivePart } from "@/lib/live-part";
 import type { Part } from "@/lib/types";
 
@@ -14,6 +15,7 @@ import type { Part } from "@/lib/types";
  * record decides, never the order's old snapshot.
  */
 export function BuyAgain({ partId, name, number }: { partId?: string | null; name: string; number?: string | null }) {
+  const t = useT();
   const { addToCart } = useCart();
   const [part, setPart] = useState<Part | null | undefined>(undefined);
   const [state, setState] = useState<"idle" | "adding" | "added" | "failed">("idle");
@@ -30,10 +32,10 @@ export function BuyAgain({ partId, name, number }: { partId?: string | null; nam
   const find = `/search?q=${encodeURIComponent(number || name)}`;
 
   if (!offer) {
-    return <p className="mt-1.5 print:hidden"><Link href={find} className="text-link inline-flex min-h-touch items-center">Find this part again</Link></p>;
+    return <p className="mt-1.5 print:hidden"><Link href={find} className="text-link inline-flex min-h-touch items-center">{t("account.buyAgainFind")}</Link></p>;
   }
   if (state === "added") {
-    return <p role="status" className="mt-1.5 print:hidden">Added to your cart. <Link href="/cart" className="text-link">Go to cart</Link></p>;
+    return <p role="status" className="mt-1.5 print:hidden">{t("account.buyAgainAdded")} <Link href="/cart" className="text-link">{t("account.goToCart")}</Link></p>;
   }
   return (
     <p className="mt-1.5 print:hidden">
@@ -51,9 +53,9 @@ export function BuyAgain({ partId, name, number }: { partId?: string | null; nam
           }
         }}
       >
-        {state === "adding" ? "Adding…" : "Buy again"}
+        {state === "adding" ? t("account.buyAgainAdding") : t("account.buyAgain")}
       </button>
-      {state === "failed" && <span role="alert" className="ms-3 font-medium text-red-700">It didn&apos;t add. <Link href={find} className="text-link">Find this part</Link></span>}
+      {state === "failed" && <span role="alert" className="ms-3 font-medium text-red-700">{t("account.buyAgainFailed")} <Link href={find} className="text-link">{t("account.buyAgainFindPart")}</Link></span>}
     </p>
   );
 }

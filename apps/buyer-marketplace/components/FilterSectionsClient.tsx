@@ -1,5 +1,6 @@
 "use client";
 
+import { groupLabel } from "@/lib/i18n/groups";
 import {
   useEffect,
   useMemo,
@@ -16,6 +17,8 @@ import { buttonClasses } from "@repo/ui/button";
 import { cn } from "@repo/ui/cn";
 import { API_BASE_URL } from "@/lib/api";
 import { useCurrency } from "@/lib/currency-context";
+import { numberLocale, type Lang, type T } from "@/lib/i18n";
+import { useLang, useT } from "@/lib/i18n/client";
 import { isBrandChoice, publicLabel } from "@/lib/part-view";
 import type { FacetsResponse, CategoryGroupFacet, Facet } from "@/lib/types";
 import {
@@ -56,9 +59,14 @@ export type StagedFilterController = {
   reset: () => void;
 };
 
-function formatResultLabel(resultCount?: number) {
-  if (resultCount == null) return "Show results";
-  return `Show ${resultCount.toLocaleString()} ${resultCount === 1 ? "part" : "parts"}`;
+/** Counts read as they did in English; Arabic keeps Western digits. */
+function formatCount(value: number, lang: Lang): string {
+  return lang === "en" ? value.toLocaleString() : value.toLocaleString(numberLocale(lang));
+}
+
+function formatResultLabel(resultCount: number | undefined, t: T, lang: Lang) {
+  if (resultCount == null) return t("listing.showResults");
+  return t(resultCount === 1 ? "listing.showPartsOne" : "listing.showPartsMany", { n: formatCount(resultCount, lang) });
 }
 
 export function useStagedFilters({
@@ -73,6 +81,7 @@ export function useStagedFilters({
   path?: string;
 }): StagedFilterController {
   const router = useRouter();
+  const t = useT();
   // A new range is typed in the currency the buyer is viewing prices in. A
   // range already applied keeps the currency it was typed in.
   const { currency: displayCurrency } = useCurrency();
@@ -90,7 +99,7 @@ export function useStagedFilters({
 
   const pendingKey = filterStateKey(pending);
   const isDirty = pendingKey !== appliedKey;
-  const priceError = priceRangeError(pending);
+  const priceError = priceRangeError(pending, t);
 
   useEffect(() => {
     if (!isDirty || priceError) {
@@ -256,6 +265,7 @@ function FilterOption({
   count?: number;
   onToggle: () => void;
 }) {
+  const lang = useLang();
   return (
     <label
       className={cn(
@@ -272,7 +282,7 @@ function FilterOption({
         className="h-5 w-5 shrink-0 accent-[#075c60] lg:h-4 lg:w-4"
       />
       <span className="min-w-0 flex-1 break-words">{label}</span>
-      {count != null && <span className="shrink-0 text-sm font-normal tabular-nums text-graphite-600">{count.toLocaleString()}</span>}
+      {count != null && <span className="shrink-0 text-sm font-normal tabular-nums text-graphite-600">{formatCount(count, lang)}</span>}
     </label>
   );
 }
@@ -292,6 +302,7 @@ function FilterGroupShell({
   onClear: () => void;
   children: ReactNode;
 }) {
+  const t = useT();
   return (
     <section className="border-b border-slate-200 last:border-0">
       <h2 className="flex items-center text-base">
@@ -307,7 +318,7 @@ function FilterGroupShell({
         </button>
         {selectedCount > 0 && (
           <button type="button" onClick={onClear} className="text-link min-h-touch px-2 text-sm">
-            Clear<span className="sr-only"> {title}</span>
+            {t("listing.clear")}<span className="sr-only"> {title}</span>
           </button>
         )}
       </h2>
@@ -329,12 +340,13 @@ function FacetOptions({
   onToggle: (value: string) => void;
   previewLimit?: number;
 }) {
+  const t = useT();
   const [showAll, setShowAll] = useState(false);
   const options = sortedFacets(field, facets, selected);
   if (options.length === 0) {
     return (
       <p className="px-1 py-2 text-sm text-graphite-600">
-        No options available.
+        {t("listing.noOptions")}
       </p>
     );
   }
@@ -348,7 +360,7 @@ function FacetOptions({
           key={facet.name}
           active={selected.has(facet.name)}
           disabled={facet.count === 0 && !selected.has(facet.name)}
-          label={displayLabelFor(field, facet.name)}
+          label={displayLabelFor(field, facet.name, t)}
           count={facet.count}
           onToggle={() => onToggle(facet.name)}
         />
@@ -359,7 +371,7 @@ function FacetOptions({
           onClick={() => setShowAll((value) => !value)}
           className="text-link flex min-h-touch items-center px-1 text-sm lg:min-h-9"
         >
-          {showAll ? "Show fewer" : `Show ${options.length - limit} more`}
+          {showAll ? t("listing.showFewer") : t("listing.showMore", { n: options.length - limit })}
         </button>
       )}
     </>
@@ -381,6 +393,7 @@ function CategoryOptions({
   onToggleCategory: (name: string) => void;
   previewLimit?: number;
 }) {
+  const t = useT();
   const [showAll, setShowAll] = useState(false);
   const sorted = categoryGroups
     .filter((group) => {
@@ -407,7 +420,7 @@ function CategoryOptions({
   if (sorted.length === 0) {
     return (
       <p className="px-1 py-2 text-sm text-graphite-600">
-        No categories available.
+        {t("listing.noCategories")}
       </p>
     );
   }
@@ -444,7 +457,7 @@ function CategoryOptions({
               <FilterOption
                 active={groupSelected}
                 disabled={group.count === 0 && !groupSelected}
-                label={group.name}
+                label={groupLabel(t, group.name)}
                 count={group.count}
                 onToggle={() => onToggleGroup(group.name)}
               />
@@ -455,10 +468,10 @@ function CategoryOptions({
                 >
                   <summary className="text-link flex min-h-touch cursor-pointer list-none items-center px-1 text-sm lg:min-h-9 [&::-webkit-details-marker]:hidden">
                     <span className="group-open/cat:hidden">
-                      Types of {group.name.toLowerCase()} parts
+                      {t("listing.typesOfParts", { name: group.name.toLowerCase() })}
                     </span>
                     <span className="hidden group-open/cat:inline">
-                      Hide types
+                      {t("listing.hideTypes")}
                     </span>
                   </summary>
                   <div className="border-s border-slate-200 ps-3">
@@ -487,7 +500,7 @@ function CategoryOptions({
           onClick={() => setShowAll((value) => !value)}
           className="text-link flex min-h-touch items-center px-1 text-sm lg:min-h-9"
         >
-          {showAll ? "Show fewer" : `Show ${sorted.length - limit} more`}
+          {showAll ? t("listing.showFewer") : t("listing.showMore", { n: sorted.length - limit })}
         </button>
       )}
     </>
@@ -508,11 +521,12 @@ function PriceOptions({
   error: string | null;
   onChange: (next: { minPrice?: string; maxPrice?: string }) => void;
 }) {
+  const t = useT();
   return (
     <div className="grid grid-cols-2 gap-3 px-1 py-1.5">
       <label className="min-w-0">
         <span className="mb-1 block text-sm text-graphite-700">
-          Min ({currency})
+          {t("listing.priceMin", { currency })}
         </span>
         <input
           inputMode="decimal"
@@ -526,7 +540,7 @@ function PriceOptions({
       </label>
       <label className="min-w-0">
         <span className="mb-1 block text-sm text-graphite-700">
-          Max ({currency})
+          {t("listing.priceMax", { currency })}
         </span>
         <input
           inputMode="decimal"
@@ -535,7 +549,7 @@ function PriceOptions({
             onChange({ maxPrice: normalizePriceInput(event.target.value) })
           }
           className="h-11 w-full rounded-lg border border-slate-400 bg-white px-3 text-base tabular-nums text-graphite-950 outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/25"
-          placeholder="Any"
+          placeholder={t("listing.priceMaxPlaceholder")}
         />
       </label>
       {error && (
@@ -554,10 +568,11 @@ function InterchangeOptions({
   includeInterchange: boolean;
   onToggle: () => void;
 }) {
+  const t = useT();
   return (
     <>
-      <FilterOption active={includeInterchange} label="Include replacement numbers" onToggle={onToggle} />
-      <p className="px-1 text-sm text-graphite-600">Also finds parts listed under a cross-reference or a newer number.</p>
+      <FilterOption active={includeInterchange} label={t("listing.includeReplacementNumbers")} onToggle={onToggle} />
+      <p className="px-1 text-sm text-graphite-600">{t("listing.interchangeHelp")}</p>
     </>
   );
 }
@@ -653,6 +668,8 @@ export function FilterApplyFooter({
   controller: StagedFilterController;
   resultCount?: number;
 }) {
+  const t = useT();
+  const lang = useLang();
   const waiting = controller.isDirty && controller.isPreviewLoading;
   return (
     <div className="flex items-center gap-3">
@@ -662,7 +679,7 @@ export function FilterApplyFooter({
         disabled={!controller.isDirty}
         className="text-link min-h-touch shrink-0 px-1 disabled:no-underline disabled:opacity-40"
       >
-        Undo
+        {t("listing.undo")}
       </button>
       <button
         type="button"
@@ -671,7 +688,7 @@ export function FilterApplyFooter({
         className={cn(buttonClasses({ size: "lg" }), "flex-1 lg:h-11")}
       >
         <span aria-live="polite">
-          {waiting ? "Counting…" : formatResultLabel(controller.isDirty ? controller.previewResultCount : resultCount)}
+          {waiting ? t("listing.counting") : formatResultLabel(controller.isDirty ? controller.previewResultCount : resultCount, t, lang)}
         </span>
       </button>
     </div>
@@ -690,6 +707,7 @@ export function FilterRail({
   resultCount?: number;
   path?: string;
 }) {
+  const t = useT();
   const controller = useStagedFilters({ params, resultCount, path });
   const groups = FILTER_GROUPS.filter((group) => groupAvailable(group.id, facets, params));
   const [closed, setClosed] = useState<Set<FilterGroupId>>(() => new Set(["partType", "make", "sourceTag", "interchange"]));
@@ -701,7 +719,7 @@ export function FilterRail({
         {groups.map((group) => (
           <FilterGroupShell
             key={group.id}
-            title={group.title}
+            title={t(group.titleKey)}
             selectedCount={groupSelectedCount(group.id, controller.pending)}
             open={isOpen(group.id)}
             onToggle={() =>
@@ -737,6 +755,7 @@ export function MobileFilterRows({
   controller: StagedFilterController;
   onOpenGroup: (groupId: FilterGroupId) => void;
 }) {
+  const t = useT();
   return (
     <div className="divide-y divide-slate-200">
       {FILTER_GROUPS.filter((group) =>
@@ -752,13 +771,13 @@ export function MobileFilterRows({
           >
             <span className="min-w-0">
               <span className="block font-semibold text-graphite-950">
-                {group.title}{selectedCount > 0 ? ` (${selectedCount})` : ""}
+                {t(group.titleKey)}{selectedCount > 0 ? ` (${selectedCount})` : ""}
               </span>
               <span className="mt-0.5 block truncate text-sm text-graphite-600">
-                {groupSelectionSummary(group.id, controller.pending)}
+                {groupSelectionSummary(group.id, controller.pending, t("listing.filterAny"), t)}
               </span>
             </span>
-            <ChevronRightIcon className="h-4 w-4 shrink-0 text-slate-400" />
+            <ChevronRightIcon className="h-4 w-4 shrink-0 text-slate-400 rtl:rotate-180" />
           </button>
         );
       })}
@@ -777,24 +796,25 @@ export function MobileFilterDrillIn({
   controller: StagedFilterController;
   onBack: () => void;
 }) {
+  const t = useT();
   const group = FILTER_GROUPS.find((item) => item.id === groupId);
   return (
     <div>
       <button
         type="button"
         onClick={onBack}
-        className="-ml-2 mb-3 inline-flex min-h-touch items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-brand-700"
+        className="-ms-2 mb-3 inline-flex min-h-touch items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-brand-700"
       >
-        <ChevronLeftIcon className="h-4 w-4" />
-        Filters
+        <ChevronLeftIcon className="h-4 w-4 rtl:rotate-180" />
+        {t("listing.filters")}
       </button>
       <div className="mb-3 flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold text-slate-950">
-            {group?.title ?? "Filter"}
+            {group ? t(group.titleKey) : t("listing.filterFallback")}
           </h2>
           <p className="truncate text-sm text-graphite-600">
-            {groupSelectionSummary(groupId, controller.pending)}
+            {groupSelectionSummary(groupId, controller.pending, t("listing.filterAny"), t)}
           </p>
         </div>
         {groupSelectedCount(groupId, controller.pending) > 0 && (
@@ -803,7 +823,7 @@ export function MobileFilterDrillIn({
             onClick={() => controller.clearGroup(groupId)}
             className="text-sm font-semibold text-brand-700"
           >
-            Clear
+            {t("listing.clear")}
           </button>
         )}
       </div>

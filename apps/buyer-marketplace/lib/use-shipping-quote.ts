@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { API_BASE_URL } from "./api";
+import { useT } from "./i18n/client";
 
 export type ShippingQuote = {
   currency: string;
@@ -62,6 +63,7 @@ export function useShippingQuote(options: {
   const [quote, setQuote] = useState<ShippingQuote | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
 
   useEffect(() => {
     const trimmed = country.trim();
@@ -90,14 +92,14 @@ export function useShippingQuote(options: {
         .then(async (res) => {
           const data = await res.json();
           if (!res.ok)
-            throw new Error(data.message || "Unable to quote shipping.");
+            throw new Error(data.message || t("checkout.shippingQuoteFailed"));
           if (!cancelled) setQuote(data as ShippingQuote);
         })
         .catch((err: unknown) => {
           if (!cancelled) {
             setQuote(null);
             setError(
-              err instanceof Error ? err.message : "Unable to quote shipping.",
+              err instanceof Error ? err.message : t("checkout.shippingQuoteFailed"),
             );
           }
         })
@@ -110,7 +112,7 @@ export function useShippingQuote(options: {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [enabled, cartId, country, currency, authHeaders, debounceMs]);
+  }, [enabled, cartId, country, currency, authHeaders, debounceMs, t]);
 
   return { quote, loading, error };
 }

@@ -13,6 +13,11 @@ import { clearRecentSearches, getRecentSearches, pushRecentSearch } from "@/lib/
 import { setSearchDraft, useSearchDraft } from "@/lib/search-draft";
 import { useSearchSuggestions } from "@/lib/use-search-suggestions";
 import { PartImage } from "./PartImage";
+import type { MessageKey } from "@/lib/i18n";
+import { useT } from "@/lib/i18n/client";
+import { readArabicQuery } from "@/lib/i18n/arabic-search";
+import { groupLabel } from "@/lib/i18n/groups";
+import { handVinToGarage } from "@/lib/vin";
 
 interface Option {
   key: string;
@@ -23,6 +28,12 @@ interface Option {
   end?: ReactNode;
   run: () => void;
 }
+
+const GROUP_LABEL: Record<string, MessageKey> = {
+  parts: "search.groupParts",
+  browse: "search.groupBrowse",
+  recent: "search.groupRecent",
+};
 
 /**
  * The one search field. `hero` is the large field on the home page, `header`
@@ -45,6 +56,7 @@ export function SearchBox({ size = "header" }: { size?: "hero" | "header" }) {
   const text = query.trim();
   const { status, results } = useSearchSuggestions(query, open);
   const hero = size === "hero";
+  const t = useT();
 
   useEffect(() => {
     if (open) setRecents(getRecentSearches().slice(0, 4));
@@ -62,7 +74,8 @@ export function SearchBox({ size = "header" }: { size?: "hero" | "header" }) {
   };
 
   const search = (value: string, force = false) => {
-    const clean = value.trim();
+    // Part titles are in English, so Arabic part words are read into English first.
+    const clean = readArabicQuery(value.trim()).query;
     if (!clean) {
       inputRef.current?.focus();
       return;
@@ -90,15 +103,15 @@ export function SearchBox({ size = "header" }: { size?: "hero" | "header" }) {
         key: "search",
         group: "",
         icon: <SearchIcon className="h-5 w-5" />,
-        label: <>Search for <strong className="font-semibold text-graphite-950">{text}</strong></>,
-        detail: mayBePartNumberQuery(text) ? "Spaces and dashes don't matter" : undefined,
+        label: <>{t("search.searchFor")} <strong className="font-semibold text-graphite-950">{text}</strong></>,
+        detail: mayBePartNumberQuery(text) ? t("search.numberHint") : undefined,
         run: () => search(text),
       });
     }
     for (const part of results?.parts.slice(0, 5) ?? []) {
       list.push({
         key: `part-${part.id}`,
-        group: "Parts",
+        group: "parts",
         icon: (
           <span className="relative block h-12 w-12 overflow-hidden rounded bg-canvas-raised">
             {part.imageUrl ? (
@@ -108,26 +121,26 @@ export function SearchBox({ size = "header" }: { size?: "hero" | "header" }) {
             )}
           </span>
         ),
-        label: partHeading({ ...part }),
+        label: partHeading({ ...part }, t),
         detail: part.minPrice != null ? <span className="price">{format(part.minPrice, part.currency)}</span> : undefined,
         run: () => go(`/part/${part.id}`),
       });
     }
     for (const name of results?.categoryGroups.slice(0, 2) ?? [])
-      list.push({ key: `g-${name}`, group: "Browse", icon: <TagIcon className="h-5 w-5" />, label: `${name} parts`, run: () => go(categoryGroupPath(name)) });
+      list.push({ key: `g-${name}`, group: "browse", icon: <TagIcon className="h-5 w-5" />, label: t("search.namedParts", { name: groupLabel(t, name) }), run: () => go(categoryGroupPath(name)) });
     for (const name of results?.categories.slice(0, 3) ?? [])
-      list.push({ key: `c-${name}`, group: "Browse", icon: <TagIcon className="h-5 w-5" />, label: name, run: () => go(`/search?category=${encodeURIComponent(name)}`) });
+      list.push({ key: `c-${name}`, group: "browse", icon: <TagIcon className="h-5 w-5" />, label: name, run: () => go(`/search?category=${encodeURIComponent(name)}`) });
     for (const name of results?.makes.slice(0, 2) ?? [])
-      list.push({ key: `m-${name}`, group: "Browse", icon: <CarIcon className="h-5 w-5" />, label: `Parts listed for ${name}`, run: () => go(`/search?make=${encodeURIComponent(name)}`) });
+      list.push({ key: `m-${name}`, group: "browse", icon: <CarIcon className="h-5 w-5" />, label: t("search.listedFor", { name }), run: () => go(`/search?make=${encodeURIComponent(name)}`) });
     for (const name of results?.brands.slice(0, 2) ?? [])
-      list.push({ key: `b-${name}`, group: "Browse", icon: <TagIcon className="h-5 w-5" />, label: `Parts by ${name}`, run: () => go(brandPath(name)) });
+      list.push({ key: `b-${name}`, group: "browse", icon: <TagIcon className="h-5 w-5" />, label: t("search.partsBy", { name }), run: () => go(brandPath(name)) });
     if (text.length < 2)
       for (const recent of recents)
-        list.push({ key: `r-${recent}`, group: "Recent searches", icon: <ClockIcon className="h-5 w-5" />, label: recent, run: () => search(recent) });
+        list.push({ key: `r-${recent}`, group: "recent", icon: <ClockIcon className="h-5 w-5" />, label: recent, run: () => search(recent) });
     return list;
     // `search` and `go` only close over stable setters and the preference.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, results, recents, preference, format]);
+  }, [text, results, recents, preference, format, t]);
 
   const showList = open && (options.length > 0 || status === "error");
 
@@ -171,7 +184,7 @@ export function SearchBox({ size = "header" }: { size?: "hero" | "header" }) {
     >
       <form
         role="search"
-        aria-label={hero ? "Find a part" : "Search the site"}
+        aria-label={hero ? t("search.formHero") : t("search.formSite")}
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
           search(query);
@@ -181,7 +194,7 @@ export function SearchBox({ size = "header" }: { size?: "hero" | "header" }) {
           hero ? "h-14 ps-4 pe-1.5" : "h-11 ps-3 pe-1",
         )}
       >
-        <label htmlFor={inputId} className="sr-only">Search by part name or number</label>
+        <label htmlFor={inputId} className="sr-only">{t("search.label")}</label>
         <SearchIcon className="h-5 w-5 shrink-0 text-graphite-600" />
         <input
           ref={inputRef}
@@ -209,13 +222,13 @@ export function SearchBox({ size = "header" }: { size?: "hero" | "header" }) {
             setVinTyped(false);
           }}
           onKeyDown={onKeyDown}
-          placeholder={hero ? "17118743664 or BMW radiator" : "Part name or number"}
+          placeholder={hero ? t("search.placeholderHero") : t("search.placeholder")}
           className="h-full min-w-0 flex-1 border-0 bg-transparent px-2.5 text-base text-graphite-950 outline-none placeholder:text-graphite-600 focus:ring-0"
         />
         {query && (
           <button
             type="button"
-            aria-label="Clear search"
+            aria-label={t("search.clear")}
             onClick={() => {
               setSearchDraft({ query: "" });
               setVinTyped(false);
@@ -234,17 +247,31 @@ export function SearchBox({ size = "header" }: { size?: "hero" | "header" }) {
           )}
         >
           <SearchIcon className={cn("h-5 w-5", hero && "sm:hidden")} />
-          <span className={hero ? "sr-only sm:not-sr-only" : "sr-only"}>Search</span>
+          <span className={hero ? "sr-only sm:not-sr-only" : "sr-only"}>{t("search.submit")}</span>
         </button>
       </form>
 
       {vinTyped && (
         <div role="alert" className="absolute inset-x-0 top-full z-dropdown mt-2 rounded-lg border border-slate-300 bg-white p-4 shadow-overlay">
-          <p className="font-semibold text-graphite-950">That looks like a VIN</p>
+          <p className="font-semibold text-graphite-950">{t("search.vinTitle")}</p>
           <p className="mt-1 text-sm text-graphite-700">
-            Search uses part names and numbers. We can look up the part for this VIN and keep it private.
+            {t("search.vinText")}
           </p>
           <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+            <button
+              type="button"
+              className="text-link min-h-touch"
+              data-vin-to-garage
+              onClick={() => {
+                // The number travels in this tab's storage, never in the address.
+                handVinToGarage(text);
+                setSearchDraft({ query: "" });
+                setVinTyped(false);
+                go("/garage");
+              }}
+            >
+              {t("search.vinGarage")}
+            </button>
             <button
               type="button"
               className="text-link min-h-touch"
@@ -255,10 +282,10 @@ export function SearchBox({ size = "header" }: { size?: "hero" | "header" }) {
                 go("/support?category=FITMENT");
               }}
             >
-              Ask us to find the part
+              {t("search.vinAsk")}
             </button>
             <button type="button" className="text-link min-h-touch" onClick={() => search(text, true)}>
-              It&apos;s a part number, search it
+              {t("search.vinIsNumber")}
             </button>
           </div>
         </div>
@@ -267,7 +294,7 @@ export function SearchBox({ size = "header" }: { size?: "hero" | "header" }) {
       <div
         id={listId}
         role="listbox"
-        aria-label="Search suggestions"
+        aria-label={t("search.suggestions")}
         hidden={!showList}
         className="absolute inset-x-0 top-full z-dropdown mt-2 max-h-[min(30rem,60dvh)] overflow-y-auto overscroll-contain rounded-lg border border-slate-300 bg-white py-1.5 text-start shadow-overlay"
       >
@@ -279,8 +306,8 @@ export function SearchBox({ size = "header" }: { size?: "hero" | "header" }) {
               <div key={option.key} role="presentation">
                 {heading && (
                   <div role="presentation" className="flex items-center justify-between px-4 pb-1 pt-3">
-                    <span className="text-sm font-semibold text-graphite-600">{heading}</span>
-                    {heading === "Recent searches" && (
+                    <span className="text-sm font-semibold text-graphite-600">{GROUP_LABEL[heading] ? t(GROUP_LABEL[heading]) : heading}</span>
+                    {heading === "recent" && (
                       <button
                         type="button"
                         tabIndex={-1}
@@ -291,7 +318,7 @@ export function SearchBox({ size = "header" }: { size?: "hero" | "header" }) {
                         }}
                         className="text-link text-sm"
                       >
-                        Clear
+                        {t("search.clearRecent")}
                       </button>
                     )}
                   </div>
@@ -315,11 +342,11 @@ export function SearchBox({ size = "header" }: { size?: "hero" | "header" }) {
             );
           })}
         {showList && status === "error" && (
-          <p className="px-4 py-3 text-sm text-graphite-700">Suggestions aren&apos;t loading. You can still search.</p>
+          <p className="px-4 py-3 text-sm text-graphite-700">{t("search.suggestionsFailed")}</p>
         )}
       </div>
       <p className="sr-only" aria-live="polite">
-        {open && status === "ready" ? `${options.length} suggestions` : ""}
+        {open && status === "ready" ? t("search.suggestionCount", { count: options.length }) : ""}
       </p>
     </div>
   );

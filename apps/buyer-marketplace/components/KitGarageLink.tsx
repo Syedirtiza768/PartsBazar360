@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useGarage } from "@/lib/garage-context";
+import { useT } from "@/lib/i18n/client";
 import { useHydrated } from "@/lib/use-hydrated";
 
 /**
@@ -9,6 +10,7 @@ import { useHydrated } from "@/lib/use-hydrated";
  * applied: the list changes only when the buyer follows the link.
  */
 export function KitGarageLink({ path, make, model }: { path: string; make?: string; model?: string }) {
+  const t = useT();
   const hydrated = useHydrated();
   const { activeVehicle } = useGarage();
   if (!hydrated || !activeVehicle?.makeName || !activeVehicle.modelName) return null;
@@ -20,7 +22,7 @@ export function KitGarageLink({ path, make, model }: { path: string; make?: stri
   return (
     <p className="mt-3">
       <Link href={href} rel="nofollow" className="text-link inline-flex min-h-touch items-center">
-        Use my {activeVehicle.makeName} {activeVehicle.modelName}
+        {t("listing.kitUseMyVehicle", { vehicle: `${activeVehicle.makeName} ${activeVehicle.modelName}` })}
       </Link>
     </p>
   );

@@ -144,8 +144,10 @@ export function GarageProvider({ children }: { children: ReactNode }) {
     (vehicle: Omit<SavedVehicle, "id" | "addedAt">) => {
       const existing = state.vehicles.find((v) => v.configId === vehicle.configId);
       if (existing) {
-        persist({ ...state, activeId: existing.id });
-        return existing;
+        // A chassis number read for a car already saved is kept with it.
+        const kept = vehicle.vin && vehicle.vin !== existing.vin ? { ...existing, vin: vehicle.vin } : existing;
+        persist({ vehicles: state.vehicles.map((v) => (v.id === existing.id ? kept : v)), activeId: existing.id });
+        return kept;
       }
       const saved: SavedVehicle = {
         ...vehicle,

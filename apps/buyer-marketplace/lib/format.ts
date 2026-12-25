@@ -1,3 +1,5 @@
+import { translator, type T } from "./i18n";
+
 /**
  * Storefront locale. Drives currency symbol placement and digit grouping —
  * an AED price formatted as en-US reads "AED 1,234.00" rather than the
@@ -112,8 +114,19 @@ export function humanize(value?: string | null): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-/** "02 to 04 Business Days" as people write it: "2 to 4 business days". */
-export function leadTimeText(value: string | null | undefined): string | null {
+/**
+ * "02 to 04 Business Days" as people write it: "2 to 4 business days".
+ *
+ * The courier's wording arrives in English. The two shapes it normally takes
+ * are put into the reader's language; any other wording is shown as it came.
+ */
+export function leadTimeText(value: string | null | undefined, t: T = translator("en")): string | null {
   const text = value?.trim();
-  return text ? text.replace(/\b0+(?=\d)/g, "").toLowerCase() : null;
+  if (!text) return null;
+  const plain = text.replace(/\b0+(?=\d)/g, "").toLowerCase();
+  const range = /^(\d+) to (\d+) business days$/.exec(plain);
+  if (range) return t("part.leadTimeRange", { from: range[1]!, to: range[2]! });
+  const days = /^(\d+) business days$/.exec(plain);
+  if (days) return t("part.leadTimeDays", { count: days[1]! });
+  return plain;
 }

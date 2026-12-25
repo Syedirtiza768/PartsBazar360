@@ -87,6 +87,19 @@
   }
 }
 
+/* Arabic letters join into words. Space between letters breaks them apart. */
+:lang(ar) {
+  letter-spacing: 0 !important;
+}
+
+/* A phone number reads left-to-right in every language: "050 123 4567", never "4567 123 050". */
+input[type="tel"] {
+  direction: ltr;
+}
+[dir="rtl"] input[type="tel"] {
+  text-align: right;
+}
+
 @layer utilities {
   /* Part numbers and prices stay left-to-right inside Arabic text. */
   .ltr-isolate {

@@ -1,5 +1,6 @@
 import type { Crumb } from "@/components/Breadcrumbs";
 import { buildHref, type SearchParamsShape } from "@/lib/filter-params";
+import { translator, type T } from "@/lib/i18n";
 
 /** A filter holding exactly one value; a multi-select has no single place. */
 function single(value: string | undefined): string | null {
@@ -21,6 +22,7 @@ function single(value: string | undefined): string | null {
 export function searchCrumbs(
   params: SearchParamsShape,
   options: { vehicleMode?: boolean } = {},
+  t: T = translator("en"),
 ): Crumb[] {
   const steps: Array<{ label: string; scope: SearchParamsShape }> = [];
   const scope: SearchParamsShape = {};
@@ -38,12 +40,12 @@ export function searchCrumbs(
   const tail = query
     ? `“${query}”`
     : options.vehicleMode
-      ? "Listed for your vehicle"
+      ? t("listing.crumbListedForVehicle")
       : null;
 
-  const crumbs: Crumb[] = [{ href: "/", label: "Home" }];
+  const crumbs: Crumb[] = [{ href: "/", label: t("listing.home") }];
   const hasMore = steps.length > 0 || tail !== null;
-  crumbs.push(hasMore ? { href: "/search", label: "All parts" } : { label: "All parts" });
+  crumbs.push(hasMore ? { href: "/search", label: t("common.allParts") } : { label: t("common.allParts") });
   steps.forEach((step, index) => {
     const last = index === steps.length - 1 && tail === null;
     crumbs.push(last ? { label: step.label } : { href: buildHref(step.scope, {}), label: step.label });

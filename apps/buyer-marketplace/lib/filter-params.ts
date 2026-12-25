@@ -1,4 +1,5 @@
-import { partTypeLabel } from "@repo/catalog-contracts";
+import { isPartType, partTypeLabel, type PartType } from "@repo/catalog-contracts";
+import { translator, type MessageKey, type T } from "@/lib/i18n";
 
 /**
  * Pure, framework-agnostic helpers for the /search filter query params.
@@ -41,19 +42,21 @@ export const MULTI_SELECT_FIELDS: FacetField[] = [
 export const FILTER_GROUPS: Array<{
   id: FilterGroupId;
   title: string;
+  /** The message that holds `title` in the buyer's language. */
+  titleKey: MessageKey;
   quick: boolean;
 }> = [
   // First, because new-versus-used is the first thing most buyers decide.
-  { id: "condition", title: "Condition", quick: true },
-  { id: "category", title: "Category", quick: true },
+  { id: "condition", title: "Condition", titleKey: "listing.filterCondition", quick: true },
+  { id: "category", title: "Category", titleKey: "listing.filterCategory", quick: true },
   // Named for what it filters: provenance (genuine, used genuine, aftermarket),
   // not the kind of part. "Part Type" sent buyers looking for brake pads here.
-  { id: "partType", title: "Genuine or aftermarket", quick: true },
-  { id: "brand", title: "Brand", quick: true },
-  { id: "make", title: "Vehicle make", quick: true },
-  { id: "sourceTag", title: "Stock", quick: true },
-  { id: "price", title: "Price", quick: true },
-  { id: "interchange", title: "Number matching", quick: false },
+  { id: "partType", title: "Genuine or aftermarket", titleKey: "listing.filterPartType", quick: true },
+  { id: "brand", title: "Brand", titleKey: "listing.filterBrand", quick: true },
+  { id: "make", title: "Vehicle make", titleKey: "listing.filterMake", quick: true },
+  { id: "sourceTag", title: "Stock", titleKey: "listing.filterStock", quick: true },
+  { id: "price", title: "Price", titleKey: "common.price", quick: true },
+  { id: "interchange", title: "Number matching", titleKey: "listing.filterNumberMatching", quick: false },
 ];
 
 export type FilterState = Record<FacetField, string[]> & {
@@ -120,21 +123,35 @@ export function toggleCsv(
   return next.length > 0 ? next.join(",") : undefined;
 }
 
-const CONDITION_LABELS: Record<string, string> = {
-  NEW: "New",
-  USED: "Used",
-  REMANUFACTURED: "Remanufactured",
-  REFURBISHED: "Refurbished",
+const CONDITION_LABELS: Record<string, MessageKey> = {
+  NEW: "common.new",
+  USED: "common.used",
+  REMANUFACTURED: "listing.conditionRemanufactured",
+  REFURBISHED: "listing.conditionRefurbished",
 };
 
 /** Buyer wording for an offer condition code ("USED" -> "Used"). */
-export function conditionLabel(value: string): string {
-  return CONDITION_LABELS[value.toUpperCase()] ?? value;
+export function conditionLabel(value: string, t: T = translator("en")): string {
+  const key = CONDITION_LABELS[value.toUpperCase()];
+  return key ? t(key) : value;
 }
 
-export function displayLabelFor(field: FacetField, name: string): string {
-  if (field === "partType") return partTypeLabel(name);
-  if (field === "condition") return conditionLabel(name);
+/** The catalogue's part types; the English of each is `partTypeLabel`. */
+const PART_TYPE_KEYS: Record<PartType, MessageKey> = {
+  GENUINE_OEM: "listing.partTypeGenuineOem",
+  OEM_EQUIVALENT: "listing.partTypeOemEquivalent",
+  AFTERMARKET: "listing.partTypeAftermarket",
+  SALVAGE_OEM: "listing.partTypeSalvageOem",
+  REMANUFACTURED: "listing.conditionRemanufactured",
+  REFURBISHED: "listing.conditionRefurbished",
+  PERFORMANCE: "listing.partTypePerformance",
+  UNIVERSAL: "listing.partTypeUniversal",
+  UNCLASSIFIED: "listing.partTypeUnclassified",
+};
+
+export function displayLabelFor(field: FacetField, name: string, t: T = translator("en")): string {
+  if (field === "partType") return isPartType(name) ? t(PART_TYPE_KEYS[name]) : partTypeLabel(name);
+  if (field === "condition") return conditionLabel(name, t);
   return name;
 }
 
@@ -192,15 +209,15 @@ export function hasPriceFilter(params: SearchParamsShape): boolean {
   return Boolean(params.minPrice || params.maxPrice);
 }
 
-export function priceFilterLabel(params: SearchParamsShape): string | null {
+export function priceFilterLabel(params: SearchParamsShape, t: T = translator("en")): string | null {
   const min = params.minPrice?.trim();
   const max = params.maxPrice?.trim();
   // The currency is the one the range was typed in, which can differ from
   // the currency prices are being shown in.
   const currency = priceCurrencyOf(params);
-  if (min && max) return `Price ${currency} ${min}-${max}`;
-  if (min) return `Price from ${currency} ${min}`;
-  if (max) return `Price up to ${currency} ${max}`;
+  if (min && max) return t("listing.priceRange", { currency, min, max });
+  if (min) return t("listing.priceFrom", { currency, min });
+  if (max) return t("listing.priceUpTo", { currency, max });
   return null;
 }
 
@@ -208,15 +225,16 @@ export function priceStateLabel(
   state: Pick<FilterState, "minPrice" | "maxPrice"> & {
     priceCurrency?: string;
   },
+  t: T = translator("en"),
 ): string | null {
   const min = state.minPrice.trim();
   const max = state.maxPrice.trim();
   // Keep the staged group summary in the same format as the applied chip,
   // currency included: the range is in the currency it was typed in.
   const currency = state.priceCurrency || DEFAULT_PRICE_CURRENCY;
-  if (min && max) return `Price ${currency} ${min}-${max}`;
-  if (min) return `Price from ${currency} ${min}`;
-  if (max) return `Price up to ${currency} ${max}`;
+  if (min && max) return t("listing.priceRange", { currency, min, max });
+  if (min) return t("listing.priceFrom", { currency, min });
+  if (max) return t("listing.priceUpTo", { currency, max });
   return null;
 }
 
@@ -232,6 +250,7 @@ export function normalizePriceInput(value: string): string {
 /** Return a user-facing error instead of silently dropping malformed ranges. */
 export function priceRangeError(
   state: Pick<FilterState, "minPrice" | "maxPrice">,
+  t: T = translator("en"),
 ): string | null {
   const min = state.minPrice.trim();
   const max = state.maxPrice.trim();
@@ -242,14 +261,14 @@ export function priceRangeError(
     min &&
     (minValue === undefined || !Number.isFinite(minValue) || minValue < 0)
   )
-    return "Enter a valid minimum price.";
+    return t("listing.priceErrorMin");
   if (
     max &&
     (maxValue === undefined || !Number.isFinite(maxValue) || maxValue < 0)
   )
-    return "Enter a valid maximum price.";
+    return t("listing.priceErrorMax");
   if (minValue !== undefined && maxValue !== undefined && minValue > maxValue)
-    return "Minimum price cannot be greater than maximum price.";
+    return t("listing.priceErrorOrder");
   return null;
 }
 
@@ -281,10 +300,11 @@ export function groupSelectionSummary(
   groupId: FilterGroupId,
   state: FilterState,
   empty = "Any",
+  t: T = translator("en"),
 ): string {
   const summarize = (values: string[], field: FacetField) => {
     if (values.length === 0) return empty;
-    const labels = values.map((value) => displayLabelFor(field, value));
+    const labels = values.map((value) => displayLabelFor(field, value, t));
     if (labels.length <= 2) return labels.join(", ");
     return `${labels.slice(0, 2).join(", ")} +${labels.length - 2}`;
   };
@@ -295,9 +315,9 @@ export function groupSelectionSummary(
       return values.length ? summarize(values, "category") : empty;
     }
     case "price":
-      return priceStateLabel(state) ?? empty;
+      return priceStateLabel(state, t) ?? empty;
     case "interchange":
-      return state.includeInterchange ? "Replacement numbers included" : "Exact number only";
+      return state.includeInterchange ? t("listing.replacementIncluded") : t("listing.exactNumberOnly");
     case "condition":
       return summarize(state.condition, "condition");
     case "partType":

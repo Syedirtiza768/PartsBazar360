@@ -7,6 +7,8 @@ import { cn } from "@repo/ui/cn";
 import { API_BASE_URL } from "@/lib/api";
 import { buildHref, type SearchParamsShape } from "@/lib/filter-params";
 import { useGarage, vehicleShortLabel } from "@/lib/garage-context";
+import { numberLocale } from "@/lib/i18n";
+import { useLang, useT } from "@/lib/i18n/client";
 
 /**
  * Shown on search results that are NOT narrowed to a vehicle, when the buyer
@@ -28,6 +30,8 @@ export function VehicleScopeLink({
   params: SearchParamsShape;
   className?: string;
 }) {
+  const t = useT();
+  const lang = useLang();
   const { activeVehicle, ready } = useGarage();
   const [count, setCount] = useState<number | null>(null);
   const configId = activeVehicle?.configId;
@@ -64,13 +68,15 @@ export function VehicleScopeLink({
 
   const label = vehicleShortLabel(activeVehicle);
   if (count === 0) {
-    return <p className={cn("text-sm text-graphite-700", className)}>No listing here names your {label}. Match the number on your part.</p>;
+    return <p className={cn("text-sm text-graphite-700", className)}>{t("listing.scopeNone", { vehicle: label })}</p>;
   }
   return (
     <p className={className}>
       <Link href={buildHref(params, { vehicleConfigId: activeVehicle.configId })} rel="nofollow" className="text-link inline-flex min-h-touch items-center gap-2">
         <CarIcon className="h-5 w-5 shrink-0" />
-        {count === null ? `Only parts listed for your ${label}` : `${count.toLocaleString()} listed for your ${label}`}
+        {count === null
+          ? t("listing.scopeOnly", { vehicle: label })
+          : t("listing.scopeCount", { n: lang === "en" ? count.toLocaleString() : count.toLocaleString(numberLocale(lang)), vehicle: label })}
       </Link>
     </p>
   );

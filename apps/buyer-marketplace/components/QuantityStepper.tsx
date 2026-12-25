@@ -1,30 +1,33 @@
 "use client";
 
 import { MinusIcon, PlusIcon } from "@repo/ui/icons";
+import { useT } from "@/lib/i18n/client";
 
 export function QuantityStepper({
   quantity,
   onChange,
   disabled = false,
-  label = "Quantity",
+  label,
 }: {
   quantity: number;
   onChange: (next: number) => void;
   disabled?: boolean;
+  /** Names the control for a screen reader. "Quantity" when not given. */
   label?: string;
 }) {
+  const t = useT();
   return (
     <div
       className="inline-flex items-center rounded-lg border border-slate-400 bg-white"
       role="group"
-      aria-label={label}
+      aria-label={label ?? t("common.quantity")}
     >
       <button
         type="button"
         onClick={() => onChange(quantity - 1)}
         disabled={disabled || quantity <= 1}
-        aria-label="Decrease quantity"
-        className="flex h-11 w-11 items-center justify-center rounded-l-lg text-graphite-800 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-transparent"
+        aria-label={t("part.decreaseQuantity")}
+        className="flex h-11 w-11 items-center justify-center rounded-s-lg text-graphite-800 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-transparent"
       >
         <MinusIcon className="h-4 w-4" />
       </button>
@@ -35,8 +38,8 @@ export function QuantityStepper({
         type="button"
         onClick={() => onChange(quantity + 1)}
         disabled={disabled}
-        aria-label="Increase quantity"
-        className="flex h-11 w-11 items-center justify-center rounded-r-lg text-graphite-800 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-transparent"
+        aria-label={t("part.increaseQuantity")}
+        className="flex h-11 w-11 items-center justify-center rounded-e-lg text-graphite-800 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-transparent"
       >
         <PlusIcon className="h-4 w-4" />
       </button>

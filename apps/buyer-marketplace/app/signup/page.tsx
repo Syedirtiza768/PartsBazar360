@@ -7,9 +7,11 @@ import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/field";
 import { AuthPage, FormError } from "@/components/AuthPage";
 import { useAuth } from "@/lib/auth-context";
+import { useT } from "@/lib/i18n/client";
 import { safeNextPath } from "@/lib/next-path";
 
 function SignupForm() {
+  const t = useT();
   const { register, isAuthenticated, ready } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -38,7 +40,7 @@ function SignupForm() {
       });
       setVerificationSent(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "We couldn't create the account. Try again.");
+      setError(err instanceof Error ? err.message : t("account.signupFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -47,33 +49,34 @@ function SignupForm() {
   if (verificationSent) {
     return (
       <AuthPage
-        title="Check your email"
-        intro={<>We sent a link to <strong className="break-anywhere font-semibold text-graphite-950">{email}</strong>. Open it to finish your account.</>}
-        footer={<>Done? <Link href="/login" className="text-link">Sign in</Link></>}
+        title={t("account.checkYourEmail")}
+        intro={<>{t("account.signupSentBefore")} <strong className="break-anywhere ltr-isolate font-semibold text-graphite-950">{email}</strong>{t("account.signupSentAfter")}</>}
+        footer={<>{t("account.signupDone")} <Link href="/login" className="text-link">{t("common.signIn")}</Link></>}
       />
     );
   }
 
   return (
     <AuthPage
-      title="Create an account"
-      intro="Keep your orders, vehicles and saved parts in one place, on any device. It's optional: you can check out without one."
-      footer={<>Already have one, or prefer no password? <Link href={`/login${next !== "/account" ? `?next=${encodeURIComponent(next)}` : ""}`} className="text-link">Sign in with your mobile number</Link></>}
+      title={t("account.createAnAccount")}
+      intro={t("account.signupIntro")}
+      footer={<>{t("account.signupHaveOne")} <Link href={`/login${next !== "/account" ? `?next=${encodeURIComponent(next)}` : ""}`} className="text-link">{t("account.signupUseMobile")}</Link></>}
     >
       <form onSubmit={onSubmit} className="space-y-4">
-        <Input label="Full name (optional)" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
-        <Input label="Email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={email} onChange={(e) => setEmail(e.target.value)} />
-        <Input label="Password" type="password" autoComplete="new-password" required hint="At least 8 characters" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} />
+        <Input label={t("account.signupName")} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+        <Input label={t("account.email")} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Input label={t("account.password")} type="password" autoComplete="new-password" required hint={t("account.passwordHint")} value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} />
         <FormError>{error}</FormError>
-        <Button type="submit" size="lg" fullWidth loading={submitting}>Create account</Button>
+        <Button type="submit" size="lg" fullWidth loading={submitting}>{t("account.signupSubmit")}</Button>
       </form>
     </AuthPage>
   );
 }
 
 export default function SignupPage() {
+  const t = useT();
   return (
-    <Suspense fallback={<p className="gutter py-16">Opening…</p>}>
+    <Suspense fallback={<p className="gutter py-16">{t("account.opening")}</p>}>
       <SignupForm />
     </Suspense>
   );

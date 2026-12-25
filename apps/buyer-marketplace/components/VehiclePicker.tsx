@@ -10,6 +10,9 @@ import { useGarage, type SavedVehicle } from "@/lib/garage-context";
 import { useToast } from "@/lib/toast-context";
 import { withConditionPreference } from "@repo/catalog-contracts";
 import { useConditionPreference } from "@/lib/condition-context";
+import { numberLocale, translator, type Lang, type T } from "@/lib/i18n";
+import { useLang, useT } from "@/lib/i18n/client";
+import { matchMake, matchYear } from "@/lib/vin";
 
 export interface VehicleMakeOption {
   id: string;
@@ -44,21 +47,26 @@ type FieldKey = "makes" | "models" | "years" | "configs";
  * labelled as such instead of "Standard", and an entry that comes from a
  * multi-year range says so, because two entries can cover the same year.
  */
-export function configLabel(c: Config): string {
+export function configLabel(c: Config, t: T = translator("en"), lang: Lang = "en"): string {
   const spec =
     [c.engine, c.transmission, c.trim].filter(Boolean).join(" · ") ||
-    "Engine not specified";
+    t("picker.engineUnknown");
   const range =
     c.startYear && c.endYear && c.endYear !== c.startYear
-      ? ` (${c.startYear}–${c.endYear} range)`
+      ? t("picker.range", { start: c.startYear, end: c.endYear })
       : c.startYear && !c.endYear
-        ? ` (${c.startYear} onwards)`
+        ? t("picker.onwards", { start: c.startYear })
         : "";
-  const parts =
-    c.partCount && c.partCount > 0
-      ? ` — ${c.partCount.toLocaleString()} ${c.partCount === 1 ? "part" : "parts"}`
-      : "";
+  const count = c.partCount && c.partCount > 0 ? c.partCount.toLocaleString(lang === "en" ? undefined : numberLocale(lang)) : "";
+  const parts = count ? t(c.partCount === 1 ? "picker.partsOne" : "picker.partsMany", { count }) : "";
   return `${spec}${range}${parts}`;
+}
+
+/** What a chassis number gave: the make to start from, the year if it stated one. */
+export interface VehiclePreset {
+  makeNames: string[];
+  years: number[];
+  vin: string;
 }
 
 async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T[]> {
@@ -85,6 +93,7 @@ export function VehiclePicker({
   goToResults = true,
   onDone,
   initialMakes,
+  preset,
 }: {
   /** Without its own frame and heading, for use inside a sheet. */
   bare?: boolean;
@@ -92,8 +101,12 @@ export function VehiclePicker({
   goToResults?: boolean;
   onDone?: (vehicle: SavedVehicle) => void;
   initialMakes?: VehicleMakeOption[];
+  /** From a chassis number: the make is chosen, and the year where the list has it. */
+  preset?: VehiclePreset | null;
 }) {
   const router = useRouter();
+  const t = useT();
+  const lang = useLang();
   const { addVehicle } = useGarage();
   const { preference: conditionPreference } = useConditionPreference();
   const { push } = useToast();
@@ -229,6 +242,21 @@ export function VehiclePicker({
     return () => requests.configs?.abort();
   }, [year, loadField]);
 
+  // A chassis number names the make. The buyer still chooses the model.
+  const presetMakeId = preset ? (matchMake(preset.makeNames, makes)?.id ?? "") : "";
+  useEffect(() => {
+    if (presetMakeId) setMakeId(presetMakeId);
+  }, [presetMakeId, preset?.vin]);
+
+  // The year is chosen only when the number states one that this model has.
+  useEffect(() => {
+    if (!preset || year || !years.length) return;
+    const stated = matchYear(preset.years, years);
+    if (stated) setYear(stated);
+    // Runs when the list of years arrives, not when the buyer changes the year.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [years, preset?.vin]);
+
   const handleRetry = () => {
     if (!errorField) return;
     if (errorField === "makes") {
@@ -278,6 +306,8 @@ export function VehiclePicker({
       trim: config.trim ?? null,
       engine: config.engine ?? null,
       transmission: config.transmission ?? null,
+      // Kept with the vehicle on this device; the garage never sends it.
+      ...(preset?.vin ? { vin: preset.vin } : {}),
     };
   };
 
@@ -301,8 +331,8 @@ export function VehiclePicker({
     if (!vehicle) return;
     const saved = addVehicle(vehicle);
     push({
-      title: `${vehicle.makeName} ${vehicle.modelName} saved`,
-      description: "Parts are now checked against it.",
+      title: t("picker.savedToast", { vehicle: `${vehicle.makeName} ${vehicle.modelName}` }),
+      description: t("picker.savedToastText"),
       tone: "success",
     });
     onDone?.(saved);
@@ -313,40 +343,40 @@ export function VehiclePicker({
   const yearsLoading = Boolean(loading.years);
   const configsLoading = Boolean(loading.configs);
 
-  const makePlaceholder = makesLoading ? "Loading makes…" : "Select make…";
+  const makePlaceholder = makesLoading ? t("picker.loadingMakes") : t("picker.selectMake");
   const modelPlaceholder = !makeId
-    ? "Select model…"
+    ? t("picker.selectModel")
     : modelsLoading
-      ? "Loading models…"
+      ? t("picker.loadingModels")
       : models.length === 0
-        ? "No models available"
-        : "Select model…";
+        ? t("picker.noModels")
+        : t("picker.selectModel");
   const yearPlaceholder = !modelId
-    ? "Select year…"
+    ? t("picker.selectYear")
     : yearsLoading
-      ? "Loading years…"
+      ? t("picker.loadingYears")
       : years.length === 0
-        ? "No years available"
-        : "Select year…";
+        ? t("picker.noYears")
+        : t("picker.selectYear");
   const configPlaceholder = !year
-    ? "Select engine…"
+    ? t("picker.selectEngine")
     : configsLoading
-      ? "Loading engines…"
+      ? t("picker.loadingEngines")
       : configs.length === 0
-        ? "No engines available"
-        : "Select engine…";
+        ? t("picker.noEngines")
+        : t("picker.selectEngine");
 
   return (
     <section
-      aria-label="Choose your vehicle"
+      aria-label={t("picker.title")}
       aria-busy={makesLoading || modelsLoading || yearsLoading || configsLoading}
       className={cn(!bare && "panel p-4 sm:p-6")}
     >
-      {!bare && <h2 className="section-title">Choose your vehicle</h2>}
+      {!bare && <h2 className="section-title">{t("picker.title")}</h2>}
 
       <div className={cn("grid grid-cols-1 gap-4 sm:grid-cols-2", !bare && "mt-4")}>
         <Select
-          label="Make"
+          label={t("picker.make")}
           value={makeId}
           onChange={(e) => setMakeId(e.target.value)}
           disabled={makesLoading || makes.length === 0}
@@ -361,7 +391,7 @@ export function VehiclePicker({
         </Select>
 
         <Select
-          label="Model"
+          label={t("picker.model")}
           value={modelId}
           onChange={(e) => setModelId(e.target.value)}
           disabled={!makeId || modelsLoading}
@@ -375,7 +405,7 @@ export function VehiclePicker({
         </Select>
 
         <Select
-          label="Year"
+          label={t("picker.year")}
           value={year}
           onChange={(e) => setYear(e.target.value)}
           disabled={!modelId || yearsLoading}
@@ -389,18 +419,18 @@ export function VehiclePicker({
         </Select>
 
         <Select
-          label="Engine or trim"
+          label={t("picker.engine")}
           value={configId}
           onChange={(e) => setConfigId(e.target.value)}
           disabled={!year || configsLoading}
           hint={
-configs.length > 1 ? "Pick the one that matches your vehicle." : undefined
+configs.length > 1 ? t("picker.engineHint") : undefined
           }
         >
           <option value="">{configPlaceholder}</option>
           {configs.map((c) => (
             <option key={c.id} value={c.id}>
-              {configLabel(c)}
+              {configLabel(c, t, lang)}
             </option>
           ))}
         </Select>
@@ -411,13 +441,13 @@ configs.length > 1 ? "Pick the one that matches your vehicle." : undefined
           className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
           role="alert"
         >
-          <p>The vehicle list didn&apos;t load.</p>
+          <p>{t("picker.failed")}</p>
           <button
             type="button"
             onClick={handleRetry}
             className="shrink-0 font-semibold underline underline-offset-2 hover:text-red-900"
           >
-            Try again
+            {t("common.tryAgain")}
           </button>
         </div>
       )}
@@ -425,7 +455,7 @@ configs.length > 1 ? "Pick the one that matches your vehicle." : undefined
       <div className="mt-6 space-y-2.5">
         {goToResults && (
           <Button size="lg" fullWidth disabled={!complete} onClick={handleShop}>
-            Show parts for this vehicle
+            {t("picker.showParts")}
           </Button>
         )}
         <Button
@@ -435,12 +465,12 @@ configs.length > 1 ? "Pick the one that matches your vehicle." : undefined
           disabled={!complete}
           onClick={handleSaveOnly}
         >
-          {goToResults ? "Save vehicle only" : "Use this vehicle"}
+          {goToResults ? t("picker.saveOnly") : t("garage.use")}
         </Button>
       </div>
 
       <p className="mt-4 text-sm text-graphite-600">
-        Many listings have no vehicle information, so match the part number too.
+        {t("picker.note")}
       </p>
     </section>
   );

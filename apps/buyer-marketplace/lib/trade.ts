@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { API_BASE_URL } from "./api";
 import { useAuth } from "./auth-context";
+import { translator, type MessageKey, type T } from "./i18n";
 
 export type TradeStatus = "PENDING" | "APPROVED" | "REJECTED";
 
@@ -45,12 +46,16 @@ export interface QuoteSummary extends Omit<Quote, "lines"> {
   matchedCount: number;
 }
 
-/** What a trade status means to the buyer, in their words. */
-export const TRADE_STATUS_TEXT: Record<TradeStatus, string> = {
-  PENDING: "We are checking your details. This usually takes one working day.",
-  APPROVED: "Your trade account is approved. Your company name and tax number are printed on your order documents.",
-  REJECTED: "We could not approve these details. Correct them and send them again, or contact us.",
+const TRADE_STATUS_KEY: Record<TradeStatus, MessageKey> = {
+  PENDING: "account.tradeStatusPending",
+  APPROVED: "account.tradeStatusApproved",
+  REJECTED: "account.tradeStatusRejected",
 };
+
+/** What a trade status means to the buyer, in their words. */
+export function tradeStatusText(status: TradeStatus, t: T = translator("en")): string {
+  return t(TRADE_STATUS_KEY[status]);
+}
 
 /**
  * The signed-in buyer's trade account: undefined while loading, null when

@@ -1,5 +1,6 @@
 import type { AdvertisingEvent } from "./advertising";
 import { API_BASE_URL } from "./api";
+import { translator, type T } from "./i18n";
 import type { PaymentProvider } from "./payment-options";
 
 const STATE_PREFIX = "pb360_checkout_state_v2:";
@@ -56,7 +57,7 @@ export type CheckoutValidationResult = {
   blockingLineIds: string[];
 };
 
-async function responseError(response: Response) {
+async function responseError(response: Response, t: T) {
   try {
     const body = await response.json();
     if (Array.isArray(body.message)) return body.message.join(", ");
@@ -64,7 +65,7 @@ async function responseError(response: Response) {
   } catch {
     // Keep the safe fallback below.
   }
-  return "Something went wrong. Your checkout details are still saved.";
+  return t("checkout.sessionError");
 }
 
 export async function validateCheckout(
@@ -77,6 +78,7 @@ export async function validateCheckout(
     paymentProvider: PaymentProvider;
     couponCode?: string;
   },
+  t: T = translator("en"),
 ) {
   const headers = new Headers(authorizationHeaders);
   headers.set("Content-Type", "application/json");
@@ -89,7 +91,7 @@ export async function validateCheckout(
     headers,
     body: JSON.stringify(input),
   });
-  if (!response.ok) throw new Error(await responseError(response));
+  if (!response.ok) throw new Error(await responseError(response, t));
   return (await response.json()) as CheckoutValidationResult;
 }
 
@@ -137,13 +139,14 @@ export async function createCheckoutSession(
   cartId: string,
   draft: CheckoutDraft,
   chargeCurrency?: string,
+  t: T = translator("en"),
 ) {
   const response = await fetch(`${API_BASE_URL}/checkout/${cartId}/session`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ draft, chargeCurrency }),
   });
-  if (!response.ok) throw new Error(await responseError(response));
+  if (!response.ok) throw new Error(await responseError(response, t));
   return (await response.json()) as {
     checkoutSessionId: string;
     otpRequired: boolean;
@@ -154,6 +157,7 @@ export async function createCheckoutSession(
 export async function persistCheckoutDraft(
   checkoutSessionId: string,
   draft: CheckoutDraft,
+  t: T = translator("en"),
 ) {
   const response = await fetch(
     `${API_BASE_URL}/checkout/sessions/${checkoutSessionId}/draft`,
@@ -163,12 +167,13 @@ export async function persistCheckoutDraft(
       body: JSON.stringify({ draft }),
     },
   );
-  if (!response.ok) throw new Error(await responseError(response));
+  if (!response.ok) throw new Error(await responseError(response, t));
 }
 
 export async function requestCheckoutOtp(
   checkoutSessionId: string,
   phone: string,
+  t: T = translator("en"),
 ) {
   const response = await fetch(
     `${API_BASE_URL}/checkout/sessions/${checkoutSessionId}/phone/send`,
@@ -178,7 +183,7 @@ export async function requestCheckoutOtp(
       body: JSON.stringify({ phone }),
     },
   );
-  if (!response.ok) throw new Error(await responseError(response));
+  if (!response.ok) throw new Error(await responseError(response, t));
   return (await response.json()) as {
     sent?: true;
     verified?: true;
@@ -195,6 +200,7 @@ export async function requestCheckoutOtp(
 export async function verifyCheckoutOtp(
   checkoutSessionId: string,
   code: string,
+  t: T = translator("en"),
 ) {
   const response = await fetch(
     `${API_BASE_URL}/checkout/sessions/${checkoutSessionId}/phone/verify`,
@@ -204,7 +210,7 @@ export async function verifyCheckoutOtp(
       body: JSON.stringify({ code }),
     },
   );
-  if (!response.ok) throw new Error(await responseError(response));
+  if (!response.ok) throw new Error(await responseError(response, t));
   return (await response.json()) as {
     verified: true;
     checkoutToken: string;

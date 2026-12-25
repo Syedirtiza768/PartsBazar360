@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "./cn";
 import { XIcon } from "./icons";
@@ -63,6 +63,12 @@ export interface SheetProps {
   children: ReactNode;
 }
 
+/** The close button's name, in the language of the page it is on. */
+function closeLabel(title: string): string {
+  const arabic = typeof document !== "undefined" && document.documentElement.lang === "ar";
+  return arabic ? `إغلاق ${title}` : `Close ${title.toLowerCase()}`;
+}
+
 export function Sheet({
   open,
   onClose,
@@ -78,7 +84,8 @@ export function Sheet({
   children,
 }: SheetProps) {
   const panelRef = useRef<HTMLDivElement>(null);
-  const titleId = `sheet-title-${title.replace(/\W+/g, "-").toLowerCase()}`;
+  // Not built from the title: a title in Arabic letters would leave every sheet with the same id.
+  const titleId = `sheet-title-${useId().replace(/\W+/g, "")}`;
   const descId = description ? `${titleId}-desc` : undefined;
 
   useBodyScrollLock(open);
@@ -170,8 +177,8 @@ export function Sheet({
           <button
             type="button"
             onClick={onClose}
-            aria-label={`Close ${title.toLowerCase()}`}
-            className="-mr-2 -mt-1.5 flex touch-target shrink-0 items-center justify-center rounded-lg text-graphite-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            aria-label={closeLabel(title)}
+            className="-me-2 -mt-1.5 flex touch-target shrink-0 items-center justify-center rounded-lg text-graphite-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
           >
             <XIcon className="h-5 w-5" />
           </button>
@@ -183,8 +190,8 @@ export function Sheet({
           <button
             type="button"
             onClick={onClose}
-            aria-label={`Close ${title.toLowerCase()}`}
-            className="absolute right-3 top-3 z-10 flex touch-target items-center justify-center rounded-lg bg-white/90 text-graphite-600 shadow-card transition-colors hover:text-slate-900"
+            aria-label={closeLabel(title)}
+            className="absolute end-3 top-3 z-10 flex touch-target items-center justify-center rounded-lg bg-white/90 text-graphite-600 shadow-card transition-colors hover:text-slate-900"
           >
             <XIcon className="h-5 w-5" />
           </button>

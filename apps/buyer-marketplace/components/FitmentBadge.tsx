@@ -1,6 +1,9 @@
+"use client";
+
 import { cn } from "@repo/ui/cn";
 import { AlertTriangleIcon, CheckCircleIcon, InfoIcon, XCircleIcon } from "@repo/ui/icons";
-import { FITMENT_COPY, type FitmentState } from "@/lib/fitment";
+import { fitmentCopy, type FitmentState } from "@/lib/fitment";
+import { useT } from "@/lib/i18n/client";
 
 const LOOK: Record<FitmentState, { className: string; Icon: typeof InfoIcon }> = {
   verified: { className: "text-emerald-800", Icon: CheckCircleIcon },
@@ -22,8 +25,9 @@ export function FitmentBadge({
   vehicleName?: string | null;
   className?: string;
 }) {
+  const t = useT();
   const { className: tone, Icon } = LOOK[state];
-  const copy = FITMENT_COPY[state];
+  const copy = fitmentCopy(state, t);
   return (
     <p className={cn("flex items-start gap-1.5 text-sm font-medium", tone, className)}>
       <Icon className="mt-0.5 h-4 w-4 shrink-0" />

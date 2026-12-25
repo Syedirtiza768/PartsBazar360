@@ -11,6 +11,7 @@ import {
   MULTI_SELECT_FIELDS,
   type SearchParamsShape,
 } from "@/lib/filter-params";
+import { getT } from "@/lib/i18n/server";
 
 /**
  * Server-rendered pieces of the filter UI: the "applied filters" chip row
@@ -32,7 +33,7 @@ export {
   clearFiltersHref,
 } from "@/lib/filter-params";
 
-export function ActiveFilterChips({
+export async function ActiveFilterChips({
   params,
   path = "/search",
   vehicleReading,
@@ -48,6 +49,7 @@ export function ActiveFilterChips({
   /** A product brand read out of the typed text: one more chip of its own. */
   brandReading?: { label: string; text: string; part: string; words: string[] };
 }) {
+  const t = await getT();
   const chips: Array<{ field: string; value: string; label: string }> = [];
   const refinementCount = countActiveFilters(params);
   // The words that were read, and the part that is left once they are out.
@@ -70,7 +72,7 @@ export function ActiveFilterChips({
       chips.push({
         field,
         value,
-        label: displayLabelFor(field, value),
+        label: displayLabelFor(field, value, t),
       });
     }
   }
@@ -78,10 +80,10 @@ export function ActiveFilterChips({
     chips.push({
       field: "includeInterchange",
       value: "false",
-      label: "Exact number only",
+      label: t("listing.exactNumberOnly"),
     });
   }
-  const priceLabel = priceFilterLabel(params);
+  const priceLabel = priceFilterLabel(params, t);
   if (priceLabel) {
     chips.push({ field: "price", value: "", label: priceLabel });
   }
@@ -133,15 +135,15 @@ export function ActiveFilterChips({
         >
           <span className="min-w-0 truncate">{chip.label}</span>
           <XIcon className="h-3.5 w-3.5 shrink-0" />
-          <span className="sr-only">Remove</span>
+          <span className="sr-only">{t("common.remove")}</span>
         </Link>
       ))}
       {overflowChips.length > 0 && (
         <details className="relative shrink-0">
           <summary className="inline-flex min-h-11 cursor-pointer list-none items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium lg:min-h-9 [&::-webkit-details-marker]:hidden">
-            +{overflowChips.length} more
+            {t("listing.chipsMore", { n: overflowChips.length })}
           </summary>
-          <div className="absolute left-0 top-11 z-40 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-overlay">
+          <div className="absolute start-0 top-11 z-40 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-overlay">
             {overflowChips.map((chip) => (
               <Link
                 key={`${chip.field}:${chip.value}`}
@@ -162,7 +164,7 @@ export function ActiveFilterChips({
           rel="nofollow"
           className="text-link inline-flex min-h-11 shrink-0 items-center px-1 text-sm lg:min-h-9"
         >
-          {params.q ? "Clear filters" : "Clear all"}
+          {params.q ? t("listing.clearFilters") : t("listing.clearAll")}
         </Link>
       )}
     </div>

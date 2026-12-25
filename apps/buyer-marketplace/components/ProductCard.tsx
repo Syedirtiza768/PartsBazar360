@@ -8,6 +8,7 @@ import { prewarmEnrichment } from "@/lib/enrichment-client";
 import { fitmentForConfig } from "@/lib/fitment";
 import { buyerVisibleOffers } from "@/lib/format";
 import { useGarage, vehicleShortLabel } from "@/lib/garage-context";
+import { useT } from "@/lib/i18n/client";
 import { describeOffer, ownNumber, partName } from "@/lib/part-view";
 import { partHref } from "@/lib/seo";
 import type { Part } from "@/lib/types";
@@ -35,6 +36,7 @@ export function ProductCard({
   layout?: "responsive" | "card";
   heading?: "h2" | "h3";
 }) {
+  const t = useT();
   const { activeVehicle, ready } = useGarage();
   const rootRef = useRef<HTMLElement | null>(null);
 
@@ -58,9 +60,9 @@ export function ProductCard({
   const best = offers[0];
   if (!best) return null;
 
-  const view = describeOffer(part, best);
-  const name = partName(part);
-  const number = ownNumber(part, best);
+  const view = describeOffer(part, best, t);
+  const name = partName(part, t);
+  const number = ownNumber(part, best, t);
   // "From" only when a dearer offer exists; two equal prices are one price.
   const from = offers.some((offer) => offer.price > best.price);
   const fitment =
@@ -114,8 +116,8 @@ export function ProductCard({
         </div>
         {part.matchedVia === "interchange" && (
           <p className="mt-1 text-sm text-graphite-600">
-            Cross-reference for{" "}
-            <span className="part-number ltr-isolate">{part.matchedNumber ?? "your number"}</span>
+            {t("part.crossReferenceFor")}{" "}
+            <span className="part-number ltr-isolate">{part.matchedNumber ?? t("part.yourNumber")}</span>
           </p>
         )}
         {/* A vehicle with no data to compare is the normal case, not a
@@ -130,19 +132,19 @@ export function ProductCard({
         <div className="mt-auto flex items-end justify-between gap-x-1 pt-1 sm:gap-x-3 sm:pt-3">
           <div className={cn("min-w-0", responsive && "flex flex-wrap items-baseline gap-x-1.5 sm:block")}>
             {soldOut ? (
-              <p className="font-semibold text-graphite-700">Sold out</p>
+              <p className="font-semibold text-graphite-700">{t("part.soldOut")}</p>
             ) : (
               <Price amount={best.price} currency={best.currency} from={from} />
             )}
             <p className="text-sm text-graphite-600">
-              {part.shipping?.requiresFreightQuote ? "Delivery by quote"
-                : offers.length > 1 ? `${offers.length} offers, plus delivery`
-                  : responsive ? <><span className="sm:hidden">+ delivery</span><span className="hidden sm:inline">Plus delivery</span></>
-                    : "Plus delivery"}
+              {part.shipping?.requiresFreightQuote ? t("part.deliveryByQuote")
+                : offers.length > 1 ? t("part.offersPlusDelivery", { count: offers.length })
+                  : responsive ? <><span className="sm:hidden">{t("part.plusDeliveryShort")}</span><span className="hidden sm:inline">{t("part.plusDelivery")}</span></>
+                    : t("part.plusDelivery")}
             </p>
           </div>
           <span aria-hidden="true" className="hidden shrink-0 text-sm font-semibold text-brand-600 group-hover:underline sm:inline">
-            View part
+            {t("part.viewPart")}
           </span>
           {responsive && <WatchlistButton part={part} compact className="relative z-10 -my-2 -me-2 shrink-0 bg-transparent sm:hidden" />}
         </div>

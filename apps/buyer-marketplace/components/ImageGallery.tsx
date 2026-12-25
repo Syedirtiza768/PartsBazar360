@@ -5,6 +5,7 @@ import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "@repo/ui/icons";
 import { cn } from "@repo/ui/cn";
 import { useBodyScrollLock } from "@repo/ui/use-body-scroll-lock";
 import { useFocusTrap } from "@repo/ui/use-focus-trap";
+import { useT } from "@/lib/i18n/client";
 import { originalPhoto } from "@/lib/listing-image";
 import { PartImage } from "./PartImage";
 
@@ -53,6 +54,7 @@ export function ImageGallery({
   title: string;
   imageAlt?: string;
 }) {
+  const t = useT();
   // Deduplicate by normalized URL ignoring eBay size variants and query-param
   // tracking duplicates (e.g. `?set_id=8800005007`). Also drop SVGs — seller
   // listing images should never be SVGs.
@@ -146,7 +148,7 @@ export function ImageGallery({
                 <button
                   type="button"
                   onClick={() => setLightbox(true)}
-                  aria-label="Enlarge photo"
+                  aria-label={t("part.enlargePhoto")}
                   tabIndex={i === clamped ? 0 : -1}
                   className="absolute inset-0 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
                 />
@@ -159,14 +161,14 @@ export function ImageGallery({
 
         {uniqueImages.length > 1 && (
           <>
-            <span dir="ltr" className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-graphite-950/80 px-2.5 py-1 text-xs font-medium tabular-nums text-white">
+            <span dir="ltr" className="pointer-events-none absolute bottom-3 end-3 rounded-full bg-graphite-950/80 px-2.5 py-1 text-xs font-medium tabular-nums text-white">
               {clamped + 1} / {uniqueImages.length}
             </span>
             {/* A phone has the swipe and the thumbnails. */}
             <button
               type="button"
               onClick={() => step(-1)}
-              aria-label="Previous photo"
+              aria-label={t("part.previousPhoto")}
               className="absolute left-2 top-1/2 hidden touch-target -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-graphite-700 transition-all hover:bg-white hover:text-slate-900 lg:flex"
             >
               <ChevronLeftIcon className="h-4 w-4" />
@@ -174,7 +176,7 @@ export function ImageGallery({
             <button
               type="button"
               onClick={() => step(1)}
-              aria-label="Next photo"
+              aria-label={t("part.nextPhoto")}
               className="absolute right-2 top-1/2 hidden touch-target -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-graphite-700 transition-all hover:bg-white hover:text-slate-900 lg:flex"
             >
               <ChevronRightIcon className="h-4 w-4" />
@@ -184,13 +186,13 @@ export function ImageGallery({
       </div>
 
       {uniqueImages.length > 1 && (
-        <div className="scroll-rail mt-2 gap-2 pb-1 sm:mt-3" role="group" aria-label="Photos">
+        <div className="scroll-rail mt-2 gap-2 pb-1 sm:mt-3" role="group" aria-label={t("part.photos")}>
           {uniqueImages.slice(0, 16).map((img, i) => (
             <button
               key={img}
               type="button"
               onClick={() => setIndex(i)}
-              aria-label={`Photo ${i + 1} of ${uniqueImages.length}`}
+              aria-label={t("part.photoOf", { index: i + 1, count: uniqueImages.length })}
               aria-current={i === clamped || undefined}
               className={cn(
                 "relative h-14 w-14 shrink-0 sm:h-16 sm:w-16 overflow-hidden rounded-lg border bg-white transition-colors",
@@ -205,7 +207,7 @@ export function ImageGallery({
 
       {!hasImages && (
         <p className="mt-3 text-sm text-graphite-600">
-          This listing has no photo. Ask us for one before you order.
+          {t("part.noPhotoAsk")}
         </p>
       )}
 
@@ -217,7 +219,7 @@ export function ImageGallery({
           role="dialog"
           aria-modal="true"
           tabIndex={-1}
-          aria-label={`${title} — enlarged photo`}
+          aria-label={t("part.enlargedPhoto", { title })}
         >
           {/* pt-safe keeps the close control clear of the status bar / notch
               when the zoom goes edge to edge. */}
@@ -228,7 +230,7 @@ export function ImageGallery({
             <button
               type="button"
               onClick={() => setLightbox(false)}
-              aria-label="Close zoom"
+              aria-label={t("part.closeZoom")}
               className="flex touch-target items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
             >
               <XIcon className="h-6 w-6" />
@@ -258,7 +260,7 @@ export function ImageGallery({
                 <button
                   type="button"
                   onClick={() => step(-1)}
-                  aria-label="Previous photo"
+                  aria-label={t("part.previousPhoto")}
                   className="absolute left-3 top-1/2 flex touch-target -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
                 >
                   <ChevronLeftIcon className="h-6 w-6" />
@@ -266,7 +268,7 @@ export function ImageGallery({
                 <button
                   type="button"
                   onClick={() => step(1)}
-                  aria-label="Next photo"
+                  aria-label={t("part.nextPhoto")}
                   className="absolute right-3 top-1/2 flex touch-target -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
                 >
                   <ChevronRightIcon className="h-6 w-6" />
@@ -282,7 +284,7 @@ export function ImageGallery({
                   key={`lb-${img}-${i}`}
                   type="button"
                   onClick={() => setIndex(i)}
-                  aria-label={`Photo ${i + 1}`}
+                  aria-label={t("part.photoNumber", { index: i + 1 })}
                   className={cn(
                     "relative h-14 w-14 shrink-0 overflow-hidden rounded-md border-2 bg-white transition-colors",
                     i === clamped ? "border-brand-400" : "border-transparent opacity-60 hover:opacity-100",

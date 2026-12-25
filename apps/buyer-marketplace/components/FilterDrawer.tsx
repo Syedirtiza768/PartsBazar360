@@ -10,6 +10,7 @@ import {
   useStagedFilters,
 } from "@/components/FilterSectionsClient";
 import type { FilterGroupId, SearchParamsShape } from "@/lib/filter-params";
+import { useT } from "@/lib/i18n/client";
 import type { FacetsResponse } from "@/lib/types";
 
 export function FilterDrawer({
@@ -25,6 +26,7 @@ export function FilterDrawer({
   resultCount?: number;
   path?: string;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [activeGroup, setActiveGroup] = useState<FilterGroupId | null>(null);
   const controller = useStagedFilters({
@@ -46,7 +48,7 @@ export function FilterDrawer({
         aria-expanded={open}
       >
         <SlidersIcon className="h-4 w-4" />
-        Filters
+        {t("listing.filters")}
         {activeCount > 0 && <span className="font-normal tabular-nums">({activeCount})</span>}
       </button>
 
@@ -61,7 +63,7 @@ export function FilterDrawer({
         side="center"
         size="md"
         className="max-sm:h-[88dvh]"
-        title="Filters"
+        title={t("listing.filters")}
         footer={
           <FilterApplyFooter
             controller={controller}
