@@ -43,6 +43,12 @@ Entry points most callers need:
 - `decidePartIndexability()` / `decideTaxonomyIndexability()` / `decideFacetIndexability()`.
 - `validatePartSeo()` — the same checks the API health endpoint runs.
 
+**A leading German "Für"** (2026-12-25). Some supplier titles open with "Für" before an English
+name ("Für MEYLE 025 232 7117/PD BRAKE PAD SET"). `partNameCore` drops that word, also when it is
+mis-encoded or spelled "Fuer", so it no longer reaches the title, description, breadcrumb, image
+text or structured data. It is dropped rather than translated because the brand it points at is
+moved to the front of the name. A "für" inside a title is left alone, and so is the slug.
+
 **Note on tests:** `apps/api`'s jest maps `@repo/catalog-contracts` to this
 package's **source**, not `dist/`. Before that mapping existed, a spec was
 silently passing against a stale build.

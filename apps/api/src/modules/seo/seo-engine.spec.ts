@@ -723,7 +723,11 @@ describe('related products', () => {
   });
 
   it('does not match two parts on a word in the number field', () => {
-    const junk = { ...base, manufacturerPartNumber: 'USED', oeNumbers: ['USED'] };
+    const junk = {
+      ...base,
+      manufacturerPartNumber: 'USED',
+      oeNumbers: ['USED'],
+    };
     const other = scoreRelated(junk, {
       id: 'other',
       slug: 'other',
@@ -1017,5 +1021,76 @@ describe('catalog-hidden parts', () => {
     expect(isCatalogHidden(makePart())).toBe(false);
     expect(isCatalogHidden(hidden())).toBe(true);
     expect(decidePartIndexability(makePart()).robots.index).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Supplier titles that open with the German "for" before an English name.
+// ---------------------------------------------------------------------------
+describe('a leading German "Für" in a supplier title', () => {
+  const meyle = (title: string) =>
+    makePart({
+      slug: 'fur-meyle-025-232-7117-pd-brake-pad-disc',
+      title,
+      brand: 'Meyle',
+      manufacturer: 'Meyle',
+      category: 'Brake Pads',
+      categoryGroup: 'Brakes',
+      manufacturerPartNumber: '025 232 7117/PD',
+      genuineOemPartNumber: null,
+      oeNumbers: [],
+      partSource: 'AFTERMARKET',
+      compatibleVehicles: [],
+      description: null,
+    });
+
+  it.each([
+    ['as typed', 'Für MEYLE 025 232 7117/PD BRAKE PAD SET, DISC BRAKE'],
+    ['in capitals', 'FÜR MEYLE 025 232 7117/PD BRAKE PAD SET, DISC BRAKE'],
+    ['mis-encoded', 'FÃ¼r MEYLE 025 232 7117/PD BRAKE PAD SET, DISC BRAKE'],
+    ['spelled out', 'Fuer MEYLE 025 232 7117/PD BRAKE PAD SET, DISC BRAKE'],
+  ])(
+    'is left out of everything the page says about the part (%s)',
+    (_, title) => {
+      const doc = buildPartSeoDocument(meyle(title));
+      const spoken = [
+        doc.title,
+        doc.h1,
+        doc.description,
+        doc.breadcrumbs.at(-1)?.name ?? '',
+        doc.primaryImage?.alt ?? '',
+        JSON.stringify(doc.structuredData),
+      ].join(' | ');
+
+      expect(spoken).not.toMatch(/f(ü|Ã¼|ue)r/i);
+      // Dropped, not translated: with the brand moved to the front, "For" would
+      // point at nothing.
+      expect(doc.title).not.toMatch(/\bfor\b/i);
+      expect(doc.title).toMatch(/^Meyle /);
+      expect(doc.breadcrumbs.at(-1)?.name).toMatch(/Brake/);
+    },
+  );
+
+  it('keeps the page address, which is stored with the part', () => {
+    const doc = buildPartSeoDocument(
+      meyle('Für MEYLE 025 232 7117/PD BRAKE PAD SET, DISC BRAKE'),
+    );
+    expect(doc.canonical).toContain(
+      '/parts/fur-meyle-025-232-7117-pd-brake-pad-disc',
+    );
+  });
+
+  it('leaves the word alone in the middle of a title and in English titles', () => {
+    expect(
+      partTitle(
+        makePart({ title: 'Toyota Corolla Bremsbelag für Vorderachse' }),
+      ),
+    ).toMatch(/für/i);
+    expect(
+      partH1(makePart({ title: 'Toyota Corolla Furniture Clip Set' })),
+    ).toMatch(/Furniture/);
+    expect(partH1(makePart({ title: 'Fuel Pump for Toyota Corolla' }))).toMatch(
+      /Fuel Pump/,
+    );
   });
 });

@@ -47,6 +47,15 @@ export function withSiteName(core: string): string {
 }
 
 /**
+ * Some supplier imports put the German "for" before an otherwise English name:
+ * "Für MEYLE 025 232 7117/PD BRAKE PAD SET". The word is dropped rather than
+ * translated: the brand or vehicle it points at is taken out of the core just
+ * below, which would leave "For" pointing at nothing ("Meyle For 025 ...").
+ * Also matches the word when its "ü" arrived mis-encoded or spelled "ue".
+ */
+const LEADING_GERMAN_FOR = /^(?:für|fÃ¼r|fuer)\s+(?=\S)/i;
+
+/**
  * The descriptive core of a part's name, with brand/vehicle/number removed so
  * templates can re-add them in a controlled order without stuttering.
  */
@@ -57,7 +66,8 @@ export function partNameCore(part: SeoPartInput): string {
   const { make, model } = dominantVehicle(part);
   const number = primaryPartNumber(part);
 
-  let name = text(part.title);
+  const title = text(part.title).replace(LEADING_GERMAN_FOR, '');
+  let name = title;
   for (const redundant of [brand, make, model]) {
     if (redundant) name = removeRedundant(name, redundant);
   }
@@ -72,7 +82,7 @@ export function partNameCore(part: SeoPartInput): string {
   // Leading/trailing punctuation left behind by the removals above.
   name = name.replace(/^[\s\-–—,|/]+|[\s\-–—,|/]+$/g, '');
   name = stripListingNoise(name);
-  return text(name) || text(part.category) || text(part.title);
+  return text(name) || text(part.category) || title;
 }
 
 /** "Toyota Corolla" / "Toyota" / "" — only when the part fits one vehicle. */
