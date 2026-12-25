@@ -15,7 +15,7 @@
 import { seoConfig } from './config';
 import { partTypeFromLegacy } from '../index';
 import { partIdentityLabels } from '../part-identity';
-import { purchasableOffers } from './indexability';
+import { partCondition, purchasableOffers } from './indexability';
 import { dominantVehicle, primaryPartNumber } from './slug';
 import {
   clip,
@@ -204,7 +204,7 @@ export function partDescription(part: SeoPartInput): string {
   const prose = stripHtml(part.description);
   const name = titleCase(partNameCore(part));
   const number = primaryPartNumber(part);
-  const condition = humanizeToken(part.qualityTier);
+  const condition = humanizeToken(partCondition(part));
   const offers = purchasableOffers(part);
 
   const subject =

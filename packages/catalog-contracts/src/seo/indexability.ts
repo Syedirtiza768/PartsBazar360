@@ -90,6 +90,41 @@ export function purchasableOffers(part: SeoPartInput) {
 }
 
 /**
+ * The one condition a page may state about a part ("NEW", "USED", ...), or
+ * an empty string when it has none to state.
+ *
+ * The offers decide, because the offer is what the buyer is sold and what the
+ * page shows beside the price. The part row carries a condition too, but it
+ * is filled in at import and defaults to USED, so a load that leaves it out
+ * describes new stock as used. Rules:
+ *
+ *   - the offers a buyer can act on all agree: that condition;
+ *   - they disagree (a new and a used offer on one part): nothing, since any
+ *     single word would be wrong for one of them;
+ *   - nothing is on sale: the same two rules over every offer the part has;
+ *   - no offer states a condition: the part row's own value.
+ */
+export function partCondition(part: SeoPartInput): string {
+  const token = (value: unknown) =>
+    text(value)
+      .toUpperCase()
+      .replace(/[\s-]+/g, '_');
+  const stated = (offers: NonNullable<SeoPartInput['offers']>) => [
+    ...new Set(
+      offers
+        .map((offer) => token(offer?.condition) || token(offer?.qualityTier))
+        .filter(Boolean),
+    ),
+  ];
+
+  const onSale = stated(purchasableOffers(part));
+  const conditions = onSale.length ? onSale : stated(part.offers || []);
+  if (conditions.length === 1) return conditions[0]!;
+  if (conditions.length > 1) return '';
+  return token(part.qualityTier);
+}
+
+/**
  * How much genuinely unique, human-readable content the listing carries.
  * Counted across the description and the structured specifics, because a part
  * with a rich spec table and a terse description is not thin.
