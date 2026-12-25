@@ -201,10 +201,23 @@ const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const looseNumber = (value: string) =>
   new RegExp(`(^|[\\s(,/-])${[...compact(value)].map(escape).join("[\\s.\\-/]*")}(?=$|[\\s),./-])`, "gi");
 
+/** Some imports put a German "for" before an English name: "Für MEYLE ... BRAKE PAD SET". */
+const englishFor = (title: string) =>
+  title.replace(/^für\s+(.*)$/i, (_, rest: string) => `${/[a-z]/.test(rest) ? "For" : "FOR"} ${rest}`);
+
+/** German letters (also when mis-encoded) and the German and Italian part words seen in vendor titles. */
+const FOREIGN =
+  /[äöüß]|Ã[¤¶¼Ÿ]|dichtung|dichtring|brems|lenker|anlasser|getriebe|antriebswelle|achse|scheinwerfer|leuchte|batteriekabel|riemen|faltenbalg|federauf|wellen|\b(vorne|hinten|rechts|oder|neu|sterzo|sonda|pompa|filtro|sensore|anteriore|posteriore)\b/i;
+
+/** Whether a listing's title can stand on an English front page. */
+export function readsAsEnglish(part: PartLike): boolean {
+  return !FOREIGN.test(englishFor((part.title ?? "").trim()));
+}
+
 const NOISE =
   /\s*[-–|]\s*(new aftermarket|aftermarket|new genuine|new|used)\s*$|\b(oem used|used oem|genuine oem|oem genuine|new aftermarket|new replacement|good used)\b/gi;
 
-const SHORT_WORDS = new Set("KIT SET ARM FAN AIR OIL FOR AND THE CAP ROD HUB CAR KEY TOP BOX NEW BAR PIN END OF TO IN ON".split(" "));
+const SHORT_WORDS = new Set("KIT SET PAD ARM FAN AIR OIL FOR AND THE CAP ROD HUB CAR KEY TOP BOX NEW BAR PIN END OF TO IN ON".split(" "));
 
 /** A title typed all in capitals, in normal case. Makes and codes keep theirs. */
 function calmCase(text: string): string {
@@ -212,7 +225,7 @@ function calmCase(text: string): string {
   return text
     .split(" ")
     .map((word) =>
-      /^[A-Z]{4,}[,.]?$/.test(word) || SHORT_WORDS.has(word) ? word.charAt(0) + word.slice(1).toLowerCase() : word)
+      /^[A-Z]{4,}[,.]?$/.test(word) || SHORT_WORDS.has(word.replace(/[,.]$/, "")) ? word.charAt(0) + word.slice(1).toLowerCase() : word)
     .join(" ");
 }
 
@@ -291,7 +304,7 @@ function nameFromTitle(part: PartLike): string | null {
   const title = (part.title ?? "").replace(/\s+/g, " ").trim();
   if (!title) return null;
   const own = ownNumber(part);
-  let rest = title.replace(NOISE, " ");
+  let rest = englishFor(title).replace(NOISE, " ");
   if (own && compact(own.value).length >= 4) rest = rest.replace(looseNumber(own.value), "$1 ");
 
   const brand = isMeaningfulBrand(part.brand) && publicLabel(part.brand) ? meaningfulBrand(part.brand) : null;
