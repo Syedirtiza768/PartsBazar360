@@ -24,7 +24,7 @@
  *   node dist/src/grade-browse-rank.cli.js --site https://partsbazar360.com
  */
 import { Client } from '@opensearch-project/opensearch';
-import { PrismaClient } from '@prisma/client';
+import { PrismaService } from './prisma.service';
 import { lookAtCover, type CoverLook } from './modules/search/cover-look.util';
 import {
   COVER_WEAK,
@@ -231,7 +231,7 @@ async function choosePhotos(
  * ids that may not be newly hidden in this run.
  */
 async function heldBack(
-  prisma: PrismaClient,
+  prisma: PrismaService,
   listings: Listing[],
   choices: Choice[],
 ): Promise<Set<string>> {
@@ -255,7 +255,7 @@ async function heldBack(
     : new Set();
 }
 
-async function saveChoices(prisma: PrismaClient, choices: Choice[]) {
+async function saveChoices(prisma: PrismaService, choices: Choice[]) {
   await prisma.$transaction(
     async (tx) => {
       await tx.partPhotoChoice.deleteMany();
@@ -282,17 +282,20 @@ async function main(): Promise<void> {
     throw new Error('--shared-limit must be a whole number of 2 or more');
   }
 
+  // Reach the database before the long look at the pictures, not after it.
+  // A dry run needs none, so it can run before the migration.
+  const prisma = dryRun ? null : new PrismaService();
+  await prisma?.partPhotoChoice.count();
+
   const listings = await readAll(client, index);
   const { choices, updated } = await choosePhotos(
     listings,
     option('site', ''),
     sharedLimit,
   );
-  const prisma = new PrismaClient();
-  // A dry run needs no database, so it can run before the migration.
-  const held = dryRun
-    ? new Set<string>()
-    : await heldBack(prisma, listings, choices);
+  const held = prisma
+    ? await heldBack(prisma, listings, choices)
+    : new Set<string>();
   const kept = choices.filter((c) => !held.has(c.canonicalPartId));
   const unusable = new Set(
     kept.filter((c) => !c.frontUrl).map((c) => c.canonicalPartId),
@@ -353,7 +356,6 @@ async function main(): Promise<void> {
         ]),
       );
     }
-    await prisma.$disconnect();
     return;
   }
 
@@ -398,8 +400,10 @@ async function main(): Promise<void> {
       `[browse-rank] ${Math.min(i + BATCH, changed.length)}/${changed.length}`,
     );
   }
-  await saveChoices(prisma, kept);
-  await prisma.$disconnect();
+  if (prisma) {
+    await saveChoices(prisma, kept);
+    await prisma.onModuleDestroy();
+  }
   if (failed) throw new Error(`${failed} documents were not written`);
   if (held.size) {
     throw new Error(
