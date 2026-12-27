@@ -1515,9 +1515,8 @@ model AdvertisingDelivery {
 /// Runtime switches staff change from the admin portal without a deploy, keyed
 /// by a dotted name such as "checkout.cod". Code supplies the default when a
 /// key has no row, so a missing row never turns a feature on.
-/// What the photo grading found for a listing whose first photo is weak
-/// (grade-browse-rank.cli.ts): a better photo to lead with, or none usable.
-/// Without a `frontUrl` the listing is hidden while `catalog.hide_unusable_photos` is on.
+/// A listing with no usable photo, as last graded (grade-browse-rank.cli.ts).
+/// Hidden while `catalog.hide_unusable_photos` is on. `frontUrl` is unused.
 model PartPhotoChoice {
   canonicalPartId String   @id
   coverUrl        String?

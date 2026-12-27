@@ -1,6 +1,5 @@
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { PhotoHidingService } from './photo-hiding.service';
-import { withFront } from './photo-choice.util';
 import { Client } from '@opensearch-project/opensearch';
 import { normalizePartNumber } from '../catalog-import/part-normalization.util';
 import { partNumberVariants } from './query/part-number.util';
@@ -647,7 +646,7 @@ export class OpenSearchService implements OnModuleInit {
             )
             .map((number: any) => number.normalizedNumber)
             .filter(Boolean),
-          imageUrls: rank.imageUrls ?? (part.imageUrls || []),
+          imageUrls: part.imageUrls || [],
           hasImage: Array.isArray(part.imageUrls) && part.imageUrls.length > 0,
           listingUrl: part.listingUrl || null,
           ebayItemId: part.ebayItemId || null,
@@ -719,9 +718,7 @@ export class OpenSearchService implements OnModuleInit {
     browseSlot?: number;
     coverLook?: unknown;
     galleryLooks?: unknown;
-    originalCover?: string | null;
     photoUnusable?: boolean;
-    imageUrls?: string[];
   }> {
     const params = {
       index: this.INDEX_NAME,
@@ -741,18 +738,10 @@ export class OpenSearchService implements OnModuleInit {
         ? await this.client.get(params, opts.requestOptions)
         : await this.client.get(params);
       const current = response?.body?._source;
+      // An earlier grading may have moved a later photo ahead of the imported one.
       const graded = current?.originalCover ?? current?.imageUrls?.[0];
       if (!current || graded !== part.imageUrls?.[0]) return {};
-      // A later photo moved to the front stays there while the part has it.
-      const front = current.originalCover ? current.imageUrls?.[0] : null;
-      if (front && !part.imageUrls.includes(front)) return {};
       return {
-        ...(front
-          ? {
-              imageUrls: withFront(part.imageUrls, front),
-              originalCover: current.originalCover,
-            }
-          : {}),
         galleryLooks: current.galleryLooks,
         photoUnusable: current.photoUnusable,
         coverGrade: current.coverGrade,

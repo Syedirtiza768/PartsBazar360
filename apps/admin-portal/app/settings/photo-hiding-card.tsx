@@ -87,9 +87,8 @@ export function PhotoHidingCard() {
         </div>
         <p className="text-sm text-graphite-600">
           A listing is hidden only when none of its photos shows the part: they
-          are missing, broken, catalogue diagrams, or drawings of a used part. If
-          any photo does, it moves to the front and the listing stays. Nothing is
-          deleted, and a direct link still opens.
+          are missing, broken, catalogue diagrams, or drawings of a used part.
+          Nothing is deleted or reordered, and a direct link still opens.
         </p>
         {error && (
           <p role="alert" className="text-sm font-medium text-red-700">

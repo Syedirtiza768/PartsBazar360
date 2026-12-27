@@ -40,28 +40,22 @@ export class PhotoHidingService {
     return value;
   }
 
-  /**
-   * The grading's answer for one part, for its page. It holds only while the
-   * first photo is the one that was graded.
-   */
-  async forPart(
+  /** Whether this part is hidden now. A changed cover photo shows it again. */
+  async isHidden(
     partId: string,
     coverUrl: string | undefined,
-  ): Promise<{ frontUrl: string | null; hidden: boolean }> {
-    const none = { frontUrl: null, hidden: false };
+  ): Promise<boolean> {
+    if (!(await this.isEnabled())) return false;
     try {
       const rows = await this.prisma.$queryRaw<
-        Array<{ coverUrl: string | null; frontUrl: string | null }>
+        Array<{ coverUrl: string | null }>
       >(
-        Prisma.sql`SELECT "coverUrl", "frontUrl" FROM "PartPhotoChoice" WHERE "canonicalPartId" = ${partId}`,
+        Prisma.sql`SELECT "coverUrl" FROM "PartPhotoChoice" WHERE "canonicalPartId" = ${partId} AND "frontUrl" IS NULL`,
       );
-      const row = rows[0];
-      if (!row || (row.coverUrl ?? undefined) !== coverUrl) return none;
-      if (row.frontUrl) return { frontUrl: row.frontUrl, hidden: false };
-      return { frontUrl: null, hidden: await this.isEnabled() };
+      return rows.length > 0 && (rows[0].coverUrl ?? undefined) === coverUrl;
     } catch (error) {
       this.logger.error(`Could not read PartPhotoChoice: ${error}`);
-      return none;
+      return false;
     }
   }
 

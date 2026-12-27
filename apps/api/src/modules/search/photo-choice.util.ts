@@ -1,16 +1,10 @@
 /**
- * Which photo a listing leads with, and whether it has one a buyer can use at
- * all. A listing is unusable only when every photo was looked at and none
- * shows a part: a photo that could not be looked at keeps the listing shown.
+ * Whether a listing has any photo a buyer can use. It has none only when every
+ * photo was looked at and none can show the part: a photo that could not be
+ * looked at keeps the listing shown. Photos are never reordered: these rules
+ * cannot tell a picture of the part from a picture of the donor car.
  */
 import type { CoverLook } from './cover-look.util';
-
-export interface PhotoChoice {
-  /** A later photo to put first, because the first one is weak. */
-  front?: string;
-  /** Why no photo of the listing is usable. */
-  unusable?: string;
-}
 
 /** Why this photo cannot show the part, or null when nothing says so. */
 export function unusableReason(
@@ -27,43 +21,39 @@ export function unusableReason(
   return null;
 }
 
-export async function choosePhoto(opts: {
+/** Why no photo of the listing is usable, or null when one may be. */
+export async function noUsablePhoto(opts: {
   imageUrls: string[];
   used: boolean;
   lookAt: (url: string) => Promise<CoverLook | null>;
-  /** On so many listings that it shows the donor car or a card, not the part. */
-  isShared: (url: string) => boolean;
   reviewedWeak: ReadonlySet<string>;
-}): Promise<PhotoChoice> {
-  const { imageUrls, used, lookAt, isShared, reviewedWeak } = opts;
+}): Promise<string | null> {
+  const { imageUrls, used, lookAt, reviewedWeak } = opts;
   // An SVG is a placeholder, and buyer lists drop it.
-  const [first, ...rest] = imageUrls.filter(
-    (url) => !/\.svg(?:\?.*)?$/i.test(url),
-  );
-  if (!first) return { unusable: 'no photo' };
-
-  const reason = unusableReason(first, await lookAt(first), used, reviewedWeak);
-  if (!reason && !isShared(first)) return {};
-
-  let shared: string | undefined;
-  let unread = false;
-  for (const url of rest) {
-    const look = await lookAt(url);
-    if (!look) {
-      unread = true;
-      continue;
-    }
-    if (unusableReason(url, look, used, reviewedWeak)) continue;
-    if (!isShared(url)) return { front: url };
-    shared ??= url;
+  const photos = imageUrls.filter((url) => !/\.svg(?:\?.*)?$/i.test(url));
+  let first: string | null = null;
+  for (const url of photos) {
+    const reason = unusableReason(url, await lookAt(url), used, reviewedWeak);
+    if (!reason) return null;
+    first ??= reason;
   }
-  if (!reason) return {};
-  if (shared) return { front: shared };
-  return unread ? {} : { unusable: reason };
+  return first ?? 'no photo';
 }
 
-/** The listing's photos with `front` first. */
-export function withFront(imageUrls: string[], front?: string | null): string[] {
-  if (!front || !imageUrls.includes(front)) return imageUrls;
-  return [front, ...imageUrls.filter((url) => url !== front)];
+/**
+ * The order the listing was imported in, for a document an earlier run
+ * reordered. `imported` is the database's list; when it no longer holds the
+ * same photos, only the first one is put back.
+ */
+export function importedOrder(
+  indexed: string[],
+  originalCover: string,
+  imported: string[] | undefined,
+): string[] {
+  const same =
+    imported?.length === indexed.length &&
+    JSON.stringify([...imported].sort()) === JSON.stringify([...indexed].sort());
+  if (same) return imported;
+  if (!indexed.includes(originalCover)) return indexed;
+  return [originalCover, ...indexed.filter((url) => url !== originalCover)];
 }
