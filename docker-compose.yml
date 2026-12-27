@@ -19,7 +19,7 @@ services:
       timeout: 5s
       retries: 5
     networks:
-      - app-network
+      - data-network
 
   redis:
     image: redis:7-alpine
@@ -32,7 +32,7 @@ services:
       timeout: 5s
       retries: 5
     networks:
-      - app-network
+      - data-network
 
   opensearch:
     image: opensearchproject/opensearch:2.11.0
@@ -56,7 +56,7 @@ services:
       retries: 10
       start_period: 30s
     networks:
-      - app-network
+      - data-network
 
   # ── Application Services ────────────────────────────────────────
   api:
@@ -134,6 +134,7 @@ services:
       # Enqueue-only: an OpenRouter call must never sit in front of a request.
       RUN_ENRICHMENT_WORKER: "0"
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ENRICHMENT_ENABLED: ${ENRICHMENT_ENABLED:-0}
       ENRICHMENT_PROVIDER: ${ENRICHMENT_PROVIDER:-realtrack}
       ENRICHMENT_PREWARM: ${ENRICHMENT_PREWARM:-0}
@@ -172,6 +173,7 @@ services:
     restart: unless-stopped
     networks:
       - app-network
+      - data-network
 
   # BullMQ consumers — keeps RealTrack sync off the request-serving API process.
   worker:
@@ -272,6 +274,7 @@ services:
     restart: unless-stopped
     networks:
       - app-network
+      - data-network
 
   admin-portal:
     build:
@@ -363,5 +366,12 @@ volumes:
   enrichment_media:
 
 networks:
+  # Web-facing side: nginx, the portals, the API, and DealSEAL (which joins it
+  # from its own compose file).
   app-network:
+    driver: bridge
+  # Postgres, Redis and OpenSearch. Only the API and the worker also join it, so
+  # a compromised web-facing container cannot reach the data. Not `internal`:
+  # one-off jobs run on this network alone and need the internet.
+  data-network:
     driver: bridge

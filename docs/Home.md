@@ -27,6 +27,7 @@ Open this vault in Obsidian at the repo root (`F:\apps\PartsBazar360`) — the g
 - [[decisions]] — running log of non-obvious decisions and why they were made
 - [[MOTOR_PARTS_CATALOG_ARCHITECTURE]] — catalog data model and buyer experience
 - [[IMPLEMENTATION_PLAN]] — living plan tying catalog/import/seed/buyer/seller/admin together
+- [[DATA_NETWORK]] — which containers can reach Postgres, Redis and OpenSearch, and how to move a running server over
 - [[SEEDING_AND_IMPORTS]] — how marketplace data gets seeded and imported
 - [[SEO_ARCHITECTURE]] — the programmatic SEO engine: slugs, URLs, metadata, schema, taxonomy pages, indexability, sitemaps
 - [[DESIGN_SYSTEM]] — visual/UX system ("Workshop Ledger" direction)

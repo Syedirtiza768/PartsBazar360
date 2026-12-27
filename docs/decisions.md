@@ -2047,3 +2047,14 @@ every new import would have to update it before its photos appeared.
 
 **Revisit when:** a new folder starts appearing in listing URLs, non-listing
 images are put under one of these folders, or photos move to a public CDN.
+
+## 2026-12-27 — Put Postgres, Redis and OpenSearch on their own network
+
+**Decision:** The data services join only `data-network`; `api` and `worker`
+join both. See [[DATA_NETWORK]].
+
+**Why:** one network held everything, so the open image proxy could reach
+OpenSearch, which has no password.
+
+**Revisit when:** OpenSearch gets authentication, or another service needs the
+data directly.
