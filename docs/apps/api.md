@@ -1083,6 +1083,8 @@ container, not `docker exec`).
 | `grade:browse-rank`    | Grade cover photos and set the "Recommended" order. `--site <url>` reads new covers.        |
 | `payment:test-product` | Create/refresh the hidden 1 AED payment-verification item (`--deactivate` to take it down). |
 
+The same job picks a better first photo from a listing's gallery and marks listings with no usable photo, which an admin switch can hide (see [[decisions]], 2026-12-27).
+
 "Recommended" is ordered by `coverGrade`, then `browseSlot` (sources take turns). Both depend
 on the whole catalogue, so `grade:browse-rank` writes them and `indexPart` carries them over
 while the cover photo is unchanged. Run it with `--site` after release and daily: an

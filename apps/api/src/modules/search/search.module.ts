@@ -5,6 +5,7 @@ import { LegacyBrowseRefreshService } from './legacy-browse-refresh.service';
 import { SearchController } from './search.controller';
 import { FebestWebsiteService } from './febest-website.service';
 import { BuyerCacheService } from './buyer-cache.service';
+import { PhotoHidingService } from './photo-hiding.service';
 import { MvlOeCatalogService } from './mvl-oe-catalog.service';
 import { SearchV1Service } from './v1/search-v1.service';
 import { SearchV1Controller } from './v1/search-v1.controller';
@@ -32,6 +33,7 @@ import { SeoModule } from '../seo/seo.module';
   ],
   providers: [
     OpenSearchService,
+    PhotoHidingService,
     // Rebuilds the legacy browse document from Postgres (offer status, seller status).
     LegacyBrowseRefreshService,
     FebestWebsiteService,
@@ -56,6 +58,7 @@ import { SeoModule } from '../seo/seo.module';
   controllers: [SearchController, SearchV1Controller, InternalSearchController],
   exports: [
     OpenSearchService,
+    PhotoHidingService,
     LegacyBrowseRefreshService,
     FebestWebsiteService,
     BuyerCacheService,

@@ -51,6 +51,7 @@ import {
   REALTRACK_MARKETPLACE_SELLERS,
   resolveRealTrackSyncTarget,
 } from '../seed/marketplace-sellers.config';
+import { PhotoHidingService } from '../search/photo-hiding.service';
 
 class UpdateSellerOrderFulfillmentDto {
   @IsOptional()
@@ -74,6 +75,11 @@ class UpdateSellerOrderFulfillmentDto {
   )
   @MaxLength(2048)
   trackingUrl?: string;
+}
+
+class UpdatePhotoHidingDto {
+  @IsBoolean()
+  enabled!: boolean;
 }
 
 class UpdateCashOnDeliveryDto {
@@ -104,6 +110,7 @@ export class OperationsController {
     private readonly audit: AuditService,
     private readonly paymentSettings: PaymentSettingsService,
     private readonly sellerOrderFulfillment: SellerOrderFulfillmentService,
+    private readonly photoHiding: PhotoHidingService,
   ) {
     this.redis = new Redis({
       host: process.env.REDIS_HOST || 'localhost',
@@ -163,6 +170,34 @@ export class OperationsController {
       recentUploads,
       recentTickets,
     };
+  }
+
+  /** Hides listings without a usable photo; off until an admin turns it on. */
+  @Get('settings/photo-hiding')
+  getPhotoHidingSettings() {
+    return this.photoHiding.getSettings();
+  }
+
+  @Put('settings/photo-hiding')
+  async updatePhotoHidingSettings(
+    @Body() body: UpdatePhotoHidingDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    const before = await this.photoHiding.getSettings();
+    const after = await this.photoHiding.setEnabled(body.enabled, user.userId);
+    await this.audit.record({
+      action: 'PHOTO_HIDING_UPDATED',
+      entityType: 'AppSetting',
+      entityId: 'catalog.hide_unusable_photos',
+      actorType: user.role,
+      actorId: user.userId,
+      originalValue: { enabled: before.enabled },
+      normalizedValue: {
+        enabled: after.enabled,
+        unusableCount: after.unusableCount,
+      },
+    });
+    return after;
   }
 
   /** Cash on delivery switch for UAE checkout; off until an admin turns it on. */
