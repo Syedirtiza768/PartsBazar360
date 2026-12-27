@@ -31,7 +31,6 @@ import { resolvePriceCurrency } from './offer-price.util';
 import { ModuleRef } from '@nestjs/core';
 import { browsePartsReadingQuery } from './reading-browse.util';
 import { PhotoHidingService } from './photo-hiding.service';
-import { withFront } from './photo-choice.util';
 import type { VehicleLexicon } from './query/vehicle-reading.util';
 import { buildPartShippingSummary } from '../checkout/part-shipping-summary.util';
 import {
@@ -945,18 +944,10 @@ export class SearchController implements OnModuleDestroy {
       }
     }
 
-    // A later photo the grading found to show the part leads the gallery.
-    const photo = await this.photoHiding.forPart(
+    const photoHidden = await this.photoHiding.isHidden(
       part.id,
       part.imageUrls?.[0],
     );
-    if (photo.frontUrl) {
-      const front = normalizeUrl(photo.frontUrl);
-      imageUrls = withFront(
-        imageUrls,
-        imageUrls.find((url) => normalizeUrl(url) === front),
-      );
-    }
 
     const {
       fitments: _privateFitments,
@@ -1082,7 +1073,7 @@ export class SearchController implements OnModuleDestroy {
       shipping: buildPartShippingSummary(part),
       imageUrls,
       // Hidden for its photos: a direct link still opens, outside Google.
-      ...(photo.hidden ? { seo: { robots: 'noindex' as const } } : {}),
+      ...(photoHidden ? { seo: { robots: 'noindex' as const } } : {}),
       locationDiagramUrl: locationDiagram?.url ?? null,
       locationDiagramAlt: sanitizeBuyerText(
         locationDiagram?.altText,

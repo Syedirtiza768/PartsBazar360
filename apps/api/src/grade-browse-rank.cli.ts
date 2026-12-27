@@ -7,10 +7,11 @@
  * ones until then. Safe to re-run: only changed documents are written, and only
  * these two fields.
  *
- * A listing whose first photo is weak also has its gallery looked through: a
- * photo that shows the part is moved to the front (photo-choice.util.ts), and
- * a listing with none is marked `photoUnusable`, which the admin switch hides.
- * Both are recorded in `PartPhotoChoice` for the part page and sitemaps.
+ * A listing with no usable photo anywhere in its gallery is marked
+ * `photoUnusable`, which the admin switch hides, and recorded in
+ * `PartPhotoChoice` for the part page and sitemaps (photo-choice.util.ts).
+ * Photos are never reordered; a document an earlier run reordered is put back
+ * in the database's order.
  * With the switch on, a run that would hide over 2% more of the catalogue than
  * before hides none of the new ones and fails; --allow-large-hide accepts it.
  *
@@ -34,7 +35,10 @@ import {
   type RankInput,
 } from './modules/search/browse-rank.util';
 import { REVIEWED_WEAK_COVERS } from './modules/search/reviewed-weak-covers';
-import { choosePhoto, withFront } from './modules/search/photo-choice.util';
+import {
+  importedOrder,
+  noUsablePhoto,
+} from './modules/search/photo-choice.util';
 import { HIDE_PHOTOS_SETTING_KEY } from './modules/search/photo-hiding.service';
 
 const PAGE = 5000;
@@ -46,7 +50,7 @@ const MAX_NEW_HIDDEN_SHARE = 0.02;
 type Listing = RankInput &
   Partial<BrowseRank> & {
     title?: string;
-    /** The first photo as imported, when another was moved ahead of it. */
+    /** Set on a document an earlier run reordered: its imported first photo. */
     originalCover?: string | null;
     galleryLooks?: CoverLook[];
     photoUnusable?: boolean;
@@ -94,8 +98,7 @@ async function readAll(client: Client, index: string): Promise<Listing[]> {
 type Choice = {
   canonicalPartId: string;
   coverUrl: string | null;
-  frontUrl: string | null;
-  reason: string | null;
+  reason: string;
 };
 
 async function inParallel<T>(items: T[], work: (item: T) => Promise<void>) {
@@ -110,15 +113,40 @@ async function inParallel<T>(items: T[], work: (item: T) => Promise<void>) {
   await Promise.all(Array.from({ length: LOOKERS }, worker));
 }
 
+/** Puts back the imported order of any document an earlier run reordered. */
+async function restoreOrder(
+  prisma: PrismaService,
+  listings: Listing[],
+): Promise<Set<string>> {
+  const moved = listings.filter((listing) => listing.originalCover);
+  console.log(`[browse-rank] restoring photo order on ${moved.length}`);
+  for (let i = 0; i < moved.length; i += BATCH) {
+    const batch = moved.slice(i, i + BATCH);
+    const rows = await prisma.canonicalPart.findMany({
+      where: { id: { in: batch.map((listing) => listing.id) } },
+      select: { id: true, imageUrls: true },
+    });
+    const imported = new Map(rows.map((row) => [row.id, row.imageUrls]));
+    for (const listing of batch) {
+      listing.imageUrls = importedOrder(
+        listing.imageUrls ?? [],
+        listing.originalCover!,
+        imported.get(listing.id),
+      );
+      listing.originalCover = null;
+    }
+  }
+  return new Set(moved.map((listing) => listing.id));
+}
+
 /**
- * Looks at covers, then through the gallery of each listing whose cover is
- * weak, and puts the chosen photo first. Only photos not seen before, and
- * those that were missing last time, are fetched; without a site, none are.
+ * Looks at covers, then through the gallery of each listing whose cover cannot
+ * show the part. Only photos not seen before, and those that were missing last
+ * time, are fetched; without a site, none are.
  */
-async function choosePhotos(
+async function findUnusable(
   listings: Listing[],
   site: string,
-  sharedLimit: number,
 ): Promise<{ choices: Choice[]; updated: Set<string> }> {
   const seen = new Map<string, CoverLook>();
   for (const listing of listings) {
@@ -141,87 +169,49 @@ async function choosePhotos(
     return fetched;
   };
 
-  // Put back the imported order, so each run judges the same gallery.
-  const stored = new Map<string, string>();
-  for (const listing of listings) {
-    stored.set(listing.id, JSON.stringify(listing.imageUrls ?? []));
-    listing.imageUrls = withFront(
-      listing.imageUrls ?? [],
-      listing.originalCover,
-    );
-  }
-
   const covers = [
-    ...new Set(listings.flatMap((l) => l.imageUrls!.slice(0, 1))),
+    ...new Set(listings.flatMap((l) => l.imageUrls?.slice(0, 1) ?? [])),
   ];
   console.log(`[browse-rank] looking at ${covers.length} covers`);
   await inParallel(covers, async (url) => {
     await lookAt(url);
   });
 
-  const perPhoto = new Map<string, number>();
-  const perHash = new Map<string, number>();
-  for (const { imageUrls } of listings) {
-    for (const url of new Set(imageUrls)) {
-      perPhoto.set(url, (perPhoto.get(url) ?? 0) + 1);
-    }
-    const hash = seen.get(imageUrls![0] ?? '')?.hash;
-    if (hash) perHash.set(hash, (perHash.get(hash) ?? 0) + 1);
-  }
-  const isShared = (url: string) =>
-    (perPhoto.get(url) ?? 0) >= sharedLimit ||
-    (perHash.get(seen.get(url)?.hash ?? '') ?? 0) >= sharedLimit;
-
   const choices: Choice[] = [];
   const updated = new Set<string>();
   console.log('[browse-rank] looking through galleries with a weak cover');
   await inParallel(listings, async (listing) => {
-    const imageUrls = listing.imageUrls!;
+    const imageUrls = listing.imageUrls ?? [];
     const looked: string[] = [];
-    const choice = await choosePhoto({
+    const reason = await noUsablePhoto({
       imageUrls,
       used: !!listing.offers?.some((offer) => offer.condition === 'USED'),
       lookAt: (url) => {
         looked.push(url);
         return lookAt(url);
       },
-      isShared,
       reviewedWeak: REVIEWED_WEAK_COVERS,
     });
-    const original = imageUrls[0];
-    if (choice.front || choice.unusable) {
+    if (reason) {
       choices.push({
         canonicalPartId: listing.id,
-        coverUrl: original ?? null,
-        frontUrl: choice.front ?? null,
-        reason: choice.unusable ?? null,
+        coverUrl: imageUrls[0] ?? null,
+        reason,
       });
     }
 
-    const ordered = withFront(imageUrls, choice.front);
-    const coverLook = seen.get(ordered[0] ?? '') ?? listing.coverLook;
+    const coverLook = seen.get(imageUrls[0] ?? '') ?? listing.coverLook;
     const galleryLooks = looked
-      .filter((url) => url !== ordered[0])
+      .filter((url) => url !== imageUrls[0])
       .flatMap((url) => seen.get(url) ?? []);
-    const next = {
-      imageUrls: ordered,
-      originalCover: choice.front ? original : null,
-      photoUnusable: !!choice.unusable,
-      coverLook,
-      galleryLooks,
-    };
-    const changed =
-      JSON.stringify(ordered) !== stored.get(listing.id) ||
-      next.originalCover !== (listing.originalCover ?? null) ||
-      next.photoUnusable !== !!listing.photoUnusable ||
+    if (
       JSON.stringify(coverLook) !== JSON.stringify(listing.coverLook) ||
       JSON.stringify(galleryLooks) !==
-        JSON.stringify(listing.galleryLooks ?? []);
-    // photoUnusable keeps its old value here until the hide limit is checked.
-    Object.assign(listing, next, { photoUnusable: listing.photoUnusable });
-    if (next.photoUnusable !== !!listing.photoUnusable || changed) {
+        JSON.stringify(listing.galleryLooks ?? [])
+    ) {
       updated.add(listing.id);
     }
+    Object.assign(listing, { coverLook, galleryLooks });
   });
   return { choices, updated };
 }
@@ -248,7 +238,7 @@ async function heldBack(
   }
   const known = new Set(before.map((row) => row.canonicalPartId));
   const added = choices
-    .filter((c) => !c.frontUrl && !known.has(c.canonicalPartId))
+    .filter((c) => !known.has(c.canonicalPartId))
     .map((c) => c.canonicalPartId);
   return added.length > listings.length * MAX_NEW_HIDDEN_SHARE
     ? new Set(added)
@@ -288,18 +278,16 @@ async function main(): Promise<void> {
   await prisma?.partPhotoChoice.count();
 
   const listings = await readAll(client, index);
-  const { choices, updated } = await choosePhotos(
-    listings,
-    option('site', ''),
-    sharedLimit,
-  );
+  const restored = prisma
+    ? await restoreOrder(prisma, listings)
+    : new Set<string>();
+  const { choices, updated } = await findUnusable(listings, option('site', ''));
+  for (const id of restored) updated.add(id);
   const held = prisma
     ? await heldBack(prisma, listings, choices)
     : new Set<string>();
   const kept = choices.filter((c) => !held.has(c.canonicalPartId));
-  const unusable = new Set(
-    kept.filter((c) => !c.frontUrl).map((c) => c.canonicalPartId),
-  );
+  const unusable = new Set(kept.map((c) => c.canonicalPartId));
   for (const listing of listings) {
     if (unusable.has(listing.id) !== !!listing.photoUnusable) {
       updated.add(listing.id);
@@ -307,7 +295,7 @@ async function main(): Promise<void> {
     listing.photoUnusable = unusable.has(listing.id);
   }
   console.log(
-    `[browse-rank] ${unusable.size} without a usable photo, ${kept.length - unusable.size} led by a later photo`,
+    `[browse-rank] ${unusable.size} without a usable photo`,
   );
   const ranks = rankListings(listings, {
     sharedLimit,

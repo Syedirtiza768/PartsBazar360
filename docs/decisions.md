@@ -4,7 +4,7 @@
 
 ## 2026-12-27 — Staff can hide listings that have no usable photo
 
-**Decision:** An admin switch (Settings, off by default, `AppSetting` `catalog.hide_unusable_photos`) hides a listing only when none of its photos shows the part: each is missing, a catalogue diagram, a drawing on a used part, or flagged by eye. If any photo does, the daily grading moves it to the front. Shared photos (donor car, stock card) never cause hiding. The grading writes `photoUnusable` on `canonical_parts` and a `PartPhotoChoice` row; lists and facets read the first, the part page and sitemaps the second. A direct link still opens, with `noindex`. eBay, RealTrack and `/v1/search` are not filtered.
+**Decision:** An admin switch (Settings, off by default, `AppSetting` `catalog.hide_unusable_photos`) hides a listing only when none of its photos shows the part: each is missing, a catalogue diagram, a drawing on a used part, or flagged by eye. Photos are never reordered: moving a later photo to the front was tried on 2026-12-27 and undone the same night, because these rules cannot tell a part from a donor car or an advert card. Shared photos (donor car, stock card) never cause hiding. The grading writes `photoUnusable` on `canonical_parts` and a `PartPhotoChoice` row; lists and facets read the first, the part page and sitemaps the second. A direct link still opens, with `noindex`. eBay, RealTrack and `/v1/search` are not filtered.
 
 **Why:** the owner wants listings without a real part photo off the storefront, and chose unusable photos only; hiding shared photos would have removed over a third of the catalogue.
 
