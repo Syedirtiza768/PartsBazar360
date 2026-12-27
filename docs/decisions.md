@@ -1,6 +1,16 @@
 # Decision log
 
-**Last reviewed:** 2026-12-25
+**Last reviewed:** 2026-12-27
+
+## 2026-12-27 — Browse leads with covers that show the part, graded from the pictures by our own rules
+
+**Decision:** When a buyer has not chosen a sort, listings whose cover photo shows the part come first, and sources take turns. A cover is weak when it is missing, is a catalogue diagram (or any drawing on a used part), or is a picture shared by 20 or more listings. Nothing is hidden, and price and newest sorts are unchanged.
+
+**Why:** almost every listing has a photo, so "has a photo" ranked nothing: donor cars, vehicle data sheets, diagrams and broken images led the pages. The owner asked for this without an AI model or API key.
+
+**Accepted consequence:** the rules miss some weak covers (a donor car used on only a few listings, most line drawings on new parts, logo cards), and a new listing sorts after graded ones until the next run.
+
+**Revisit when:** the broken private-bucket photos are served again, or the owner accepts a model reading the covers.
 
 ## 2026-12-25 — Arabic is a switch behind a flag, the chassis number is read on the device, and the app stores no prices
 
