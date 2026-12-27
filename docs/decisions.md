@@ -2017,3 +2017,15 @@ How it was decided: the fill's own selection logic was replayed read-only with t
 **Why:** before this change, eBay Motors US listings priced in GBP, EUR or AUD were stored as USD with the bare number. On 2026-12-10, 1,870 BLK/SAL offers carried that error, for example a £320.89 part sold as $320.89. They were corrected by a one-off sync, and this change stops the next pull from undoing it.
 
 **Revisit when:** live FX rates are introduced. The table holds fixed approximations.
+
+## 2026-12-27 — Restrict what the open image proxy may fetch
+
+**Decision:** `/img-proxy/` accepts only GET and HEAD, public host names and
+ports 80/443; it forwards no cookies or authorization and sandboxes responses.
+
+**Why:** it fetched any address given, including OpenSearch (security disabled)
+on the internal network. A list of allowed image hosts would be tighter, but
+listings use several hundred.
+
+**Revisit when:** all external images pass through a service that checks the
+resolved address and the content type, and OpenSearch has authentication.

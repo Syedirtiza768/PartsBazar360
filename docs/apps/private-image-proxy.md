@@ -19,3 +19,10 @@ Production updates use `update.sh`, which composes the base stack with the
 private-image overlay and verifies that the credential file is readable before
 rebuilding. Other external image hosts continue through the existing Nginx
 proxy path.
+
+## What `/img-proxy/` will fetch
+
+Only GET and HEAD, only public host names (no service names or IP numbers), and
+only ports 80 and 443. Visitor cookies are not forwarded, and responses are
+sandboxed. This closes access to internal services; it does not check where a
+public name resolves to.
