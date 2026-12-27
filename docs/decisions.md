@@ -2029,3 +2029,21 @@ listings use several hundred.
 
 **Revisit when:** all external images pass through a service that checks the
 resolved address and the content type, and OpenSearch has authentication.
+
+## 2026-12-27 — Serve every listing-photo folder of the private S3 bucket through the image proxy
+
+**Decision:** `private-image-proxy` and nginx serve the folders of
+`solarrisebackupbucket-530142863136` holding photos that live listings
+reference, image files only,
+and read URLs naming the former bucket `solarrisebackupbucket` from the current
+one. The folder list and what it exposes are in [[apps/private-image-proxy]].
+The bucket itself stays private.
+
+**Why:** Only `mhn/catalog-images/inventory/` was routed, so covers in the other
+folders were fetched anonymously and refused (403), and former-name URLs
+returned 404. `mhn/temp/` stays private: the files listings name there no longer
+exist. An exact list of referenced keys would be narrower still, but
+every new import would have to update it before its photos appeared.
+
+**Revisit when:** a new folder starts appearing in listing URLs, non-listing
+images are put under one of these folders, or photos move to a public CDN.
