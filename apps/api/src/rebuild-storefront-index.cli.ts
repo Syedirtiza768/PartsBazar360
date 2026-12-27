@@ -24,12 +24,12 @@
  * It does not load the Nest application, so none of the app's start-up work
  * (index settings, queues, the outbox runner) happens in this process.
  *
- * On the server, run it as its own container on the app network rather than
+ * On the server, run it as its own container on the data network rather than
  * with `docker exec` (a job inside the API container dies when that container
  * is recreated):
  *
  *   docker run -d --name pb-storefront-rebuild \
- *     --network partsbazar360_app-network \
+ *     --network partsbazar360_data-network \
  *     -e DATABASE_URL="$(docker exec partsbazar360-api-1 printenv DATABASE_URL)" \
  *     -e OPENSEARCH_URL="$(docker exec partsbazar360-api-1 printenv OPENSEARCH_URL)" \
  *     partsbazar360-api sh -c 'cd /app && node dist/src/rebuild-storefront-index.cli.js'
