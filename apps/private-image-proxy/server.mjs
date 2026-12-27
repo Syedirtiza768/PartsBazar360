@@ -1,56 +1,13 @@
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createServer } from "node:http";
 import { pipeline } from "node:stream/promises";
+import { BUCKET, imageKeyFromRequest } from "./image-source.mjs";
 
 const PORT = Number(process.env.PORT || 3002);
 const REGION = process.env.AWS_REGION || "us-east-1";
-const BUCKET = "solarrisebackupbucket-530142863136";
-const BUCKET_HOST = `${BUCKET}.s3.amazonaws.com`;
-const ALLOWED_PREFIX = "mhn/catalog-images/inventory/";
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
 const s3 = new S3Client({ region: REGION });
-
-function imageKeyFromRequest(requestUrl) {
-  const request = new URL(requestUrl, "http://private-image-proxy");
-  const source = request.searchParams.get("url");
-  if (!source) throw Object.assign(new Error("Missing image URL"), { statusCode: 400 });
-
-  let url;
-  try {
-    url = new URL(source);
-  } catch {
-    throw Object.assign(new Error("Invalid image URL"), { statusCode: 400 });
-  }
-
-  if (
-    url.protocol !== "https:" ||
-    url.hostname.toLowerCase() !== BUCKET_HOST ||
-    (url.port && url.port !== "443") ||
-    url.username ||
-    url.password
-  ) {
-    throw Object.assign(new Error("Image source is not allowed"), { statusCode: 400 });
-  }
-
-  let key;
-  try {
-    key = decodeURIComponent(url.pathname.slice(1));
-  } catch {
-    throw Object.assign(new Error("Invalid image path"), { statusCode: 400 });
-  }
-
-  if (
-    !key.startsWith(ALLOWED_PREFIX) ||
-    key.includes("\\") ||
-    key.includes("\0") ||
-    key.split("/").some((segment) => segment === "..")
-  ) {
-    throw Object.assign(new Error("Image path is not allowed"), { statusCode: 400 });
-  }
-
-  return key;
-}
 
 function sendError(response, statusCode, message) {
   if (response.headersSent) {

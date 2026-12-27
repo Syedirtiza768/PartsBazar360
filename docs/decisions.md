@@ -2007,3 +2007,19 @@ How it was decided: the fill's own selection logic was replayed read-only with t
 **Why:** before this change, eBay Motors US listings priced in GBP, EUR or AUD were stored as USD with the bare number. On 2026-12-10, 1,870 BLK/SAL offers carried that error, for example a £320.89 part sold as $320.89. They were corrected by a one-off sync, and this change stops the next pull from undoing it.
 
 **Revisit when:** live FX rates are introduced. The table holds fixed approximations.
+
+## 2026-12-27 — Serve every listing-photo folder of the private S3 bucket through the image proxy
+
+**Decision:** `private-image-proxy` and nginx serve all the folders that live
+listings reference in `solarrisebackupbucket-530142863136`, image files only,
+and read URLs naming the former bucket `solarrisebackupbucket` from the current
+one. The folder list and what it exposes are in [[apps/private-image-proxy]].
+The bucket itself stays private.
+
+**Why:** Only `mhn/catalog-images/inventory/` was routed, so covers in the other
+folders were fetched anonymously and refused (403), and former-name URLs
+returned 404. An exact list of referenced keys would be narrower still, but
+every new import would have to update it before its photos appeared.
+
+**Revisit when:** a new folder starts appearing in listing URLs, non-listing
+images are put under one of these folders, or photos move to a public CDN.

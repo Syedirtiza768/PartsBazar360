@@ -524,7 +524,7 @@ and later fulfillment notifications remain separate lifecycle events.
 - `order`
 - `pricing`
 - `realtrack-publish` — inbound `/integrations/realtrack/listings` endpoint RealTrack publishes into (queues to the ingestion worker); see "RealTrack publish endpoint" above
-- `private-image-proxy` — buyer listing photos under the approved private S3 inventory prefix are served by the internal image-proxy service; see [[private-image-proxy]]
+- `private-image-proxy` — buyer listing photos under the approved private S3 folders are served by the internal image-proxy service; see [[private-image-proxy]]
 - `realtrack-bridge` — admin-only selection, pricing preview, and transfer of PartsBazar offers into the existing RealTrack listing API
 - `search` — see [[../SEARCH_OVERHAUL_AUDIT_AND_PLAN]], [[../SEARCH_PHASE1_AUDIT]], [[../SEARCH_PHASE2_RESULTS]]
 - `seed` — marketplace seeding, see [[../SEEDING_AND_IMPORTS]]

@@ -600,7 +600,7 @@ photo has settled (`onSettled`). The enlarged view still opens the original.
 ## 2026-10-12 listing image delivery
 
 Buyer listing images continue to use the same `/img-proxy/` URLs. Requests for
-the private inventory-image S3 host and approved inventory prefix are routed by
+the private listing-photo bucket, in its approved folders, are routed by
 Nginx to the internal [[private-image-proxy]] service; other third-party image
 hosts continue through the existing proxy. The private source bucket is not
 made public.
