@@ -78,7 +78,7 @@ interface SearchPageProps {
     sourceTag?: string;
     minPrice?: string;
     maxPrice?: string;
-    sort?: "relevance" | "newest" | "price_asc" | "price_desc";
+    sort?: "relevance" | "recommended" | "newest" | "price_asc" | "price_desc";
     page?: string;
     pageSize?: string;
     includeInterchange?: string;
@@ -109,7 +109,9 @@ async function getResults(
   if (params.maxPrice) qs.set("maxPrice", params.maxPrice);
   if ((params.minPrice || params.maxPrice) && params.priceCurrency)
     qs.set("priceCurrency", params.priceCurrency);
-  if (params.sort) qs.set("sort", params.sort);
+  // With no keyword there is nothing to match, so the list opens on "Recommended".
+  const sort = params.sort || (params.q ? undefined : "recommended");
+  if (sort) qs.set("sort", sort);
   if (params.page) qs.set("page", params.page);
   // Only send when the buyer opted out — the API defaults interchange on.
   if (params.includeInterchange === "false")
@@ -237,8 +239,8 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const pageSize = resolvePageSize(params.pageSize);
   const hasQuery = Boolean(params.q);
   // Relevance is the default for a keyword search; a no-query browse defaults
-  // to newest so the feed order is stable rather than score-arbitrary.
-  const sort = params.sort || (hasQuery ? "relevance" : "newest");
+  // to "Recommended": clear photos first, mixed across sources and categories.
+  const sort = params.sort || (hasQuery ? "relevance" : "recommended");
 
   const results = await getResults(params);
 

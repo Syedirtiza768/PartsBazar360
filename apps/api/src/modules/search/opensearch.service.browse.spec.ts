@@ -7,6 +7,7 @@ import { OpenSearchService } from './opensearch.service';
  */
 function build() {
   const client = {
+    get: jest.fn().mockResolvedValue({ body: {} }),
     index: jest.fn().mockResolvedValue({}),
     delete: jest.fn().mockResolvedValue({}),
   };
@@ -185,5 +186,35 @@ describe('OpenSearchService.removePart', () => {
     await expect(
       service.removePart('p1', { throwOnError: true }),
     ).rejects.toThrow('service unavailable');
+  });
+});
+
+describe('OpenSearchService browse rank on a write', () => {
+  const ranked = { imageUrls: ['a.jpg'], coverGrade: 0, browseSlot: 7 };
+  const write = async (imageUrls: string[]) => {
+    const { service, client } = build();
+    client.get.mockResolvedValue({ body: { _source: ranked } });
+    await service.indexPart({ ...part([activeOffer]), imageUrls });
+    return client.index.mock.calls[0][0].body;
+  };
+
+  it('keeps the rank while the cover photo is the same', async () => {
+    await expect(write(['a.jpg', 'b.jpg'])).resolves.toMatchObject({
+      coverGrade: 0,
+      browseSlot: 7,
+    });
+  });
+
+  it('drops the rank when the cover photo changed', async () => {
+    const body = await write(['b.jpg']);
+    expect(body).not.toHaveProperty('coverGrade');
+    expect(body).not.toHaveProperty('browseSlot');
+  });
+
+  it('writes a part that has no document yet', async () => {
+    const { service, client } = build();
+    client.get.mockRejectedValue({ meta: { statusCode: 404 } });
+    await service.indexPart(part([activeOffer]));
+    expect(client.index).toHaveBeenCalledTimes(1);
   });
 });

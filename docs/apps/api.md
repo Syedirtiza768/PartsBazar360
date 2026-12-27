@@ -1,6 +1,6 @@
 # api
 
-**Last reviewed:** 2026-12-25
+**Last reviewed:** 2026-12-27
 
 NestJS backend for the whole marketplace. Lives at `apps/api`.
 
@@ -1080,7 +1080,14 @@ container, not `docker exec`).
 | ---------------------- | ------------------------------------------------------------------------------------------- |
 | `seo:backfill`         | Assign canonical slugs to parts that lack one; prints an SEO health report.                 |
 | `backfill:has-image`   | Populate the indexed `hasImage` projection so browse can float imaged listings first.       |
+| `grade:browse-rank`    | Grade cover photos and set the "Recommended" order. `--site <url>` reads new covers.        |
 | `payment:test-product` | Create/refresh the hidden 1 AED payment-verification item (`--deactivate` to take it down). |
+
+"Recommended" is ordered by `coverGrade`, then `browseSlot` (sources take turns). Both depend
+on the whole catalogue, so `grade:browse-rank` writes them and `indexPart` carries them over
+while the cover photo is unchanged. Run it with `--site` after release and daily: an
+ungraded listing sorts after the graded ones. It reads pictures itself (`cover-look.util.ts`),
+with no outside model. See [[decisions]].
 
 Two lessons these cost, both worth remembering for any future job of this shape:
 
