@@ -17,12 +17,10 @@ export const ALLOWED_PREFIXES = [
   "mhn/catalog-images/pipeline-images/",
   "mhn/catalog-images/recovered-1c3a0f2a/",
   "mhn/image-drive/",
-  "mhn/temp/",
   "catalog-images/healed/",
 ];
 
-// ".jp" is how some stored ".jpg" keys were cut short.
-const IMAGE_FILE = /\.(?:jpe?g|jp|png|webp)$/i;
+const IMAGE_FILE = /\.(?:jpe?g|png|webp)$/i;
 
 const BUCKET_HOSTS = new Set([BUCKET, FORMER_BUCKET].map((name) => `${name}.s3.amazonaws.com`));
 

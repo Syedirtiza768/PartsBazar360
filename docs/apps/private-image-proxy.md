@@ -12,13 +12,15 @@ image requests for that bucket host, or the bucket's former name
 - `mhn/catalog-images/pipeline-images/`
 - `mhn/catalog-images/recovered-1c3a0f2a/`
 - `mhn/image-drive/`
-- `mhn/temp/`
 - `catalog-images/healed/`
 
-Everything under those folders with an image extension (jpg, jpeg, jp, png,
+Everything under those folders with an image extension (jpg, jpeg, png,
 webp) is readable by anyone who knows or can guess the key, whether or not a
 listing uses it. The service cannot list the folders. Both names are read from
 the current bucket under the same key.
+
+`mhn/temp/` is left out on purpose: on 2026-12-27 no file a listing referenced
+there still existed, and the folder held about 150,000 others.
 
 The list lives in `image-source.mjs` and is repeated in the `/img-proxy/` rule of
 `nginx/nginx.conf`; `npm test` in this workspace fails if the two differ. Add a
