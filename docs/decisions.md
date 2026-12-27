@@ -2,6 +2,16 @@
 
 **Last reviewed:** 2026-12-27
 
+## 2026-12-27 — Staff can hide listings that have no usable photo
+
+**Decision:** An admin switch (Settings, off by default, `AppSetting` `catalog.hide_unusable_photos`) hides a listing only when none of its photos shows the part: each is missing, a catalogue diagram, a drawing on a used part, or flagged by eye. If any photo does, the daily grading moves it to the front. Shared photos (donor car, stock card) never cause hiding. The grading writes `photoUnusable` on `canonical_parts` and a `PartPhotoChoice` row; lists and facets read the first, the part page and sitemaps the second. A direct link still opens, with `noindex`. eBay, RealTrack and `/v1/search` are not filtered.
+
+**Why:** the owner wants listings without a real part photo off the storefront, and chose unusable photos only; hiding shared photos would have removed over a third of the catalogue.
+
+**Accepted consequence:** a new or changed listing shows until the next grading. A photo that cannot be fetched keeps its listing shown. With the switch on, a run that would newly hide over 2% of the catalogue hides none of the new ones and fails, until run with `--allow-large-hide`.
+
+**Deploy:** apply migration `20261227100000_part_photo_choice` by hand before the API starts (`SCHEMA_MODE=skip`), run `grade-browse-rank.cli.js --site https://partsbazar360.com`, check the count in Settings, then switch on.
+
 ## 2026-12-27 — Browse leads with covers that show the part, graded from the pictures by our own rules
 
 **Decision:** When a buyer has not chosen a sort, listings whose cover photo shows the part come first, and sources take turns. A cover is weak when it is missing, is a catalogue diagram (or any drawing on a used part), or is a picture shared by 20 or more listings. Nothing is hidden, and price and newest sorts are unchanged.

@@ -5,7 +5,14 @@
  * Both depend on the whole catalogue, so run this after imports and on a daily
  * schedule. A listing added since the last run keeps its place after the graded
  * ones until then. Safe to re-run: only changed documents are written, and only
- * these two fields. Reads and writes OpenSearch alone.
+ * these two fields.
+ *
+ * A listing whose first photo is weak also has its gallery looked through: a
+ * photo that shows the part is moved to the front (photo-choice.util.ts), and
+ * a listing with none is marked `photoUnusable`, which the admin switch hides.
+ * Both are recorded in `PartPhotoChoice` for the part page and sitemaps.
+ * With the switch on, a run that would hide over 2% more of the catalogue than
+ * before hides none of the new ones and fails; --allow-large-hide accepts it.
  *
  *   node dist/src/grade-browse-rank.cli.js --dry-run
  *   node dist/src/grade-browse-rank.cli.js
@@ -17,6 +24,7 @@
  *   node dist/src/grade-browse-rank.cli.js --site https://partsbazar360.com
  */
 import { Client } from '@opensearch-project/opensearch';
+import { PrismaClient } from '@prisma/client';
 import { lookAtCover, type CoverLook } from './modules/search/cover-look.util';
 import {
   COVER_WEAK,
@@ -26,12 +34,23 @@ import {
   type RankInput,
 } from './modules/search/browse-rank.util';
 import { REVIEWED_WEAK_COVERS } from './modules/search/reviewed-weak-covers';
+import { choosePhoto, withFront } from './modules/search/photo-choice.util';
+import { HIDE_PHOTOS_SETTING_KEY } from './modules/search/photo-hiding.service';
 
 const PAGE = 5000;
 const BATCH = 2000;
 const LOOKERS = 16;
+/** Share of the catalogue one run may newly hide while the switch is on. */
+const MAX_NEW_HIDDEN_SHARE = 0.02;
 
-type Listing = RankInput & Partial<BrowseRank> & { title?: string };
+type Listing = RankInput &
+  Partial<BrowseRank> & {
+    title?: string;
+    /** The first photo as imported, when another was moved ahead of it. */
+    originalCover?: string | null;
+    galleryLooks?: CoverLook[];
+    photoUnusable?: boolean;
+  };
 
 function option(name: string, fallback: string): string {
   const index = process.argv.indexOf(`--${name}`);
@@ -59,6 +78,9 @@ async function readAll(client: Client, index: string): Promise<Listing[]> {
           'coverGrade',
           'browseSlot',
           'coverLook',
+          'originalCover',
+          'galleryLooks',
+          'photoUnusable',
         ],
       } as any,
     });
@@ -69,41 +91,182 @@ async function readAll(client: Client, index: string): Promise<Listing[]> {
   }
 }
 
-/** Fetches the covers not seen yet, and those that were missing last time. */
-async function lookAtNewCovers(
-  listings: Listing[],
-  site: string,
-): Promise<Set<string>> {
-  const seen = new Map<string, CoverLook>();
-  for (const { coverLook } of listings) {
-    if (coverLook && !coverLook.gone) seen.set(coverLook.url, coverLook);
-  }
-  const queue = [
-    ...new Set(listings.flatMap((l) => l.imageUrls?.slice(0, 1) ?? [])),
-  ].filter((url) => !seen.has(url));
-  console.log(`[browse-rank] looking at ${queue.length} covers`);
+type Choice = {
+  canonicalPartId: string;
+  coverUrl: string | null;
+  frontUrl: string | null;
+  reason: string | null;
+};
 
+async function inParallel<T>(items: T[], work: (item: T) => Promise<void>) {
   let next = 0;
   const worker = async () => {
-    while (next < queue.length) {
-      const url = queue[next++];
-      const look = await lookAtCover(url, site);
-      if (look) seen.set(url, look);
+    while (next < items.length) {
+      await work(items[next++]);
       if (next % 5000 === 0)
-        console.log(`[browse-rank] ${next}/${queue.length}`);
+        console.log(`[browse-rank] ${next}/${items.length}`);
     }
   };
   await Promise.all(Array.from({ length: LOOKERS }, worker));
+}
 
-  const updated = new Set<string>();
+/**
+ * Looks at covers, then through the gallery of each listing whose cover is
+ * weak, and puts the chosen photo first. Only photos not seen before, and
+ * those that were missing last time, are fetched; without a site, none are.
+ */
+async function choosePhotos(
+  listings: Listing[],
+  site: string,
+  sharedLimit: number,
+): Promise<{ choices: Choice[]; updated: Set<string> }> {
+  const seen = new Map<string, CoverLook>();
   for (const listing of listings) {
-    const look = seen.get(listing.imageUrls?.[0] ?? '');
-    if (look && JSON.stringify(look) !== JSON.stringify(listing.coverLook)) {
-      listing.coverLook = look;
-      updated.add(listing.id);
+    for (const look of [listing.coverLook, ...(listing.galleryLooks ?? [])]) {
+      if (look && !(site && look.gone)) seen.set(look.url, look);
     }
   }
-  return updated;
+  const pending = new Map<string, Promise<CoverLook | null>>();
+  const lookAt = (url: string): Promise<CoverLook | null> => {
+    const known = seen.get(url);
+    if (known || !site) return Promise.resolve(known ?? null);
+    let fetched = pending.get(url);
+    if (!fetched) {
+      fetched = lookAtCover(url, site).then((look) => {
+        if (look) seen.set(url, look);
+        return look;
+      });
+      pending.set(url, fetched);
+    }
+    return fetched;
+  };
+
+  // Put back the imported order, so each run judges the same gallery.
+  const stored = new Map<string, string>();
+  for (const listing of listings) {
+    stored.set(listing.id, JSON.stringify(listing.imageUrls ?? []));
+    listing.imageUrls = withFront(
+      listing.imageUrls ?? [],
+      listing.originalCover,
+    );
+  }
+
+  const covers = [
+    ...new Set(listings.flatMap((l) => l.imageUrls!.slice(0, 1))),
+  ];
+  console.log(`[browse-rank] looking at ${covers.length} covers`);
+  await inParallel(covers, async (url) => {
+    await lookAt(url);
+  });
+
+  const perPhoto = new Map<string, number>();
+  const perHash = new Map<string, number>();
+  for (const { imageUrls } of listings) {
+    for (const url of new Set(imageUrls)) {
+      perPhoto.set(url, (perPhoto.get(url) ?? 0) + 1);
+    }
+    const hash = seen.get(imageUrls![0] ?? '')?.hash;
+    if (hash) perHash.set(hash, (perHash.get(hash) ?? 0) + 1);
+  }
+  const isShared = (url: string) =>
+    (perPhoto.get(url) ?? 0) >= sharedLimit ||
+    (perHash.get(seen.get(url)?.hash ?? '') ?? 0) >= sharedLimit;
+
+  const choices: Choice[] = [];
+  const updated = new Set<string>();
+  console.log('[browse-rank] looking through galleries with a weak cover');
+  await inParallel(listings, async (listing) => {
+    const imageUrls = listing.imageUrls!;
+    const looked: string[] = [];
+    const choice = await choosePhoto({
+      imageUrls,
+      used: !!listing.offers?.some((offer) => offer.condition === 'USED'),
+      lookAt: (url) => {
+        looked.push(url);
+        return lookAt(url);
+      },
+      isShared,
+      reviewedWeak: REVIEWED_WEAK_COVERS,
+    });
+    const original = imageUrls[0];
+    if (choice.front || choice.unusable) {
+      choices.push({
+        canonicalPartId: listing.id,
+        coverUrl: original ?? null,
+        frontUrl: choice.front ?? null,
+        reason: choice.unusable ?? null,
+      });
+    }
+
+    const ordered = withFront(imageUrls, choice.front);
+    const coverLook = seen.get(ordered[0] ?? '') ?? listing.coverLook;
+    const galleryLooks = looked
+      .filter((url) => url !== ordered[0])
+      .flatMap((url) => seen.get(url) ?? []);
+    const next = {
+      imageUrls: ordered,
+      originalCover: choice.front ? original : null,
+      photoUnusable: !!choice.unusable,
+      coverLook,
+      galleryLooks,
+    };
+    const changed =
+      JSON.stringify(ordered) !== stored.get(listing.id) ||
+      next.originalCover !== (listing.originalCover ?? null) ||
+      next.photoUnusable !== !!listing.photoUnusable ||
+      JSON.stringify(coverLook) !== JSON.stringify(listing.coverLook) ||
+      JSON.stringify(galleryLooks) !==
+        JSON.stringify(listing.galleryLooks ?? []);
+    // photoUnusable keeps its old value here until the hide limit is checked.
+    Object.assign(listing, next, { photoUnusable: listing.photoUnusable });
+    if (next.photoUnusable !== !!listing.photoUnusable || changed) {
+      updated.add(listing.id);
+    }
+  });
+  return { choices, updated };
+}
+
+/**
+ * Stops a bad night at the image server from emptying the shop: returns the
+ * ids that may not be newly hidden in this run.
+ */
+async function heldBack(
+  prisma: PrismaClient,
+  listings: Listing[],
+  choices: Choice[],
+): Promise<Set<string>> {
+  if (process.argv.includes('--allow-large-hide')) return new Set();
+  const [setting, before] = await Promise.all([
+    prisma.appSetting.findUnique({ where: { key: HIDE_PHOTOS_SETTING_KEY } }),
+    prisma.partPhotoChoice.findMany({
+      where: { frontUrl: null },
+      select: { canonicalPartId: true },
+    }),
+  ]);
+  if ((setting?.value as { enabled?: boolean } | null)?.enabled !== true) {
+    return new Set();
+  }
+  const known = new Set(before.map((row) => row.canonicalPartId));
+  const added = choices
+    .filter((c) => !c.frontUrl && !known.has(c.canonicalPartId))
+    .map((c) => c.canonicalPartId);
+  return added.length > listings.length * MAX_NEW_HIDDEN_SHARE
+    ? new Set(added)
+    : new Set();
+}
+
+async function saveChoices(prisma: PrismaClient, choices: Choice[]) {
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.partPhotoChoice.deleteMany();
+      for (let i = 0; i < choices.length; i += BATCH) {
+        await tx.partPhotoChoice.createMany({
+          data: choices.slice(i, i + BATCH),
+        });
+      }
+    },
+    { timeout: 300_000 },
+  );
 }
 
 async function main(): Promise<void> {
@@ -120,10 +283,29 @@ async function main(): Promise<void> {
   }
 
   const listings = await readAll(client, index);
-  const site = option('site', '');
-  const looked = site
-    ? await lookAtNewCovers(listings, site)
-    : new Set<string>();
+  const { choices, updated } = await choosePhotos(
+    listings,
+    option('site', ''),
+    sharedLimit,
+  );
+  const prisma = new PrismaClient();
+  // A dry run needs no database, so it can run before the migration.
+  const held = dryRun
+    ? new Set<string>()
+    : await heldBack(prisma, listings, choices);
+  const kept = choices.filter((c) => !held.has(c.canonicalPartId));
+  const unusable = new Set(
+    kept.filter((c) => !c.frontUrl).map((c) => c.canonicalPartId),
+  );
+  for (const listing of listings) {
+    if (unusable.has(listing.id) !== !!listing.photoUnusable) {
+      updated.add(listing.id);
+    }
+    listing.photoUnusable = unusable.has(listing.id);
+  }
+  console.log(
+    `[browse-rank] ${unusable.size} without a usable photo, ${kept.length - unusable.size} led by a later photo`,
+  );
   const ranks = rankListings(listings, {
     sharedLimit,
     weakCovers: REVIEWED_WEAK_COVERS,
@@ -131,7 +313,7 @@ async function main(): Promise<void> {
   const changed = listings.filter((listing) => {
     const rank = ranks.get(listing.id)!;
     return (
-      looked.has(listing.id) ||
+      updated.has(listing.id) ||
       rank.coverGrade !== listing.coverGrade ||
       rank.browseSlot !== listing.browseSlot
     );
@@ -171,6 +353,7 @@ async function main(): Promise<void> {
         ]),
       );
     }
+    await prisma.$disconnect();
     return;
   }
 
@@ -181,6 +364,9 @@ async function main(): Promise<void> {
         coverGrade: { type: 'byte' },
         browseSlot: { type: 'integer' },
         coverLook: { type: 'object', enabled: false },
+        galleryLooks: { type: 'object', enabled: false },
+        originalCover: { type: 'keyword', index: false },
+        photoUnusable: { type: 'boolean' },
       },
     },
   });
@@ -194,6 +380,10 @@ async function main(): Promise<void> {
             doc: {
               ...ranks.get(listing.id),
               ...(listing.coverLook ? { coverLook: listing.coverLook } : {}),
+              imageUrls: listing.imageUrls,
+              originalCover: listing.originalCover ?? null,
+              galleryLooks: listing.galleryLooks ?? [],
+              photoUnusable: listing.photoUnusable,
             },
           },
         ]),
@@ -208,7 +398,14 @@ async function main(): Promise<void> {
       `[browse-rank] ${Math.min(i + BATCH, changed.length)}/${changed.length}`,
     );
   }
+  await saveChoices(prisma, kept);
+  await prisma.$disconnect();
   if (failed) throw new Error(`${failed} documents were not written`);
+  if (held.size) {
+    throw new Error(
+      `${held.size} more listings would be hidden than at the last run; they are still shown. Check the image server, then run with --allow-large-hide.`,
+    );
+  }
 }
 
 main().catch((error) => {

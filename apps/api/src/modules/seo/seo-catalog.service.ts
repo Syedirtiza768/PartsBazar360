@@ -50,6 +50,15 @@ const INDEXABLE_PART_SQL = Prisma.sql`
   AND (cp."seo" IS NULL OR cp."seo"->>'robots' IS DISTINCT FROM 'noindex')
   AND (cp."itemSpecifics" IS NULL
        OR cp."itemSpecifics"->>'_hiddenFromCatalog' IS DISTINCT FROM 'true')
+  -- No usable photo, while staff have those hidden (photo-hiding.service.ts).
+  AND NOT EXISTS (
+    SELECT 1 FROM "PartPhotoChoice" pc
+    JOIN "AppSetting" a ON a."key" = 'catalog.hide_unusable_photos'
+      AND a."value"->>'enabled' = 'true'
+    WHERE pc."canonicalPartId" = cp."id"
+      AND pc."frontUrl" IS NULL
+      AND pc."coverUrl" IS NOT DISTINCT FROM cp."imageUrls"[1]
+  )
   AND EXISTS (
     SELECT 1 FROM "SellerOffer" so
     JOIN "Seller" s ON s."id" = so."sellerId"

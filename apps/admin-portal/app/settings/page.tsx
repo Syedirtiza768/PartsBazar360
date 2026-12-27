@@ -8,6 +8,7 @@ import { Checkbox, Input } from "@repo/ui/field";
 import { PageHeader } from "@repo/ui/page-header";
 import { useAdminAuth } from "@/lib/auth-context";
 import { API_BASE_URL, apiFetch } from "@/lib/api";
+import { PhotoHidingCard } from "./photo-hiding-card";
 
 type CodSettings = {
   enabled: boolean;
@@ -18,7 +19,16 @@ type CodSettings = {
 
 const ENDPOINT = `${API_BASE_URL}/operations/settings/cash-on-delivery`;
 
-export default function PaymentSettingsPage() {
+export default function SettingsPage() {
+  return (
+    <>
+      <PaymentSettings />
+      <PhotoHidingCard />
+    </>
+  );
+}
+
+function PaymentSettings() {
   const { token } = useAdminAuth();
   const [saved, setSaved] = useState<CodSettings | null>(null);
   const [enabled, setEnabled] = useState(false);

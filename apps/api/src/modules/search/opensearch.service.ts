@@ -1,4 +1,6 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
+import { PhotoHidingService } from './photo-hiding.service';
+import { withFront } from './photo-choice.util';
 import { Client } from '@opensearch-project/opensearch';
 import { normalizePartNumber } from '../catalog-import/part-normalization.util';
 import { partNumberVariants } from './query/part-number.util';
@@ -68,8 +70,18 @@ function paymentTestPartIdsQuery() {
   return { ids: { values: [PAYMENT_TEST_PART_ID] } };
 }
 
-function paymentTestPartFilter() {
-  return { bool: { must_not: [paymentTestPartIdsQuery()] } };
+/**
+ * What no buyer list shows: the payment test part and, while staff have the
+ * switch on, listings without a usable photo (photo-hiding.service.ts).
+ */
+function notForBuyers(hidePhotos: boolean): any[] {
+  return hidePhotos
+    ? [paymentTestPartIdsQuery(), { term: { photoUnusable: true } }]
+    : [paymentTestPartIdsQuery()];
+}
+
+function buyerFilter(hidePhotos: boolean) {
+  return { bool: { must_not: notForBuyers(hidePhotos) } };
 }
 
 export interface BrowseFacets {
@@ -287,6 +299,13 @@ export class OpenSearchService implements OnModuleInit {
   private readonly logger = new Logger(OpenSearchService.name);
   private client!: Client;
   private readonly INDEX_NAME = 'canonical_parts';
+
+  constructor(@Optional() private readonly photoHiding?: PhotoHidingService) {}
+
+  /** Whether staff have listings without a usable photo hidden. */
+  private async hidingPhotos(): Promise<boolean> {
+    return (await this.photoHiding?.isEnabled()) ?? false;
+  }
   /**
    * OpenSearch caps `from + size` at `index.max_result_window` (default 10_000).
    * Without raising it, deep pages throw and the buyer cannot reach listings
@@ -405,6 +424,9 @@ export class OpenSearchService implements OnModuleInit {
             coverGrade: { type: 'byte' },
             browseSlot: { type: 'integer' },
             coverLook: { type: 'object', enabled: false },
+            galleryLooks: { type: 'object', enabled: false },
+            originalCover: { type: 'keyword', index: false },
+            photoUnusable: { type: 'boolean' },
           },
         },
       });
@@ -461,6 +483,9 @@ export class OpenSearchService implements OnModuleInit {
       coverGrade: { type: 'byte' },
       browseSlot: { type: 'integer' },
       coverLook: { type: 'object', enabled: false },
+      galleryLooks: { type: 'object', enabled: false },
+      originalCover: { type: 'keyword', index: false },
+      photoUnusable: { type: 'boolean' },
       listingUrl: { type: 'keyword', index: false },
       ebayItemId: { type: 'keyword' },
       compatibility: { type: 'object', enabled: false },
@@ -622,7 +647,7 @@ export class OpenSearchService implements OnModuleInit {
             )
             .map((number: any) => number.normalizedNumber)
             .filter(Boolean),
-          imageUrls: part.imageUrls || [],
+          imageUrls: rank.imageUrls ?? (part.imageUrls || []),
           hasImage: Array.isArray(part.imageUrls) && part.imageUrls.length > 0,
           listingUrl: part.listingUrl || null,
           ebayItemId: part.ebayItemId || null,
@@ -693,19 +718,43 @@ export class OpenSearchService implements OnModuleInit {
     coverGrade?: number;
     browseSlot?: number;
     coverLook?: unknown;
+    galleryLooks?: unknown;
+    originalCover?: string | null;
+    photoUnusable?: boolean;
+    imageUrls?: string[];
   }> {
     const params = {
       index: this.INDEX_NAME,
       id: part.id,
-      _source_includes: ['imageUrls', 'coverGrade', 'browseSlot', 'coverLook'],
+      _source_includes: [
+        'imageUrls',
+        'coverGrade',
+        'browseSlot',
+        'coverLook',
+        'galleryLooks',
+        'originalCover',
+        'photoUnusable',
+      ],
     };
     try {
       const response: any = opts.requestOptions
         ? await this.client.get(params, opts.requestOptions)
         : await this.client.get(params);
       const current = response?.body?._source;
-      if (!current || current.imageUrls?.[0] !== part.imageUrls?.[0]) return {};
+      const graded = current?.originalCover ?? current?.imageUrls?.[0];
+      if (!current || graded !== part.imageUrls?.[0]) return {};
+      // A later photo moved to the front stays there while the part has it.
+      const front = current.originalCover ? current.imageUrls?.[0] : null;
+      if (front && !part.imageUrls.includes(front)) return {};
       return {
+        ...(front
+          ? {
+              imageUrls: withFront(part.imageUrls, front),
+              originalCover: current.originalCover,
+            }
+          : {}),
+        galleryLooks: current.galleryLooks,
+        photoUnusable: current.photoUnusable,
         coverGrade: current.coverGrade,
         browseSlot: current.browseSlot,
         coverLook: current.coverLook,
@@ -744,6 +793,7 @@ export class OpenSearchService implements OnModuleInit {
     query?: string,
     opts?: { page?: number; limit?: number },
   ) {
+    const hidePhotos = await this.hidingPhotos();
     try {
       const page = Math.max(1, opts?.page || 1);
       const limit = Math.min(Math.max(1, opts?.limit || 24), 200);
@@ -790,7 +840,7 @@ export class OpenSearchService implements OnModuleInit {
           query: {
             bool: {
               must,
-              must_not: [paymentTestPartIdsQuery()],
+              must_not: notForBuyers(hidePhotos),
             },
           },
           // Imaged listings first here too: a verified-fit result the buyer
@@ -905,6 +955,7 @@ export class OpenSearchService implements OnModuleInit {
       includeSynonyms = true,
       relaxOnNoMatch = true,
     } = opts;
+    const hidePhotos = await this.hidingPhotos();
     const vehicleScope = opts.vehicleScope?.filter ? opts.vehicleScope : null;
     const brandScope = opts.brandScope?.filter ? opts.brandScope : null;
 
@@ -1091,7 +1142,7 @@ export class OpenSearchService implements OnModuleInit {
     const baseFilters: any[] = [
       // Browse only parts that still have at least one indexed offer.
       matchingOffersFilter,
-      paymentTestPartFilter(),
+      buyerFilter(hidePhotos),
     ];
     if (cats.length) baseFilters.push({ terms: { 'category.keyword': cats } });
     if (groups.length)
@@ -1116,7 +1167,7 @@ export class OpenSearchService implements OnModuleInit {
           },
         },
       },
-      paymentTestPartFilter(),
+      buyerFilter(hidePhotos),
     ];
     const hasRefinements =
       cats.length > 0 ||
@@ -1270,7 +1321,7 @@ export class OpenSearchService implements OnModuleInit {
             query: { bool: { filter: scopedOffers } },
           },
         },
-        paymentTestPartFilter(),
+        buyerFilter(hidePhotos),
       ];
       if (!skip('category') && cats.length)
         f.push({ terms: { 'category.keyword': cats } });
@@ -2071,6 +2122,7 @@ export class OpenSearchService implements OnModuleInit {
   async vehicleConfigPartCounts(): Promise<Map<string, number>> {
     const counts = new Map<string, number>();
     let after: Record<string, any> | undefined;
+    const hidePhotos = await this.hidingPhotos();
     // 40,096 configurations on 2026-12-10; the page cap is a runaway guard.
     for (let page = 0; page < 200; page++) {
       const response = await this.client.search({
@@ -2091,7 +2143,7 @@ export class OpenSearchService implements OnModuleInit {
                     },
                   },
                 },
-                paymentTestPartFilter(),
+                buyerFilter(hidePhotos),
               ],
             },
           },
@@ -2144,6 +2196,7 @@ export class OpenSearchService implements OnModuleInit {
     makes: string[];
     sourceTags: string[];
   }> {
+    const hidePhotos = await this.hidingPhotos();
     try {
       const normalized = normalizePartNumber(q);
       const numberish = /\d/.test(normalized) && normalized.length >= 4;
@@ -2239,7 +2292,7 @@ export class OpenSearchService implements OnModuleInit {
                   },
                 },
               ],
-              must_not: [paymentTestPartIdsQuery()],
+              must_not: notForBuyers(hidePhotos),
             },
           },
           aggs: {
@@ -2340,12 +2393,13 @@ export class OpenSearchService implements OnModuleInit {
 
   /** Distinct brand/category/make/part-type facets with counts, for the homepage. */
   async getFacets() {
+    const hidePhotos = await this.hidingPhotos();
     try {
       const response = await this.client.search({
         index: this.INDEX_NAME,
         body: {
           size: 0,
-          query: { bool: { must_not: [paymentTestPartIdsQuery()] } },
+          query: buyerFilter(hidePhotos),
           aggs: {
             brands: {
               terms: {
