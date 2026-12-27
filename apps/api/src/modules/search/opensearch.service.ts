@@ -395,6 +395,24 @@ export class OpenSearchService implements OnModuleInit {
         `ensureIndex: mapping enrichment skipped: ${err?.message || err}`,
       );
     }
+
+    // Declared on its own, so a conflict above cannot leave these unmapped.
+    try {
+      await this.client.indices.putMapping({
+        index,
+        body: {
+          properties: {
+            coverGrade: { type: 'byte' },
+            browseSlot: { type: 'integer' },
+            coverLook: { type: 'object', enabled: false },
+          },
+        },
+      });
+    } catch (err: any) {
+      this.logger.warn(
+        `ensureIndex: browse rank fields not mapped: ${err?.message || err}`,
+      );
+    }
   }
 
   /** Explicit mapping so the index is reproducible from the app, not a script. */
@@ -439,6 +457,10 @@ export class OpenSearchService implements OnModuleInit {
       // projection of it, and is what lets browse float imaged listings to
       // the top of every result set.
       hasImage: { type: 'boolean' },
+      // Set over the whole catalogue by grade-browse-rank.cli.ts.
+      coverGrade: { type: 'byte' },
+      browseSlot: { type: 'integer' },
+      coverLook: { type: 'object', enabled: false },
       listingUrl: { type: 'keyword', index: false },
       ebayItemId: { type: 'keyword' },
       compatibility: { type: 'object', enabled: false },
@@ -536,10 +558,13 @@ export class OpenSearchService implements OnModuleInit {
           ? part.compatibility.vehicle?.make
           : undefined;
 
+      const rank = await this.currentBrowseRank(part, opts);
+
       const indexParams = {
         index: this.INDEX_NAME,
         id: part.id,
         body: {
+          ...rank,
           id: part.id,
           title: part.title,
           partType: part.partType || null,
@@ -655,6 +680,43 @@ export class OpenSearchService implements OnModuleInit {
   }
 
   /**
+   * The browse rank already on this part's document. A write replaces the whole
+   * document, and the rank can only be worked out over the whole catalogue, so
+   * it is carried over. A changed cover photo drops it until the next grading.
+   */
+  private async currentBrowseRank(
+    part: any,
+    opts: {
+      requestOptions?: { requestTimeout?: number; maxRetries?: number };
+    },
+  ): Promise<{
+    coverGrade?: number;
+    browseSlot?: number;
+    coverLook?: unknown;
+  }> {
+    const params = {
+      index: this.INDEX_NAME,
+      id: part.id,
+      _source_includes: ['imageUrls', 'coverGrade', 'browseSlot', 'coverLook'],
+    };
+    try {
+      const response: any = opts.requestOptions
+        ? await this.client.get(params, opts.requestOptions)
+        : await this.client.get(params);
+      const current = response?.body?._source;
+      if (!current || current.imageUrls?.[0] !== part.imageUrls?.[0]) return {};
+      return {
+        coverGrade: current.coverGrade,
+        browseSlot: current.browseSlot,
+        coverLook: current.coverLook,
+      };
+    } catch (error: any) {
+      if (error?.meta?.statusCode === 404) return {};
+      throw error;
+    }
+  }
+
+  /**
    * Removes one part from the legacy browse index. A missing document is not an
    * error. With `throwOnError`, any other failure is raised for the caller to retry.
    */
@@ -740,6 +802,7 @@ export class OpenSearchService implements OnModuleInit {
           // keyword.
           sort: [
             { hasImage: { order: 'desc', missing: '_last' } },
+            { coverGrade: { order: 'desc', missing: 1, unmapped_type: 'byte' } },
             { minPrice: { order: 'asc', missing: '_last' } },
             { id: { order: 'asc' } },
           ],
@@ -1082,6 +1145,13 @@ export class OpenSearchService implements OnModuleInit {
      * listing crossed an imaged one.
      */
     const imagesFirst = { hasImage: { order: 'desc', missing: '_last' } };
+    // A listing not graded yet counts as a good cover, after the graded ones.
+    const coversFirst = {
+      coverGrade: { order: 'desc', missing: 1, unmapped_type: 'byte' },
+    };
+    const takingTurns = {
+      browseSlot: { order: 'asc', missing: '_last', unmapped_type: 'integer' },
+    };
 
     // Final unique tiebreak on the document id: without it, results tied on
     // score / price / createdAt at a page boundary can swap order across
@@ -1148,6 +1218,7 @@ export class OpenSearchService implements OnModuleInit {
         [
           { _score: { order: 'desc' } },
           imagesFirst,
+          coversFirst,
           { createdAt: { order: 'desc' } },
           idTiebreak,
         ]
@@ -1167,6 +1238,8 @@ export class OpenSearchService implements OnModuleInit {
             ? [
                 ...(preferNew ? [newOffersFirst] : []),
                 imagesFirst,
+                coversFirst,
+                takingTurns,
                 { createdAt: { order: 'desc' } },
                 idTiebreak,
               ]
@@ -1821,6 +1894,15 @@ export class OpenSearchService implements OnModuleInit {
                 // model year). They order results and never widen them.
                 should: [
                   { term: { hasImage: { value: true, boost: 2 } } },
+                  // The same small nudge for a cover that shows the part.
+                  {
+                    constant_score: {
+                      filter: {
+                        bool: { must_not: [{ term: { coverGrade: 0 } }] },
+                      },
+                      boost: 2,
+                    },
+                  },
                   ...(vehicleScope?.boosts ?? []),
                   ...(brandScope?.boosts ?? []),
                 ],

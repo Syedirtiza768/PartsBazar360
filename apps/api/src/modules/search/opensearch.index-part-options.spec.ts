@@ -10,6 +10,7 @@ import { OpenSearchService } from './opensearch.service';
  */
 function build() {
   const client = {
+    get: jest.fn().mockResolvedValue({ body: {} }),
     index: jest.fn().mockResolvedValue({}),
     delete: jest.fn().mockResolvedValue({}),
   };

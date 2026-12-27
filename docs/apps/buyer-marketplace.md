@@ -1,6 +1,6 @@
 # buyer-marketplace
 
-**Last reviewed:** 2026-12-25
+**Last reviewed:** 2026-12-27
 
 Public storefront — the buyer-facing marketplace app. Lives at `apps/buyer-marketplace`, Next.js, dev port 3000.
 
@@ -247,6 +247,7 @@ Found on the live site on 2026-12-25; the reasons are in `docs/decisions.md`, sa
 - **Category, brand and vehicle pages** open on `sort=recommended` (`taxonomySort`), offered
   as "Recommended" in `SortSelect`. See [[api]] for what the order is. An API without it
   answers newest first, so the storefront can be released before the API.
+- **All parts.** `/search` with no keyword also opens on `sort=recommended` (2026-12-27).
 - **Brand filter.** `isBrandChoice` keeps part numbers and whole listing titles out of the
   brand list (`cleanFacets` in `FilterSectionsClient.tsx`).
 

@@ -40,6 +40,7 @@
     "enrich:itemspecifics": "node scripts/enrich-itemspecifics.mjs",
     "seo:backfill": "node dist/src/seo-backfill.cli.js",
     "backfill:has-image": "node dist/src/backfill-has-image.cli.js",
+    "grade:browse-rank": "node dist/src/grade-browse-rank.cli.js",
     "rebuild:storefront-index": "node dist/src/rebuild-storefront-index.cli.js",
     "payment:test-product": "node dist/src/payment-test-product.cli.js",
     "migration:realtrack": "node dist/src/realtrack-migration.cli.js"
@@ -63,6 +64,7 @@
     "prisma": "^7.8.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
+    "sharp": "^0.34.5",
     "stripe": "^22.3.2"
   },
   "devDependencies": {

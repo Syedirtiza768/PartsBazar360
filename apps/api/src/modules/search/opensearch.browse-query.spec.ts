@@ -837,8 +837,19 @@ describe('browseParts recommended order', () => {
     expect(sort[0]._script.order).toBe('desc');
     expect(sort[0]._script.nested.path).toBe('offers');
     expect(sort[1]).toEqual({ hasImage: { order: 'desc', missing: '_last' } });
-    expect(sort[2]).toEqual({ createdAt: { order: 'desc' } });
-    expect(sort[3]).toEqual({ id: { order: 'asc' } });
+    // Then clear covers, one listing per source and category in turn, newest.
+    expect(sort[2]).toEqual({
+      coverGrade: { order: 'desc', missing: 1, unmapped_type: 'byte' },
+    });
+    expect(sort[3]).toEqual({
+      browseSlot: {
+        order: 'asc',
+        missing: '_last',
+        unmapped_type: 'integer',
+      },
+    });
+    expect(sort[4]).toEqual({ createdAt: { order: 'desc' } });
+    expect(sort[5]).toEqual({ id: { order: 'asc' } });
   });
 
   it('does not reorder by condition outside wear categories, or when a condition is chosen', async () => {
