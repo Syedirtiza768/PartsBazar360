@@ -907,3 +907,11 @@ cart add, session, freight quote, and paid order. Check consent rejection and
 withdrawal, repeated cart adds, paid confirmation refresh, and a failed payment
 followed by a successful retry. A browser request and an API acceptance are
 separate from dashboard receipt and provider deduplication.
+
+## 2026-12-28 photos the proxy is refused
+
+Some supplier hosts refuse `/img-proxy/` (our server) but answer a shopper's
+browser. `photoAttempts` (`lib/listing-image.ts`) ends with the supplier's own
+address, so `PartImage` and the enlarged view load it directly before showing
+the placeholder. The grading still counts such a cover as not checked, so it is
+never hidden.

@@ -3,7 +3,7 @@
 import { useCallback, useState } from "react";
 import { CameraIcon } from "@repo/ui/icons";
 import { useT } from "@/lib/i18n/client";
-import { lightPhoto, originalPhoto, type ImageSize } from "@/lib/listing-image";
+import { photoAttempts, type ImageSize } from "@/lib/listing-image";
 
 interface PartImageProps {
   src?: string | null;
@@ -41,7 +41,8 @@ function isSvgUrl(url: string): boolean {
 /**
  * Real listing photos come from many third-party seller CDNs, so we can't
  * guarantee every URL stays reachable. Routes external images through the
- * nginx proxy to bypass hotlinking restrictions. Falls back to a placeholder.
+ * nginx proxy to bypass hotlinking restrictions. A host that refuses the proxy
+ * is asked directly, then a placeholder shows.
  *
  * Card/thumbnail callers should pass `sizes` (or `imageSize={300}`) so we do
  * not pull full `s-l1600` assets into grid layouts.
@@ -58,10 +59,10 @@ export function PartImage({
 }: PartImageProps) {
   const t = useT();
   const size = resolveEbaySize(priority, imageSize, sizes);
-  const light = src ? lightPhoto(src, size) : null;
-  // The lighter file first, then the seller's own, then the placeholder.
+  const attempts = src ? photoAttempts(src, size) : [];
+  // Each address in turn, then the placeholder.
   const [failed, setFailed] = useState(0);
-  const lastTry = light ? 1 : 0;
+  const lastTry = attempts.length - 1;
   const errored = failed > lastTry;
   const fail = useCallback(() => {
     // Not `n + 1`: one failure can be reported twice, below and by the event.
@@ -89,7 +90,7 @@ export function PartImage({
     );
   }
 
-  const photo = light && failed === 0 ? light : originalPhoto(src, size);
+  const photo = attempts[failed]!;
 
   return (
     // The marketplace proxy handles heterogeneous seller-CDN images and fallbacks.

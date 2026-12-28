@@ -50,3 +50,15 @@ export function lightPhoto(src: string, size: ImageSize): PhotoSource | null {
     srcSet: size === 1600 ? LARGE_WIDTHS.map((width) => `${at(width)} ${width}w`).join(", ") : undefined,
   };
 }
+
+/**
+ * The addresses to try, in order, until one loads: the lighter file, the
+ * seller's own through our proxy, then straight from the seller's host, which
+ * may answer a shopper's browser while refusing our server.
+ */
+export function photoAttempts(src: string, size: ImageSize): PhotoSource[] {
+  const light = lightPhoto(src, size);
+  const original = originalPhoto(src, size);
+  const direct = original.src === src ? [] : [{ src }];
+  return [...(light ? [light] : []), original, ...direct];
+}

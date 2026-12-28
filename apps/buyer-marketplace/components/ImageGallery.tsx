@@ -252,6 +252,13 @@ export function ImageGallery({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={originalPhoto(active, 1600).src}
+              referrerPolicy="no-referrer"
+              onError={(event) => {
+                // As in PartImage: a host may refuse our proxy and not the shopper.
+                const img = event.currentTarget;
+                const direct = new URL(active, window.location.href).href;
+                if (img.src !== direct) img.src = direct;
+              }}
               alt={imageAlt || title}
               className="absolute inset-0 h-full w-full object-contain p-4 sm:p-10"
             />
