@@ -200,7 +200,10 @@ async function findUnusable(
       });
     }
 
-    const coverLook = seen.get(imageUrls[0] ?? '') ?? listing.coverLook;
+    // An earlier "missing" that this run could not confirm is dropped.
+    const coverLook =
+      seen.get(imageUrls[0] ?? '') ??
+      (site && listing.coverLook?.gone ? null : listing.coverLook);
     const galleryLooks = looked
       .filter((url) => url !== imageUrls[0])
       .flatMap((url) => seen.get(url) ?? []);
@@ -294,9 +297,7 @@ async function main(): Promise<void> {
     }
     listing.photoUnusable = unusable.has(listing.id);
   }
-  console.log(
-    `[browse-rank] ${unusable.size} without a usable photo`,
-  );
+  console.log(`[browse-rank] ${unusable.size} without a usable photo`);
   const ranks = rankListings(listings, {
     sharedLimit,
     weakCovers: REVIEWED_WEAK_COVERS,
@@ -369,7 +370,9 @@ async function main(): Promise<void> {
           {
             doc: {
               ...ranks.get(listing.id),
-              ...(listing.coverLook ? { coverLook: listing.coverLook } : {}),
+              ...(listing.coverLook !== undefined
+                ? { coverLook: listing.coverLook }
+                : {}),
               imageUrls: listing.imageUrls,
               originalCover: listing.originalCover ?? null,
               galleryLooks: listing.galleryLooks ?? [],

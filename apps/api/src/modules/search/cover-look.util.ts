@@ -86,7 +86,15 @@ export async function readPicture(
 }
 
 /** Answers that mean the photo is not there. A timeout or 5xx may pass. */
-const GONE = new Set([403, 404, 410]);
+const GONE = new Set([404, 410]);
+
+/**
+ * A 403 from a supplier only says our server is refused: the storefront then
+ * loads the photo straight from the supplier. From our own storage it means the
+ * file is not there.
+ */
+const OWN_STORAGE =
+  /^(\/|https?:\/\/solarrisebackupbucket(-\d+)?\.s3\.amazonaws\.com\/)/i;
 
 /**
  * Where to fetch a cover from. eBay serves a small copy itself. Everything else
@@ -114,9 +122,14 @@ export async function lookAtCover(
       signal: AbortSignal.timeout(20_000),
     });
     if (GONE.has(response.status)) return { url, gone: true };
+    if (response.status === 403 && OWN_STORAGE.test(url)) {
+      return { url, gone: true };
+    }
     if (!response.ok) return null;
     const type = response.headers.get('content-type') ?? '';
-    if (!type.startsWith('image')) return { url, gone: true };
+    // A page where a photo should be. Some hosts send real photos as plain
+    // binary, so anything else is read before it is judged.
+    if (type.startsWith('text')) return { url, gone: true };
     return {
       url,
       ...(await readPicture(Buffer.from(await response.arrayBuffer()))),
