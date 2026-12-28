@@ -51,9 +51,33 @@ describe('lookAtCover', () => {
       headers: new Headers({ 'content-type': 'text/html' }),
     }) as unknown as typeof fetch;
 
+  it('does not count a supplier refusing our server as missing', async () => {
+    await expect(
+      lookAtCover(
+        'https://supplier.test/a.jpg',
+        'https://shop.test',
+        answer(403),
+      ),
+    ).resolves.toBeNull();
+  });
+
+  it('reads a photo sent as plain binary', async () => {
+    const bytes = await picture(0.2);
+    const fetcher = jest.fn().mockResolvedValue({
+      status: 200,
+      ok: true,
+      headers: new Headers({ 'content-type': 'binary/octet-stream' }),
+      arrayBuffer: async () => bytes,
+    }) as unknown as typeof fetch;
+    await expect(
+      lookAtCover('/a.jpg', 'https://shop.test', fetcher),
+    ).resolves.toMatchObject({ url: '/a.jpg', drawing: false });
+  });
+
   it('counts a missing photo, not a passing failure', async () => {
     const look = (status: number) =>
       lookAtCover('/a.jpg', 'https://shop.test', answer(status));
+    await expect(look(404)).resolves.toEqual({ url: '/a.jpg', gone: true });
     await expect(look(403)).resolves.toEqual({ url: '/a.jpg', gone: true });
     await expect(look(200)).resolves.toEqual({ url: '/a.jpg', gone: true });
     await expect(look(503)).resolves.toBeNull();

@@ -1254,3 +1254,11 @@ regression, revert the release commit and deploy that reviewed reversal through
 ## Tests and CI
 
 `npm test --workspace=api` runs the jest suite under `apps/api/src`. The granular-category script test runs separately, with `node --test apps/api/scripts/apply-granular-categories.test.mjs`, because jest does not pick it up. The placement script test (`apps/api/scripts/place-uncategorised.test.mjs`) runs the same way. `.github/workflows/api-tests.yml` runs both on every pull request, after the Dockerfile's build steps. The check blocks a merge only once branch protection marks it as required. The 2026-12-22 entry in [[../decisions]] explains what it leaves out.
+
+## 2026-12-28 what counts as a missing photo
+
+The photo grading (`cover-look.util.ts`) calls a photo missing on 404 or 410, on
+a page sent where a photo should be, and on 403 from our own storage. A
+supplier's 403 is "not checked": several suppliers refuse our server but serve
+shoppers, and the storefront loads those directly. A photo sent as plain binary
+is read, not treated as missing.
