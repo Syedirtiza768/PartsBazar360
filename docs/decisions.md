@@ -2,6 +2,16 @@
 
 **Last reviewed:** 2026-12-29
 
+## 2026-12-29 — Gulf delivery above 2 kg uses the shipping-policy prices
+
+**Decision (owner):** parcels above 2 kg to Saudi Arabia, Kuwait, Qatar, Bahrain and Oman cost the lower of the extended EMX price and the worldwide price in the RealTrack "BLAP shipping policy N KG" policies. Up to 2 kg, the EMX sheet stands.
+
+**Why:** the EMX sheet ends at 2 kg and was extended without limit, so an engine to Bahrain cost AED 13,671 to deliver. The policies hold prices from 1 to 70 kg. Past 70 kg the last step, USD 10 a kg, carries on.
+
+**Known gap:** the policy price is one worldwide rate, not a Gulf road rate, so heavy parts still cost a lot to deliver. The prices are a copy in `gulf-rate-sheet.ts`; a change in RealTrack does not reach it. To Saudi Arabia, a parcel just above 2 kg costs AED 179.92, less than the EMX price of AED 205.20 at 2 kg.
+
+**Revisit when:** a road-freight rate for the Gulf is known.
+
 ## 2026-12-29 — UAE delivery above 25 kg is AED 75 plus AED 3 per extra kg
 
 **Decision (owner):** a UAE parcel above 25 kg costs AED 75 plus AED 3 for each started kg above 25. It used to ask the buyer to request a quote. A bumper is about AED 138, a gearbox 225, an engine 480.

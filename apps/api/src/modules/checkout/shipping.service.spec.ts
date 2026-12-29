@@ -1,3 +1,4 @@
+import { gulfPolicyAmount } from './gulf-rate-sheet';
 import { ShippingService } from './shipping.service';
 import { getPartClassProfile } from './part-class-weights';
 import { PAYMENT_TEST_PART_ID } from '@repo/catalog-contracts';
@@ -488,6 +489,58 @@ describe('ShippingService', () => {
 
       expect(quote.available).toBe(true);
       expect(quote.amount).toBeGreaterThan(75);
+    });
+  });
+
+  describe('Gulf policy prices', () => {
+    const amount = (kg: number, country: string) =>
+      service.quoteSellerShipping([dense(kg)], country).amount;
+
+    it('charges the policy price above 2 kg', () => {
+      expect([5, 10, 20].map((kg) => amount(kg, 'Saudi Arabia'))).toEqual([
+        235.04, 429.68, 852.02,
+      ]);
+      expect(amount(10, 'Kuwait')).toBe(429.68);
+      expect(amount(10, 'Qatar')).toBe(429.68);
+      expect(amount(10, 'Bahrain')).toBe(429.68);
+    });
+
+    it('keeps the EMX price up to 2 kg and where it is lower', () => {
+      expect(amount(2, 'Saudi Arabia')).toBe(205.2);
+      expect(amount(10, 'Oman')).toBe(213.3);
+    });
+
+    it('carries the last step on past 70 kg', () => {
+      const quote = service.quoteSellerShipping(
+        [{ quantity: 1, weightKg: 184, weightSource: 'MEASURED', partClassKey: 'ENGINE_ASSEMBLY' }],
+        'Bahrain',
+      );
+      expect(quote.amount).toBe(7491.9);
+      expect(quote.serviceType).toBe('GULF POLICY RATE');
+    });
+
+    it('dips once for Saudi Arabia, where the EMX sheet hands over', () => {
+      expect(amount(2, 'Saudi Arabia')).toBe(205.2);
+      expect(amount(2.5, 'Saudi Arabia')).toBe(179.92);
+    });
+
+    it('never costs less for a heavier parcel above 2 kg', () => {
+      for (const country of ['Saudi Arabia', 'Kuwait', 'Qatar', 'Oman']) {
+        const amounts = Array.from({ length: 80 }, (_, i) =>
+          amount(2.5 + i / 2, country),
+        );
+        expect(amounts).toEqual([...amounts].sort((a, b) => a - b));
+      }
+      const policy = Array.from({ length: 400 }, (_, i) =>
+        gulfPolicyAmount('kuwait', (i + 1) * 500),
+      ) as number[];
+      expect(policy).toEqual([...policy].sort((a, b) => a - b));
+    });
+
+    it('leaves other countries on the EMX sheet', () => {
+      expect(
+        service.quoteSellerShipping([dense(10)], 'Australia').serviceType,
+      ).not.toBe('GULF POLICY RATE');
     });
   });
 
