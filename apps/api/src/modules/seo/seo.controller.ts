@@ -1,5 +1,6 @@
 /**
  * SEO endpoints consumed by the storefront's routing, sitemap, and admin.
+ * GET routes are public; every write route requires an ADMIN token.
  *
  * These are read-mostly and heavily cached at the Next layer; the two write
  * endpoints (override, regenerate) are the admin escape hatch described in
@@ -15,6 +16,7 @@ import {
   Param,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
   buildPartSeoDocument,
@@ -23,6 +25,9 @@ import {
   type SeoOverrides,
 } from '@repo/catalog-contracts';
 import { PrismaService } from '../../prisma.service';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { SeoCatalogService } from './seo-catalog.service';
 import { SeoHealthService } from './seo-health.service';
 import { SeoSlugService } from './seo-slug.service';
@@ -169,6 +174,8 @@ export class SeoController {
    * silently break inbound links.
    */
   @Post('parts/:id/overrides')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
   async setOverrides(@Param('id') id: string, @Body() body: Partial<SeoOverrides>) {
     const existing = await this.prisma.canonicalPart.findUnique({
       where: { id },
@@ -209,6 +216,8 @@ export class SeoController {
    * 301s. This is the only supported way to change a published URL.
    */
   @Post('parts/:id/regenerate-slug')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
   async regenerateSlug(
     @Param('id') id: string,
     @Body() body: { slug?: string; reason?: string },
@@ -224,6 +233,8 @@ export class SeoController {
 
   /** Drop cached taxonomy/sitemap aggregates after a bulk import. */
   @Post('cache/invalidate')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
   invalidate() {
     this.catalog.invalidate();
     return { ok: true };

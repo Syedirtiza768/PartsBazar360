@@ -6,7 +6,11 @@ import {
   HttpException,
   HttpStatus,
   Logger,
+  UseGuards,
 } from '@nestjs/common';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { ListingPipelineService } from './listing-pipeline.service';
 import { CostAnalysisService } from './cost-analysis.service';
 import { validateEnrichmentResult } from './schema-validation';
@@ -28,6 +32,8 @@ export class ListingPipelineController {
   ) {}
 
   @Post('enrich')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
   async enrich(
     @Body() body: { input: ListingPipelineInput; pipeline?: string },
   ): Promise<{
@@ -75,6 +81,8 @@ export class ListingPipelineController {
   }
 
   @Post('validate')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
   validate(@Body() body: { result: unknown }): {
     valid: boolean;
     errors: string[];

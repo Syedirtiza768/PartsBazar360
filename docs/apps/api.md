@@ -1,6 +1,6 @@
 # api
 
-**Last reviewed:** 2026-12-27
+**Last reviewed:** 2026-12-29
 
 NestJS backend for the whole marketplace. Lives at `apps/api`.
 
@@ -1035,6 +1035,13 @@ control.
 
 - Document the auth flow end to end (session model, roles per portal).
 - Document how `listing-pipeline` and `ingestion` relate (pipeline stages?).
+
+## 2026-12-29 write-route authorization
+
+Every POST route under `/seo/*` and `/listing-pipeline/*` requires an `ADMIN`
+bearer token (`JwtAuthGuard` + `RolesGuard`); their GET routes stay public.
+There is no global guard, so a new write route must declare its own.
+Covered by `src/modules/auth/write-route-auth.spec.ts`.
 
 ## SEO module (`src/modules/seo/`)
 
