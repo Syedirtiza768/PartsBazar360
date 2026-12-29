@@ -11,6 +11,7 @@ import { fitmentCopy } from "@/lib/fitment";
 import { leadTimeText, lowestOfferPrice, offerCurrency } from "@/lib/format";
 import { useGarage, vehicleShortLabel } from "@/lib/garage-context";
 import { useT } from "@/lib/i18n/client";
+import { shownPhotos } from "@/lib/listing-image";
 import { describeOffer, partName, publicLabel, referenceNumbers } from "@/lib/part-view";
 import { pushRecentlyViewed } from "@/lib/recent";
 import { countryLabel } from "@/lib/shipping-destination";
@@ -45,7 +46,8 @@ export function PartIdentity({ part, heading }: { part: Part; heading: string })
   return (
     <header>
       <h1 className="break-words text-xl sm:text-2xl lg:text-3xl" dir="auto">{heading}</h1>
-      <dl className="mt-1.5 flex flex-wrap items-baseline gap-x-5 gap-y-1 lg:mt-3 lg:block lg:space-y-1.5 [&>div]:flex [&>div]:flex-wrap [&>div]:items-baseline [&>div]:gap-x-3">
+      {/* Without a photo the label straight below says the same, larger. */}
+      <dl className={cn("mt-1.5 flex flex-wrap items-baseline gap-x-5 gap-y-1 lg:mt-3 lg:block lg:space-y-1.5 [&>div]:flex [&>div]:flex-wrap [&>div]:items-baseline [&>div]:gap-x-3", shownPhotos(part.imageUrls).length === 0 && "max-lg:hidden")}>
         {number && (
           <div>
             <dt className="text-sm text-graphite-600">{number.label}</dt>

@@ -7,6 +7,7 @@ import type { FitmentState } from "@/lib/fitment";
 import { buyerVisibleOffers } from "@/lib/format";
 import { useGarage } from "@/lib/garage-context";
 import { useT } from "@/lib/i18n/client";
+import { shownPhotos } from "@/lib/listing-image";
 import { describeOffer, ownNumber, type OfferView } from "@/lib/part-view";
 import { selectPurchaseActionPolicy, type PurchaseActionPolicy, type PurchaseShippingStatus } from "@/lib/purchase-action-policy";
 import { useToast } from "@/lib/toast-context";
@@ -74,10 +75,15 @@ export function PdpPurchaseProvider({ part, children }: { part: Part; children: 
     : error ? "QUOTE_FAILED"
     : "CHECKING";
 
+  const hasPhoto = shownPhotos(part.imageUrls).length > 0;
   const actionPolicy = useMemo(() => {
     const subject = (text: string) => encodeURIComponent(`${text}: ${part.title}`);
     return selectPurchaseActionPolicy({
-      offerProblem: !offer || offer.inStock === false ? "SOLD_OUT" : view.conflict ? "CONFLICT" : null,
+      offerProblem: !offer || offer.inStock === false ? "SOLD_OUT"
+        : view.conflict ? "CONFLICT"
+        : view.isUsed && !hasPhoto ? "PHOTO_FIRST"
+        : null,
+      photoHref: `/support?partId=${part.id}&category=GENERAL&subject=${subject("Please send a photo")}`,
       askHref: `/support?partId=${part.id}&category=GENERAL&subject=${subject("Please check this listing")}`,
       fitment: activeVehicle ? fitmentState : "unknown",
       hasSelectedVehicle: Boolean(activeVehicle),
@@ -87,7 +93,7 @@ export function PdpPurchaseProvider({ part, children }: { part: Part; children: 
       alternativesHref: `/search?q=${encodeURIComponent(number?.value ?? part.title)}`,
       freightQuoteHref: `/support?partId=${part.id}&category=FREIGHT_QUOTE&subject=${subject("Delivery quote")}`,
     }, t);
-  }, [activeVehicle, fitmentState, number, offer, part.id, part.title, shippingStatus, t, view.conflict]);
+  }, [activeVehicle, fitmentState, hasPhoto, number, offer, part.id, part.title, shippingStatus, t, view.conflict, view.isUsed]);
 
   const purchase = useCallback(
     async (kind: "add" | "buy") => {

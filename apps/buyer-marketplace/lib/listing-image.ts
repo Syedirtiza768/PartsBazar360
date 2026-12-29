@@ -11,6 +11,11 @@
 // so we can't route this through a Next.js rewrite).
 const IMG_PROXY_BASE = process.env.NEXT_PUBLIC_IMG_PROXY_BASE || "/img-proxy/";
 
+/** The photos a listing can show. Sellers' SVG files are never photos. */
+export function shownPhotos(urls: readonly (string | null | undefined)[] | null | undefined): string[] {
+  return (urls ?? []).filter((url): url is string => Boolean(url) && !/\.svg(?:\?.*)?$/i.test(url!));
+}
+
 export type ImageSize = 140 | 300 | 500 | 1600;
 
 /** eBay's codes for photos up to 140, 300, 500 and 1600 px in the "$_" naming. */

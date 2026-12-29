@@ -39,8 +39,10 @@ type BlockingShippingStatus = Extract<
  * and asks the buyer to acknowledge unconfirmed fitment before payment.
  */
 export function selectPurchaseActionPolicy(input: {
-  /** The chosen offer is sold, or its listing contradicts itself. */
-  offerProblem?: "SOLD_OUT" | "CONFLICT" | null;
+  /** Sold, a listing that contradicts itself, or a used part nobody can see. */
+  offerProblem?: "SOLD_OUT" | "CONFLICT" | "PHOTO_FIRST" | null;
+  /** Where "Ask for a photo" goes. */
+  photoHref?: string;
   askHref: string;
   fitment: FitmentState | null;
   hasSelectedVehicle: boolean;
@@ -50,6 +52,19 @@ export function selectPurchaseActionPolicy(input: {
   alternativesHref: string;
   freightQuoteHref: string;
 }, t: T = translator("en")): PurchaseActionPolicy {
+  if (input.offerProblem === "PHOTO_FIRST") {
+    const label = t("part.askForPhoto");
+    return {
+      canPurchase: false,
+      requiresFitmentAcknowledgment: false,
+      addLabel: label,
+      buyLabel: label,
+      blockedLabel: label,
+      blockedHref: input.photoHref ?? input.askHref,
+      buyHref: null,
+      note: t("part.photoFirstNote"),
+    };
+  }
   if (input.offerProblem) {
     const sold = input.offerProblem === "SOLD_OUT";
     const label = sold ? t("part.findAnother") : t("part.askCheckListing");
