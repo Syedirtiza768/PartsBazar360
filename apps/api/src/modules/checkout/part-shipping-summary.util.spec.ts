@@ -78,13 +78,13 @@ describe('buildPartShippingSummary', () => {
     ).toBe('exact');
   });
 
-  it('flags oversized parts for a freight quote', () => {
+  it('does not ask for a quote on oversized parts', () => {
     const summary = buildPartShippingSummary({
       title: 'Complete Engine Assembly for Ford F-150 5.0L',
       category: 'Engine',
     });
 
-    expect(summary.requiresFreightQuote).toBe(true);
+    expect(summary.requiresFreightQuote).toBe(false);
     expect(summary.billableWeightKg).toBeGreaterThan(30);
   });
 

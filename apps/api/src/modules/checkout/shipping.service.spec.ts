@@ -137,10 +137,11 @@ describe('ShippingService', () => {
       expect(
         service.quoteSellerShipping([dense(40)], 'Emirates'),
       ).toMatchObject({
-        available: false,
-        requiresFreightQuote: true,
-        serviceType: 'FREIGHT_QUOTE_REQUIRED',
-        amount: 0,
+        available: true,
+        requiresFreightQuote: false,
+        serviceType: 'UAE HEAVY',
+        leadTime: null,
+        amount: 120,
       });
     });
   });
@@ -258,13 +259,12 @@ describe('ShippingService', () => {
       );
 
       // 165 × 55 × 38 / 6000 ≈ 57kg volumetric vs 8kg actual, so volume wins by
-      // a wide margin — and a parcel that size is freight, not courier.
+      // a wide margin, and the 33 started kg above 25 are charged at AED 3.
       expect(profile.volumetricDominant).toBe(true);
       expect(quote.weightBasis).toBe('VOLUMETRIC');
       expect(quote.totalWeightGrams).toBe(8000);
-      expect(quote.requiresFreightQuote).toBe(true);
-      expect(quote.serviceType).toBe('FREIGHT_QUOTE_REQUIRED');
-      expect(quote.amount).toBe(0);
+      expect(quote.requiresFreightQuote).toBe(false);
+      expect(quote.amount).toBe(75 + 33 * 3);
     });
 
     it('bills a mid-size bulky part on volume without tripping freight', () => {
@@ -421,7 +421,7 @@ describe('ShippingService', () => {
       );
     });
 
-    it('flags oversized UAE parcels too', () => {
+    it('prices heavy UAE parcels per kg above 25', () => {
       const quote = service.quoteSellerShipping(
         [
           {
@@ -434,9 +434,35 @@ describe('ShippingService', () => {
         'United Arab Emirates',
       );
 
-      expect(quote.requiresFreightQuote).toBe(true);
-      expect(quote.serviceType).toBe('FREIGHT_QUOTE_REQUIRED');
-      expect(quote.amount).toBe(0);
+      expect(quote.available).toBe(true);
+      expect(quote.requiresFreightQuote).toBe(false);
+      expect(quote.amount).toBe(75 + 159 * 3);
+    });
+
+    it.each([
+      ['BUMPER_COVER', 138],
+      ['TRANSMISSION_ASSEMBLY', 225],
+      ['ENGINE_ASSEMBLY', 480],
+    ])('charges the agreed UAE price for an estimated %s', (key, amount) => {
+      expect(
+        service.quoteSellerShipping([{ quantity: 1, partClassKey: key }], 'UAE')
+          .amount,
+      ).toBe(amount);
+    });
+
+    it('charges a started kg in full and nothing extra at 25 kg', () => {
+      const amount = (kg: number) =>
+        service.quoteSellerShipping([dense(kg)], 'UAE').amount;
+      expect([25, 25.2, 26, 26.1].map(amount)).toEqual([75, 78, 78, 81]);
+    });
+
+    it('charges the top flat price when only the estimate margin passes 25 kg', () => {
+      const quote = service.quoteSellerShipping(
+        [{ quantity: 1, partClassKey: 'CYLINDER_HEAD' }],
+        'UAE',
+      );
+      expect(quote.billableWeightGrams).toBeGreaterThan(25_000);
+      expect(quote.amount).toBe(75);
     });
 
     it('leaves normal parcels unflagged', () => {
@@ -446,7 +472,7 @@ describe('ShippingService', () => {
       ).toBe(false);
     });
 
-    it('flags a UAE cart that only exceeds the 25kg ceiling in aggregate', () => {
+    it('prices a UAE cart that only exceeds 25 kg in aggregate', () => {
       const quote = service.quoteSellerShipping(
         [
           {
@@ -460,7 +486,8 @@ describe('ShippingService', () => {
         'United Arab Emirates',
       );
 
-      expect(quote.requiresFreightQuote).toBe(true);
+      expect(quote.available).toBe(true);
+      expect(quote.amount).toBeGreaterThan(75);
     });
   });
 

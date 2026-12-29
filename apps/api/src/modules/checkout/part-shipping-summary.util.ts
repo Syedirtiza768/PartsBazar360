@@ -9,10 +9,8 @@
  */
 
 import {
-  UAE_MAX_PARCEL_KG,
   estimatedVolumetricFactorFromEnv,
   isExactWeightSource,
-  maxParcelKgFromEnv,
   parseDimensionsJson,
   resolveItemWeight,
   volumetricDivisorFromEnv,
@@ -41,7 +39,7 @@ export interface PartShippingSummary {
   dimensionsCm: DimensionsCm | null;
   /** True when dimensions came from the class profile, not the part itself. */
   dimensionsEstimated: boolean;
-  /** True when the parcel exceeds courier limits and needs a manual quote. */
+  /** True when the parcel needs a manual quote. No weight does now. */
   requiresFreightQuote: boolean;
   /** True when the stored weight is outside the class envelope. */
   weightOutlier: boolean;
@@ -62,7 +60,6 @@ export interface ShippingSummaryPartInput {
 
 export function buildPartShippingSummary(
   part: ShippingSummaryPartInput,
-  options: { maxParcelKg?: number } = {},
 ): PartShippingSummary {
   const partClassKey =
     part.partClassKey ??
@@ -93,11 +90,6 @@ export function buildPartShippingSummary(
     state = 'estimated';
   }
 
-  // The PDP is destination-agnostic. Flag only what the UAE tiers cannot price;
-  // international destinations are priced at checkout by the rate sheet.
-  const maxParcelKg =
-    options.maxParcelKg ?? Math.min(maxParcelKgFromEnv(), UAE_MAX_PARCEL_KG);
-
   return {
     state,
     weightKg: resolved.actualKg,
@@ -109,7 +101,8 @@ export function buildPartShippingSummary(
     partClassKey: resolved.partClassKey,
     dimensionsCm,
     dimensionsEstimated: resolved.dimensionsEstimated,
-    requiresFreightQuote: resolved.billableKg > maxParcelKg,
+    // Every weight has a price in every country we deliver to.
+    requiresFreightQuote: false,
     weightOutlier: resolved.outlier,
     weightAutoConverted: resolved.unitAutoConverted,
   };

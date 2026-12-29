@@ -315,26 +315,6 @@ export function estimatedVolumetricFactorFromEnv(): number {
     : DEFAULT_ESTIMATED_VOLUMETRIC_FACTOR;
 }
 
-/**
- * Upper bound for the UAE flat-rate tiers (the 25 kg tier). Heavier UAE parcels
- * still need a freight quote because no UAE freight rate is on file.
- */
-export const UAE_MAX_PARCEL_KG = 25;
-
-/**
- * Per-parcel ceiling used for UAE eligibility and the buyer PDP freight flag.
- *
- * International destinations no longer use this ceiling: their rates are the
- * EMX sheet's 2 kg band extended linearly, so heavier parcels get a freight
- * cost rather than a quote. Override with SHIPPING_MAX_PARCEL_KG.
- */
-export const DEFAULT_MAX_PARCEL_KG = 30;
-
-export function maxParcelKgFromEnv(): number {
-  const raw = Number.parseFloat(process.env.SHIPPING_MAX_PARCEL_KG || '');
-  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_MAX_PARCEL_KG;
-}
-
 /** Safety margin applied to estimated (non-measured) billable weights. */
 export function estimateMarginPctFromEnv(): number {
   const raw = Number.parseFloat(

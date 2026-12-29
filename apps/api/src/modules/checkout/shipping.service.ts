@@ -2,11 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { PAYMENT_TEST_PART_ID } from '@repo/catalog-contracts';
 import { EMX_RATE_BANDS, EMX_RATE_SHEET } from './emx-rate-sheet';
 import {
-  UAE_MAX_PARCEL_KG,
   estimateMarginPctFromEnv,
   estimatedVolumetricFactorFromEnv,
   isExactWeightSource,
-  maxParcelKgFromEnv,
   resolveItemWeight,
   volumetricDivisorFromEnv,
   type DimensionsCm,
@@ -20,6 +18,9 @@ const UAE_FLAT_TIERS = [
   { maxKg: 10, amount: 50, label: 'medium' },
   { maxKg: 25, amount: 75, label: 'large' },
 ] as const;
+
+/** Above the last flat tier, each started kg adds this much (AED). */
+const UAE_EXTRA_KG_AED = 3;
 
 const UAE_COUNTRY_ALIASES = new Set([
   'uae',
@@ -144,7 +145,7 @@ export interface ShippingQuote {
   estimated: boolean;
   /** Safety margin applied because at least one weight was estimated. */
   marginPct: number;
-  /** True when no supported parcel rate covers the shipment's billable weight. */
+  /** True when no rate covers the shipment's weight. No weight needs this now. */
   requiresFreightQuote: boolean;
   /** Billable kg used for eligibility; manual freight quotes are not priced. */
   quotedWeightKg: number;
@@ -218,15 +219,6 @@ export class ShippingService {
 
     const row = this.rowsByCountry.get(countryKey);
     const isUae = this.isUae(countryKey);
-    // International parcels are priced by extending the EMX rate sheet's
-    // slope past its 2 kg band (see lookupAmount), so they have no freight
-    // ceiling. Only the UAE flat tiers stop, at their 25 kg limit.
-    const supportedParcelGrams = isUae
-      ? Math.min(maxParcelKgFromEnv() * 1000, UAE_MAX_PARCEL_KG * 1000)
-      : Number.POSITIVE_INFINITY;
-    const requiresFreightQuote =
-      isUae && resolved.chargeableGrams > supportedParcelGrams;
-
     const common = {
       destinationCountry: destinationCountry.trim(),
       currency: 'AED' as const,
@@ -235,7 +227,9 @@ export class ShippingService {
       weightSource: resolved.source,
       estimated: resolved.estimated,
       marginPct: resolved.marginPct,
-      requiresFreightQuote,
+      // Every weight has a price: the UAE per-kg rate, or the EMX rate sheet
+      // extended past its 2 kg band (see lookupAmount).
+      requiresFreightQuote: false,
       quotedWeightKg: this.round(resolved.chargeableGrams / 1000),
     };
 
@@ -269,16 +263,18 @@ export class ShippingService {
     }
 
     if (this.isUae(countryKey)) {
-      if (requiresFreightQuote) {
+      const heavy = this.uaeHeavyAmount(resolved);
+      if (heavy !== null) {
         return {
           ...common,
-          available: false,
-          availabilityReason: 'FREIGHT_QUOTE_REQUIRED',
-          serviceType: 'FREIGHT_QUOTE_REQUIRED',
+          available: true,
+          availabilityReason: null,
+          serviceType: 'UAE HEAVY',
+          // No delivery time is agreed for heavy parcels, so none is promised.
           leadTime: null,
           matchedCountry: true,
           billableWeightGrams: resolved.chargeableGrams,
-          amount: 0,
+          amount: heavy,
         };
       }
 
@@ -303,19 +299,6 @@ export class ShippingService {
         matchedCountry: false,
         available: false,
         availabilityReason: 'DESTINATION_UNSUPPORTED' as const,
-        billableWeightGrams: resolved.chargeableGrams,
-        amount: 0,
-      };
-    }
-
-    if (requiresFreightQuote) {
-      return {
-        ...common,
-        serviceType: 'FREIGHT_QUOTE_REQUIRED',
-        leadTime: null,
-        matchedCountry: true,
-        available: false,
-        availabilityReason: 'FREIGHT_QUOTE_REQUIRED',
         billableWeightGrams: resolved.chargeableGrams,
         amount: 0,
       };
@@ -390,6 +373,8 @@ export class ShippingService {
 
     return {
       actualGrams,
+      /** Billable weight before the estimate margin. */
+      billableGrams: Math.round(chargeableKg * 1000),
       chargeableGrams,
       basis: anyVolumetric ? ('VOLUMETRIC' as const) : ('ACTUAL' as const),
       source: weakestSource,
@@ -447,6 +432,23 @@ export class ShippingService {
 
   private isUae(countryKey: string) {
     return UAE_COUNTRY_ALIASES.has(countryKey);
+  }
+
+  /**
+   * AED for a UAE parcel above the last flat tier, or null when a tier covers
+   * it. The margin for estimated weights decides only whether the parcel is
+   * past the tiers; the extra kg are counted on the weight without it.
+   */
+  private uaeHeavyAmount(weight: {
+    billableGrams: number;
+    chargeableGrams: number;
+  }): number | null {
+    const top = UAE_FLAT_TIERS[UAE_FLAT_TIERS.length - 1];
+    if (weight.chargeableGrams <= top.maxKg * 1000) return null;
+    const extraKg = Math.ceil(
+      Math.max(0, weight.billableGrams - top.maxKg * 1000) / 1000,
+    );
+    return top.amount + extraKg * UAE_EXTRA_KG_AED;
   }
 
   private uaeFlatTier(totalWeightGrams: number) {

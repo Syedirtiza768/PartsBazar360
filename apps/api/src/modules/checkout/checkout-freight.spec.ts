@@ -3,7 +3,7 @@ import { CheckoutService } from './checkout.service';
 import { ShippingService } from './shipping.service';
 
 /**
- * Guards the freight gate in processCheckout: an over-ceiling cart must be
+ * Guards the freight gate in processCheckout: a cart we cannot deliver must be
  * rejected before any stock is reserved, so a failed checkout does not hold
  * inventory until its Redis TTL expires.
  */
@@ -82,27 +82,47 @@ describe('CheckoutService freight gate', () => {
     return { service, reserveStock, releaseStock };
   }
 
-  it('rejects an over-ceiling UAE cart without reserving stock', async () => {
+  const engine = {
+    id: 'part-1',
+    title: 'Complete Engine Assembly for Ford F-150 5.0L',
+    category: 'Engine',
+    weight: 184,
+    weightSource: 'MEASURED',
+    partClassKey: 'ENGINE_ASSEMBLY',
+    dimensions: null,
+  };
+
+  it('lets a heavy UAE cart through to stock reservation', async () => {
+    const uaeAddress = { country: 'United Arab Emirates', line1: '1 Test St' };
+    const { service, reserveStock } = buildService(engine);
+
+    const review = await service.validateCheckout('cart-1', uaeAddress, 'AED');
+    await service
+      .processCheckout('cart-1', buyer, uaeAddress, 'AED', undefined, {
+        idempotencyKey: 'heavy-test',
+        validationId: review.validationId,
+        acknowledgedCartItemIds: review.requiredAcknowledgmentCartItemIds,
+      })
+      .catch(() => undefined);
+
+    expect(reserveStock).toHaveBeenCalledWith('cart-1', 'offer-1', 1, 10);
+  });
+
+  it('rejects a special-handling cart without reserving stock', async () => {
     const uaeAddress = { country: 'United Arab Emirates', line1: '1 Test St' };
     const { service, reserveStock } = buildService({
-      id: 'part-1',
-      title: 'Complete Engine Assembly for Ford F-150 5.0L',
-      category: 'Engine',
-      weight: 184,
-      weightSource: 'MEASURED',
-      partClassKey: 'ENGINE_ASSEMBLY',
-      dimensions: null,
+      ...engine,
+      itemSpecifics: { dangerousGoods: true },
     });
 
     const review = await service.validateCheckout('cart-1', uaeAddress, 'AED');
-
     await expect(
       service.processCheckout('cart-1', buyer, uaeAddress, 'AED', undefined, {
-        idempotencyKey: 'freight-test',
+        idempotencyKey: 'handling-test',
         validationId: review.validationId,
         acknowledgedCartItemIds: review.requiredAcknowledgmentCartItemIds,
       }),
-    ).rejects.toThrow(/freight quote/i);
+    ).rejects.toThrow(/specialist shipping review/i);
 
     expect(reserveStock).not.toHaveBeenCalled();
   });

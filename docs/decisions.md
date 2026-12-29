@@ -2,15 +2,23 @@
 
 **Last reviewed:** 2026-12-29
 
+## 2026-12-29 — UAE delivery above 25 kg is AED 75 plus AED 3 per extra kg
+
+**Decision (owner):** a UAE parcel above 25 kg costs AED 75 plus AED 3 for each started kg above 25. It used to ask the buyer to request a quote. A bumper is about AED 138, a gearbox 225, an engine 480.
+
+**How:** the extra kg are counted on the billable weight without the 15% estimate margin. No delivery time is shown for these parcels, because none is agreed. `requiresFreightQuote` stays in the API and is always false. `SHIPPING_MAX_PARCEL_KG` is removed.
+
+**Revisit when:** a courier's rate for heavy UAE parcels is known; AED 3 is not taken from one.
+
 ## 2026-12-29 — Delivery is charged on the shipping-policy weight as stated
 
 **Decision (owner):** every listing should show a delivery price, taken from the weight in its RealTrack shipping policy, not ask the buyer to request a quote. A stated weight (`SELLER`, `SPREADSHEET`, `MEASURED`) with no stated box size is now charged as it is. Before, it was compared with the usual box size of its kind of part, and the larger was charged with a 15% margin. A bumper on a 10 kg policy was billed at 46 kg and asked UAE buyers to request a quote. Real box dimensions still count, and estimated weights still use the box size.
 
 **Weights:** `apply-catalogue-fixes.cli.ts` takes `weight` lines, with undo. The weight is the upper kg limit in the policy name; the larger one when the records disagree.
 
-**Known gap:** listings with no policy in RealTrack still use the estimate for their kind of part. UAE parcels above 25 kg still need a quote until a rate is set.
+**Known gap:** listings with no policy in RealTrack still use the estimate for their kind of part.
 
-**Revisit when:** a UAE rate above 25 kg is set, or RealTrack holds a policy for every listing.
+**Revisit when:** RealTrack holds a policy for every listing.
 
 ## 2026-12-29 — A photo of the donor car is kept, and labelled
 
