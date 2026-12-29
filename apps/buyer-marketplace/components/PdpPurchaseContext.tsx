@@ -31,6 +31,8 @@ interface PdpPurchaseState {
   shippingQuote: PartShippingQuote | null;
   shippingStatus: PurchaseShippingStatus;
   actionPolicy: PurchaseActionPolicy;
+  /** Where to ask for a photo, for a used part on sale that shows none. */
+  photoHref: string | null;
   busy: "add" | "buy" | null;
   purchase: (kind: "add" | "buy") => Promise<void>;
 }
@@ -76,14 +78,15 @@ export function PdpPurchaseProvider({ part, children }: { part: Part; children: 
     : "CHECKING";
 
   const hasPhoto = shownPhotos(part.imageUrls).length > 0;
+  const photoHref = view.isUsed && !hasPhoto && offer?.inStock !== false
+    ? `/support?partId=${part.id}&category=GENERAL&subject=${encodeURIComponent(`Please send a photo: ${part.title}`)}`
+    : null;
   const actionPolicy = useMemo(() => {
     const subject = (text: string) => encodeURIComponent(`${text}: ${part.title}`);
     return selectPurchaseActionPolicy({
       offerProblem: !offer || offer.inStock === false ? "SOLD_OUT"
         : view.conflict ? "CONFLICT"
-        : view.isUsed && !hasPhoto ? "PHOTO_FIRST"
         : null,
-      photoHref: `/support?partId=${part.id}&category=GENERAL&subject=${subject("Please send a photo")}`,
       askHref: `/support?partId=${part.id}&category=GENERAL&subject=${subject("Please check this listing")}`,
       fitment: activeVehicle ? fitmentState : "unknown",
       hasSelectedVehicle: Boolean(activeVehicle),
@@ -93,7 +96,7 @@ export function PdpPurchaseProvider({ part, children }: { part: Part; children: 
       alternativesHref: `/search?q=${encodeURIComponent(number?.value ?? part.title)}`,
       freightQuoteHref: `/support?partId=${part.id}&category=FREIGHT_QUOTE&subject=${subject("Delivery quote")}`,
     }, t);
-  }, [activeVehicle, fitmentState, hasPhoto, number, offer, part.id, part.title, shippingStatus, t, view.conflict, view.isUsed]);
+  }, [activeVehicle, fitmentState, number, offer, part.id, part.title, shippingStatus, t, view.conflict]);
 
   const purchase = useCallback(
     async (kind: "add" | "buy") => {
@@ -119,7 +122,7 @@ export function PdpPurchaseProvider({ part, children }: { part: Part; children: 
   const value: PdpPurchaseState = {
     offers, offer, view, number, quantity, chooseOffer: setChosenId,
     fitmentState, destination, setDestination, shippingQuote: quote, shippingStatus,
-    actionPolicy, busy, purchase,
+    actionPolicy, photoHref, busy, purchase,
   };
   return <PdpPurchaseContext.Provider value={value}>{children}</PdpPurchaseContext.Provider>;
 }

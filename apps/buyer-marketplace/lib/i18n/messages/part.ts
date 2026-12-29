@@ -222,7 +222,7 @@ export const partEn = {
   "part.noPhotoYet": "No photo of this item yet",
   "part.askForNumber": "Ask us for the part number",
   "part.askForPhoto": "Ask for a photo",
-  "part.photoFirstNote": "This is a used part with no photo. We send you one before you order.",
+  "part.usedNoPhotoNote": "This used part has no photo yet. You can order now, or ask for a photo first.",
   "part.matchNumberNoPhoto": "Compare this number with the one on your old part before you order.",
   "part.whatsappPhoto": "Hello, please send me a photo of this part: {part}",
 
@@ -505,7 +505,7 @@ export const partAr: Record<keyof typeof partEn, string> = {
   "part.noPhotoYet": "لا توجد صورة لهذه القطعة بعد",
   "part.askForNumber": "اسألنا عن رقم القطعة",
   "part.askForPhoto": "اطلب صورة",
-  "part.photoFirstNote": "هذه قطعة مستعملة بلا صورة. نرسل لك صورة قبل أن تطلب.",
+  "part.usedNoPhotoNote": "لا توجد صورة لهذه القطعة المستعملة بعد. يمكنك الطلب الآن أو طلب صورة أولاً.",
   "part.matchNumberNoPhoto": "قارن هذا الرقم بالرقم على قطعتك القديمة قبل أن تطلب.",
   "part.whatsappPhoto": "مرحبا، أرجو إرسال صورة لهذه القطعة: {part}",
 

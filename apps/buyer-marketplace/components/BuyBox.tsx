@@ -188,7 +188,7 @@ function Delivery() {
 /** Price, fit, delivery and the action, all about the chosen offer. */
 export function BuyBox({ part, actionRef }: { part: Part; actionRef: RefObject<HTMLDivElement | null> }) {
   const t = useT();
-  const { offer, view, number, destination, quantity, actionPolicy, busy, purchase } = usePdpPurchaseState();
+  const { offer, view, number, destination, quantity, actionPolicy, photoHref, busy, purchase } = usePdpPurchaseState();
   const { format, convert, currency } = useCurrency();
   const soldOut = !offer || offer.inStock === false;
   const ask = `/support?partId=${part.id}&category=GENERAL&source=ask-part&subject=${encodeURIComponent(`Question about ${part.title}`)}`;
@@ -232,6 +232,12 @@ export function BuyBox({ part, actionRef }: { part: Part; actionRef: RefObject<H
           <Link href={actionPolicy.blockedHref} className={cn(buttonClasses({ size: "lg" }), "w-full")}>{actionPolicy.blockedLabel}</Link>
         ) : (
           <Button size="lg" fullWidth disabled>{actionPolicy.blockedLabel}</Button>
+        )}
+        {photoHref && (
+          <>
+            <Link href={photoHref} className={cn(buttonClasses({ size: "lg", variant: "outline" }), "mt-2.5 w-full")}>{t("part.askForPhoto")}</Link>
+            <p className="mt-2.5 text-sm text-graphite-700">{t("part.usedNoPhotoNote")}</p>
+          </>
         )}
         {actionPolicy.note && <p className="mt-2.5 text-sm text-graphite-700">{actionPolicy.note}</p>}
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4">
