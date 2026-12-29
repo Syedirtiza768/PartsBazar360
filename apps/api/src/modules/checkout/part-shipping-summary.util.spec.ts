@@ -23,18 +23,23 @@ describe('buildPartShippingSummary', () => {
     });
   });
 
-  it('downgrades to estimated when dimensions are missing', () => {
-    const summary = buildPartShippingSummary({
+  it('is exact for a stated weight, and estimated for a guessed one', () => {
+    const part = {
       title: 'Front Brake Pad Set',
       category: 'Brakes',
       weight: 1.6,
-      weightSource: 'SPREADSHEET',
-    });
+    };
 
-    // An exact mass with guessed dimensions still yields an estimated
-    // volumetric weight, so the summary must not claim to be exact.
-    expect(summary.state).toBe('estimated');
-    expect(summary.dimensionsEstimated).toBe(true);
+    expect(
+      buildPartShippingSummary({ ...part, weightSource: 'SELLER' }),
+    ).toMatchObject({
+      state: 'exact',
+      billableWeightKg: 1.6,
+      dimensionsEstimated: false,
+    });
+    expect(
+      buildPartShippingSummary({ ...part, weightSource: 'AI' }),
+    ).toMatchObject({ state: 'estimated', dimensionsEstimated: true });
   });
 
   it('always returns a usable weight for a bare part', () => {

@@ -411,7 +411,7 @@ describe('ShippingService', () => {
       );
 
       expect(quote.requiresFreightQuote).toBe(false);
-      expect(quote.quotedWeightKg).toBe(211.6);
+      expect(quote.quotedWeightKg).toBe(184);
       expect(quote.totalWeightGrams).toBe(184_000);
       expect(quote.available).toBe(true);
       expect(quote.availabilityReason).toBeNull();

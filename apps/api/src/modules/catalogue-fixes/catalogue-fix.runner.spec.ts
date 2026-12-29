@@ -140,6 +140,33 @@ describe('applyFixes', () => {
     expect(result.changed).toBe(0);
   });
 
+  it('takes the policy weight, and puts the old one back', async () => {
+    const db = database();
+    Object.assign(db.parts.p1, { weight: 2, weightSource: 'CLASS_DEFAULT' });
+    const fix: CatalogueFix = {
+      kind: 'weight',
+      partId: 'p1',
+      before: 2,
+      weightKg: 10,
+      evidence: 'BLAP shipping policy 10 KG',
+    };
+    await applyFixes(db.prisma, [fix], run);
+    expect(db.parts.p1).toMatchObject({
+      weight: 10,
+      weightSource: 'SELLER',
+      billableWeightKg: 10,
+    });
+    expect(db.outbox).toEqual([]);
+    expect((await applyFixes(db.prisma, [fix], run)).skipped).toEqual({
+      'already right': 1,
+    });
+    await undoRun(db.prisma, 'run-1', true);
+    expect(db.parts.p1).toMatchObject({
+      weight: 2,
+      weightSource: 'CLASS_DEFAULT',
+    });
+  });
+
   it('respects a photo staff allowed', async () => {
     const db = database();
     db.blocks.push({

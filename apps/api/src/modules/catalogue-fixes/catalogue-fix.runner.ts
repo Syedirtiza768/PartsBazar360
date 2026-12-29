@@ -38,7 +38,8 @@ export async function applyFixes(
       continue;
     }
     result.changed++;
-    parts.add(fix.partId);
+    // Search does not hold weights.
+    if (fix.kind !== 'weight') parts.add(fix.partId);
   }
   result.partIds = [...parts];
   if (run.apply) await queueSearch(prisma, result.partIds, run.id);
@@ -58,6 +59,9 @@ async function applyOne(
       qualityTier: true,
       partType: true,
       partSource: true,
+      weight: true,
+      weightSource: true,
+      billableWeightKg: true,
     },
   });
   if (!part) return 'part is gone';
@@ -137,6 +141,26 @@ async function applyOne(
     return null;
   }
 
+  if (fix.kind === 'weight') {
+    const { weight, weightSource, billableWeightKg } = part;
+    if (weight === fix.weightKg && weightSource === 'SELLER')
+      return 'already right';
+    if ((weight ?? null) !== fix.before) return 'edited since the review';
+    if (weightSource === 'MEASURED') return 'part was weighed';
+    await write(
+      'CanonicalPart',
+      fix.partId,
+      { weight, weightSource, billableWeightKg },
+      {
+        weight: fix.weightKg,
+        weightSource: 'SELLER',
+        billableWeightKg: fix.weightKg,
+      },
+      fix.evidence,
+    );
+    return null;
+  }
+
   const offer = await tx.sellerOffer.findUnique({
     where: { id: fix.offerId },
     select: {
@@ -180,7 +204,12 @@ async function applyOne(
     part.description,
     fix.after.partType,
   );
-  const { description: textBefore, ...partBefore } = part;
+  const textBefore = part.description;
+  const partBefore = {
+    qualityTier: part.qualityTier,
+    partType: part.partType,
+    partSource: part.partSource,
+  };
   await write(
     'CanonicalPart',
     fix.partId,

@@ -10,6 +10,15 @@ export type CatalogueFix =
     }
   | { kind: 'description'; partId: string; condition: 'NEW'; evidence: string }
   | {
+      kind: 'weight';
+      partId: string;
+      /** What the part held at the review. */
+      before: number | null;
+      /** The weight its RealTrack shipping policy states. */
+      weightKg: number;
+      evidence: string;
+    }
+  | {
       kind: 'photo';
       partId: string;
       photoUrl: string;
@@ -68,6 +77,11 @@ export function parseFixes(text: string): CatalogueFix[] {
           fix.after?.condition &&
           fix.evidence) ||
         (fix.kind === 'description' && fix.partId && fix.evidence) ||
+        (fix.kind === 'weight' &&
+          fix.partId &&
+          fix.weightKg > 0 &&
+          fix.before !== undefined &&
+          fix.evidence) ||
         (fix.kind === 'photo' &&
           fix.partId &&
           fix.photoUrl &&
