@@ -1,6 +1,6 @@
 # Decision log
 
-**Last reviewed:** 2026-12-27
+**Last reviewed:** 2026-12-29
 
 ## 2026-12-27 — Staff can hide listings that have no usable photo
 
@@ -2068,3 +2068,13 @@ OpenSearch, which has no password.
 
 **Revisit when:** OpenSearch gets authentication, or another service needs the
 data directly.
+
+## 2026-12-29 — Photos must match the part's brand; no banners; text label when nothing is left
+
+**Decision (owner):** a photo with a brand or watermark is shown only on that brand's own part. Another shop's watermark, another brand's mark, an advertising banner (our own Salvage and Blackline ones too), a logo on its own, a blank or a screenshot of a catalogue page is not shown. Two exceptions: a FEBEST watermark is fine on any listing, and a genuine used part keeps photos showing the original maker's mark (a Bosch mark on a BMW part). A listing with no photo left is shown as text, with the part number leading. A used one then offers "Ask for a photo" in place of the buy buttons; a new one can be bought.
+
+**How:** `PhotoBlock` holds one row per photo, for one listing or (empty `canonicalPartId`) for all, with the reason. `PhotoBlockService` filters what the part page and the browse index serve. `imageUrls` is never changed, so a row set to `ALLOWED` or removed brings the photo back after a reindex. The nightly `grade-browse-rank` job now shows a listing with no usable photo as text when it has a brand and a number, and hides only the rest. Marks are never cropped or blurred out.
+
+**Known gap:** marks are read by an offline pass (text recognition), not on the server, so a newly imported photo is not checked for another brand until the next pass. The cart, orders and the v3/v4 indexes still use the unfiltered list.
+
+**Revisit when:** the server can read text in photos itself, or offers hidden on 2026-12-10 for having no photo are put back on sale. That needs its own price check first.
