@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PAYMENT_TEST_PART_ID } from '@repo/catalog-contracts';
 import { EMX_RATE_BANDS, EMX_RATE_SHEET } from './emx-rate-sheet';
+import { gulfPolicyAmount } from './gulf-rate-sheet';
 import {
   estimateMarginPctFromEnv,
   estimatedVolumetricFactorFromEnv,
@@ -305,16 +306,24 @@ export class ShippingService {
     }
 
     const billableWeightGrams = this.billableWeight(resolved.chargeableGrams);
+    const emxAmount = this.lookupAmount(row.rates, billableWeightGrams);
+    // The EMX sheet ends at 2 kg. Past it, Gulf parcels take the shipping-policy
+    // price when that is lower than the extended sheet.
+    const policyAmount =
+      resolved.chargeableGrams > this.highestBand
+        ? gulfPolicyAmount(countryKey, resolved.chargeableGrams)
+        : null;
+    const usePolicy = policyAmount !== null && policyAmount < emxAmount;
 
     return {
       ...common,
-      serviceType: row.serviceType,
+      serviceType: usePolicy ? 'GULF POLICY RATE' : row.serviceType,
       leadTime: row.leadTime,
       matchedCountry: true,
       available: true,
       availabilityReason: null,
       billableWeightGrams,
-      amount: this.lookupAmount(row.rates, billableWeightGrams),
+      amount: usePolicy ? this.round(policyAmount) : emxAmount,
     };
   }
 

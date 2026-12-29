@@ -466,7 +466,8 @@ and on payment retry. International quotes extend the EMX rate sheet's 2 kg
 slope linearly for heavier parcels, so they get a freight cost rather than a
 quote (see [[../decisions]], 2026-11-18). UAE parcels above the
 25 kg flat tier add AED 3 per started kg and show no delivery time, so no weight
-needs a quote. Rate, dangerous-goods, origin, packaging, quote expiry and
+needs a quote. Above 2 kg, Saudi Arabia, Kuwait, Qatar, Bahrain and Oman pay the lower of
+the extended EMX price and the shipping-policy price (`gulf-rate-sheet.ts`). Rate, dangerous-goods, origin, packaging, quote expiry and
 unknown-restriction profiles still require operations-owned policy and data.
 The legacy search writer now indexes manufacturer/OE identifiers in its
 normalized exact-number field; existing documents require a controlled
