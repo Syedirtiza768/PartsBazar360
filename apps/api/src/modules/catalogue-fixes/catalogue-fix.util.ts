@@ -15,6 +15,8 @@ export type CatalogueFix =
       photoUrl: string;
       reason: string;
       detail: string;
+      /** DONOR_CAR labels the photo as the car the part came from. Default: BLOCKED. */
+      status?: 'BLOCKED' | 'DONOR_CAR';
     };
 
 export interface Origin {
@@ -66,7 +68,11 @@ export function parseFixes(text: string): CatalogueFix[] {
           fix.after?.condition &&
           fix.evidence) ||
         (fix.kind === 'description' && fix.partId && fix.evidence) ||
-        (fix.kind === 'photo' && fix.partId && fix.photoUrl && fix.reason);
+        (fix.kind === 'photo' &&
+          fix.partId &&
+          fix.photoUrl &&
+          fix.reason &&
+          ['BLOCKED', 'DONOR_CAR', undefined].includes(fix.status));
       if (!valid) throw new Error(`Line ${index + 1} is not a valid fix`);
       return fix;
     });

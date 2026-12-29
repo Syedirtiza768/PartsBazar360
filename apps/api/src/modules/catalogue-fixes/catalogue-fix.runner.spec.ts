@@ -163,6 +163,16 @@ describe('undoRun', () => {
     expect((await undoRun(db.prisma, 'run-1', true)).changed).toBe(0);
   });
 
+  it('labels a donor-car photo, and takes the label off again', async () => {
+    const db = database();
+    await applyFixes(db.prisma, [{ ...photo, status: 'DONOR_CAR' }], run);
+    expect(db.blocks).toEqual([
+      expect.objectContaining({ status: 'DONOR_CAR' }),
+    ]);
+    expect((await undoRun(db.prisma, 'run-1', true)).changed).toBe(1);
+    expect(db.blocks).toEqual([]);
+  });
+
   it('keeps an edit made after the run', async () => {
     const db = database();
     await applyFixes(db.prisma, [condition], run);

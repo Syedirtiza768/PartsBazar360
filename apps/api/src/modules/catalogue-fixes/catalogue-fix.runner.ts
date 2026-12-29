@@ -89,6 +89,7 @@ async function applyOne(
   };
 
   if (fix.kind === 'photo') {
+    const status = fix.status ?? 'BLOCKED';
     const key = {
       photoKey: photoKey(fix.photoUrl),
       canonicalPartId: fix.partId,
@@ -100,7 +101,13 @@ async function applyOne(
     if (existing) return 'photo already decided';
     if (!run.apply) return null;
     await tx.photoBlock.create({
-      data: { ...key, reason: fix.reason, detail: fix.detail, source: run.id },
+      data: {
+        ...key,
+        status,
+        reason: fix.reason,
+        detail: fix.detail,
+        source: run.id,
+      },
     });
     await tx.auditEvent.create({
       data: {
@@ -110,7 +117,7 @@ async function applyOne(
         source: run.id,
         reason: fix.detail,
         canonicalPartId: fix.partId,
-        normalizedValue: { status: 'BLOCKED', reason: fix.reason },
+        normalizedValue: { status, reason: fix.reason },
       },
     });
     return null;
@@ -212,7 +219,7 @@ export async function undoRun(
           photoKey: event.entityId,
           canonicalPartId: event.canonicalPartId ?? '',
           source: runId,
-          status: 'BLOCKED',
+          status: typeof after.status === 'string' ? after.status : 'BLOCKED',
         };
         if (!(await tx.photoBlock.count({ where })))
           return 'edited since the run';
