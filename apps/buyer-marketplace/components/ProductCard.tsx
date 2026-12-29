@@ -9,12 +9,14 @@ import { fitmentForConfig } from "@/lib/fitment";
 import { buyerVisibleOffers } from "@/lib/format";
 import { useGarage, vehicleShortLabel } from "@/lib/garage-context";
 import { useT } from "@/lib/i18n/client";
+import { shownPhotos } from "@/lib/listing-image";
 import { describeOffer, ownNumber, partName } from "@/lib/part-view";
 import { partHref } from "@/lib/seo";
 import type { Part } from "@/lib/types";
 import { CopyNumber } from "./CopyNumber";
 import { FitmentBadge } from "./FitmentBadge";
 import { PartImage } from "./PartImage";
+import { PartPlate } from "./PartPlate";
 import { Price } from "./Price";
 import { WatchlistButton } from "./WatchlistButton";
 
@@ -71,6 +73,7 @@ export function ProductCard({
       : null;
   const responsive = layout === "responsive";
   const soldOut = best.inStock === false;
+  const photo = shownPhotos(part.imageUrls)[0];
 
   return (
     <article
@@ -84,14 +87,20 @@ export function ProductCard({
         className={cn(
           "relative shrink-0 overflow-hidden bg-canvas-raised",
           responsive ? "w-24 self-stretch xs:w-28 sm:aspect-square sm:w-full" : "aspect-square w-full",
+          // A phone row without a photo is all text: a thumb-wide label helps nobody.
+          !photo && responsive && "max-sm:hidden",
         )}
       >
-        <PartImage
-          src={part.imageUrls?.[0]}
-          alt=""
-          className="object-contain p-2 mix-blend-multiply sm:p-4"
-          sizes="(max-width: 640px) 33vw, 25vw"
-        />
+        {photo ? (
+          <PartImage
+            src={photo}
+            alt=""
+            className="object-contain p-2 mix-blend-multiply sm:p-4"
+            sizes="(max-width: 640px) 33vw, 25vw"
+          />
+        ) : (
+          <PartPlate part={part} offer={best} />
+        )}
         <WatchlistButton
           part={part}
           compact
@@ -111,8 +120,12 @@ export function ProductCard({
           </Link>
         </Heading>
         <div className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-2.5 sm:mt-1 sm:block">
-          {number && <CopyNumber value={number.value} className="text-sm" />}
+          {/* Without a photo the label above carries the number, except on a phone row. */}
+          {number && (photo || responsive) && (
+            <CopyNumber value={number.value} className={photo ? "text-sm" : "text-lg font-semibold sm:hidden"} />
+          )}
           {view.summary && <p className="text-sm text-graphite-700 sm:mt-1.5">{view.summary}</p>}
+          {!photo && responsive && <p className="w-full text-sm text-graphite-600 sm:hidden">{t("part.noPhotoYet")}</p>}
         </div>
         {part.matchedVia === "interchange" && (
           <p className="mt-1 text-sm text-graphite-600">

@@ -47,6 +47,8 @@ const DEFAULTS = {
   fitmentStatus: null,
   otpExpired: false,
   supportFails: false,
+  /** Every second listing in a result loses its photos, as if none could be shown. */
+  stripPhotos: false,
 };
 let scenario = structuredClone(DEFAULTS);
 
@@ -787,6 +789,10 @@ createServer(async (req, res) => {
       try {
         const data = JSON.parse(body.toString("utf8"));
         for (const part of data.items ?? [data]) rememberPart(part);
+        if (scenario.stripPhotos && data.items) {
+          data.items = data.items.map((part, i) => (i % 2 ? { ...part, imageUrls: [] } : part));
+          return send(res, 200, data);
+        }
       } catch {
         /* pass the body through untouched */
       }

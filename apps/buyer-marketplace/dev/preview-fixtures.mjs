@@ -205,6 +205,29 @@ export const FIXTURE_PARTS = [
     imageUrls: ["https://i.ebayimg.com/images/g/preview-missing/s-l1600.jpg"],
     offers: [{ id: "fixture-offer-long", price: 128450.75, currency: "AED", condition: "NEW", partSource: "AFTERMARKET", partType: "AFTERMARKET", moq: 1, inStock: true, __seller: "superior", __stock: 2 }],
   }),
+  // No photo. A new branded part sells on its number; a used one needs a photo first.
+  part("10", "no-photo-new", {
+    title: "Preview fixture Brembo Brake Disc 09.C894.13 - New Aftermarket",
+    brand: "BREMBO",
+    manufacturerPartNumber: "09.C894.13",
+    partNumbers: [mpn("09.C894.13", "Brembo")],
+    category: "Brake Discs",
+    categoryGroup: "Brakes",
+    partSource: "AFTERMARKET",
+    partType: "AFTERMARKET",
+    position: "Front right",
+    offers: [{ id: "fixture-offer-nophoto-new", price: 640, currency: "AED", condition: "NEW", partSource: "AFTERMARKET", partType: "AFTERMARKET", moq: 1, inStock: true, __seller: "superior", __stock: 2 }],
+  }),
+  part("11", "no-photo-used", {
+    title: "Preview fixture Bentley Continental door module 3W0959793D OEM Used",
+    brand: "Bentley",
+    category: "Door Modules",
+    categoryGroup: "Electrical",
+    partSource: "OEM",
+    partType: "SALVAGE_OEM",
+    oeNumbers: ["3W0959793D"],
+    offers: [{ id: "fixture-offer-nophoto-used", price: 420, currency: "AED", condition: "USED_GOOD", partSource: "OEM", partType: "SALVAGE_OEM", moq: 1, inStock: true, __seller: "blackline", __stock: 1 }],
+  }),
 ];
 
 export const fixtureById = (id) => FIXTURE_PARTS.find((p) => p.id === id);

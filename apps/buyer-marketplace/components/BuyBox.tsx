@@ -11,6 +11,7 @@ import { fitmentCopy } from "@/lib/fitment";
 import { leadTimeText, lowestOfferPrice, offerCurrency } from "@/lib/format";
 import { useGarage, vehicleShortLabel } from "@/lib/garage-context";
 import { useT } from "@/lib/i18n/client";
+import { shownPhotos } from "@/lib/listing-image";
 import { describeOffer, partName, publicLabel, referenceNumbers } from "@/lib/part-view";
 import { pushRecentlyViewed } from "@/lib/recent";
 import { countryLabel } from "@/lib/shipping-destination";
@@ -45,7 +46,8 @@ export function PartIdentity({ part, heading }: { part: Part; heading: string })
   return (
     <header>
       <h1 className="break-words text-xl sm:text-2xl lg:text-3xl" dir="auto">{heading}</h1>
-      <dl className="mt-1.5 flex flex-wrap items-baseline gap-x-5 gap-y-1 lg:mt-3 lg:block lg:space-y-1.5 [&>div]:flex [&>div]:flex-wrap [&>div]:items-baseline [&>div]:gap-x-3">
+      {/* Without a photo the label straight below says the same, larger. */}
+      <dl className={cn("mt-1.5 flex flex-wrap items-baseline gap-x-5 gap-y-1 lg:mt-3 lg:block lg:space-y-1.5 [&>div]:flex [&>div]:flex-wrap [&>div]:items-baseline [&>div]:gap-x-3", shownPhotos(part.imageUrls).length === 0 && "max-lg:hidden")}>
         {number && (
           <div>
             <dt className="text-sm text-graphite-600">{number.label}</dt>
@@ -186,7 +188,7 @@ function Delivery() {
 /** Price, fit, delivery and the action, all about the chosen offer. */
 export function BuyBox({ part, actionRef }: { part: Part; actionRef: RefObject<HTMLDivElement | null> }) {
   const t = useT();
-  const { offer, view, number, destination, quantity, actionPolicy, busy, purchase } = usePdpPurchaseState();
+  const { offer, view, number, destination, quantity, actionPolicy, photoHref, busy, purchase } = usePdpPurchaseState();
   const { format, convert, currency } = useCurrency();
   const soldOut = !offer || offer.inStock === false;
   const ask = `/support?partId=${part.id}&category=GENERAL&source=ask-part&subject=${encodeURIComponent(`Question about ${part.title}`)}`;
@@ -230,6 +232,12 @@ export function BuyBox({ part, actionRef }: { part: Part; actionRef: RefObject<H
           <Link href={actionPolicy.blockedHref} className={cn(buttonClasses({ size: "lg" }), "w-full")}>{actionPolicy.blockedLabel}</Link>
         ) : (
           <Button size="lg" fullWidth disabled>{actionPolicy.blockedLabel}</Button>
+        )}
+        {photoHref && (
+          <>
+            <Link href={photoHref} className={cn(buttonClasses({ size: "lg", variant: "outline" }), "mt-2.5 w-full")}>{t("part.askForPhoto")}</Link>
+            <p className="mt-2.5 text-sm text-graphite-700">{t("part.usedNoPhotoNote")}</p>
+          </>
         )}
         {actionPolicy.note && <p className="mt-2.5 text-sm text-graphite-700">{actionPolicy.note}</p>}
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4">

@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
+import { PhotoBlockService } from './photo-block.service';
 import { PhotoHidingService } from './photo-hiding.service';
 import { Client } from '@opensearch-project/opensearch';
 import { normalizePartNumber } from '../catalog-import/part-normalization.util';
@@ -299,7 +300,10 @@ export class OpenSearchService implements OnModuleInit {
   private client!: Client;
   private readonly INDEX_NAME = 'canonical_parts';
 
-  constructor(@Optional() private readonly photoHiding?: PhotoHidingService) {}
+  constructor(
+    @Optional() private readonly photoHiding?: PhotoHidingService,
+    @Optional() private readonly photoBlocks?: PhotoBlockService,
+  ) {}
 
   /** Whether staff have listings without a usable photo hidden. */
   private async hidingPhotos(): Promise<boolean> {
@@ -582,6 +586,13 @@ export class OpenSearchService implements OnModuleInit {
           ? part.compatibility.vehicle?.make
           : undefined;
 
+      // Lists show only photos that passed the photo rules.
+      if (this.photoBlocks) {
+        part = {
+          ...part,
+          imageUrls: await this.photoBlocks.visible(part.id, part.imageUrls),
+        };
+      }
       const rank = await this.currentBrowseRank(part, opts);
 
       const indexParams = {

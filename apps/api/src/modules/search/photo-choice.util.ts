@@ -4,6 +4,7 @@
  * looked at keeps the listing shown. Photos are never reordered: these rules
  * cannot tell a picture of the part from a picture of the donor car.
  */
+import { isMeaningfulBrand, usablePartNumber } from '@repo/catalog-contracts';
 import type { CoverLook } from './cover-look.util';
 
 /** Why this photo cannot show the part, or null when nothing says so. */
@@ -41,6 +42,23 @@ export async function noUsablePhoto(opts: {
 }
 
 /**
+ * Whether a listing can be shown as text when no photo of it can: the buyer
+ * needs a brand and a number to match. Without both it stays hidden.
+ */
+export function readsWithoutPhoto(listing: {
+  brand?: string | null;
+  manufacturerPartNumber?: string | null;
+  oeNumbers?: string[] | null;
+}): boolean {
+  return (
+    isMeaningfulBrand(listing.brand) &&
+    [listing.manufacturerPartNumber, ...(listing.oeNumbers ?? [])].some(
+      (number) => Boolean(number && usablePartNumber(number)),
+    )
+  );
+}
+
+/**
  * The order the listing was imported in, for a document an earlier run
  * reordered. `imported` is the database's list; when it no longer holds the
  * same photos, only the first one is put back.
@@ -52,7 +70,8 @@ export function importedOrder(
 ): string[] {
   const same =
     imported?.length === indexed.length &&
-    JSON.stringify([...imported].sort()) === JSON.stringify([...indexed].sort());
+    JSON.stringify([...imported].sort()) ===
+      JSON.stringify([...indexed].sort());
   if (same) return imported;
   if (!indexed.includes(originalCover)) return indexed;
   return [originalCover, ...indexed.filter((url) => url !== originalCover)];

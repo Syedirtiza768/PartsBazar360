@@ -1,6 +1,6 @@
 # PartsBazar360 Design System
 
-**Last reviewed:** 2026-12-24
+**Last reviewed:** 2026-12-29
 
 ## Buyer storefront
 
@@ -37,7 +37,8 @@ no shadow until hovered. Content is 1320 px wide at most.
 | State | What the page does |
 |---|---|
 | Loading | Holds the space with plain blocks, so nothing jumps |
-| No photo, or a photo that fails | Camera mark and "No photo" |
+| No photo | The part's label in its place: brand, number, category, "No photo of this item yet" (`PartPlate`). A phone row is all text. Every part can be bought; a used one also offers "Ask for a photo" |
+| A photo that fails to load | Camera mark and "No photo" |
 | Buying on a phone | Price and "Add to cart" are on the first screen of a part |
 | No result | Says which word was not found, then offers the closest searches and a person |
 | Sold | "Find another one" replaces the buy buttons |

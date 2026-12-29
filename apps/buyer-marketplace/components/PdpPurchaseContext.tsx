@@ -7,6 +7,7 @@ import type { FitmentState } from "@/lib/fitment";
 import { buyerVisibleOffers } from "@/lib/format";
 import { useGarage } from "@/lib/garage-context";
 import { useT } from "@/lib/i18n/client";
+import { shownPhotos } from "@/lib/listing-image";
 import { describeOffer, ownNumber, type OfferView } from "@/lib/part-view";
 import { selectPurchaseActionPolicy, type PurchaseActionPolicy, type PurchaseShippingStatus } from "@/lib/purchase-action-policy";
 import { useToast } from "@/lib/toast-context";
@@ -30,6 +31,8 @@ interface PdpPurchaseState {
   shippingQuote: PartShippingQuote | null;
   shippingStatus: PurchaseShippingStatus;
   actionPolicy: PurchaseActionPolicy;
+  /** Where to ask for a photo, for a used part on sale that shows none. */
+  photoHref: string | null;
   busy: "add" | "buy" | null;
   purchase: (kind: "add" | "buy") => Promise<void>;
 }
@@ -74,10 +77,16 @@ export function PdpPurchaseProvider({ part, children }: { part: Part; children: 
     : error ? "QUOTE_FAILED"
     : "CHECKING";
 
+  const hasPhoto = shownPhotos(part.imageUrls).length > 0;
+  const photoHref = view.isUsed && !hasPhoto && offer?.inStock !== false
+    ? `/support?partId=${part.id}&category=GENERAL&subject=${encodeURIComponent(`Please send a photo: ${part.title}`)}`
+    : null;
   const actionPolicy = useMemo(() => {
     const subject = (text: string) => encodeURIComponent(`${text}: ${part.title}`);
     return selectPurchaseActionPolicy({
-      offerProblem: !offer || offer.inStock === false ? "SOLD_OUT" : view.conflict ? "CONFLICT" : null,
+      offerProblem: !offer || offer.inStock === false ? "SOLD_OUT"
+        : view.conflict ? "CONFLICT"
+        : null,
       askHref: `/support?partId=${part.id}&category=GENERAL&subject=${subject("Please check this listing")}`,
       fitment: activeVehicle ? fitmentState : "unknown",
       hasSelectedVehicle: Boolean(activeVehicle),
@@ -113,7 +122,7 @@ export function PdpPurchaseProvider({ part, children }: { part: Part; children: 
   const value: PdpPurchaseState = {
     offers, offer, view, number, quantity, chooseOffer: setChosenId,
     fitmentState, destination, setDestination, shippingQuote: quote, shippingStatus,
-    actionPolicy, busy, purchase,
+    actionPolicy, photoHref, busy, purchase,
   };
   return <PdpPurchaseContext.Provider value={value}>{children}</PdpPurchaseContext.Provider>;
 }

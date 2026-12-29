@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "@repo/ui/icons";
 import { cn } from "@repo/ui/cn";
 import { useBodyScrollLock } from "@repo/ui/use-body-scroll-lock";
@@ -49,10 +49,13 @@ export function ImageGallery({
   images,
   title,
   imageAlt,
+  fallback,
 }: {
   images: string[];
   title: string;
   imageAlt?: string;
+  /** Shown in place of the gallery when there is no photo to show. */
+  fallback: ReactNode;
 }) {
   const t = useT();
   // Deduplicate by normalized URL ignoring eBay size variants and query-param
@@ -123,11 +126,12 @@ export function ImageGallery({
     return () => document.removeEventListener("keydown", onKey);
   }, [lightbox, step]);
 
+  if (!hasImages) return <>{fallback}</>;
+
   return (
     <div>
       {/* Main stage */}
       <div className="group relative aspect-[4/3] overflow-hidden border-slate-200 bg-white max-sm:-gutter max-sm:border-y sm:rounded-xl sm:border lg:aspect-[8/7]">
-        {hasImages ? (
           <div
             ref={trackRef}
             dir="ltr"
@@ -155,9 +159,6 @@ export function ImageGallery({
               </div>
             ))}
           </div>
-        ) : (
-          <PartImage src={undefined} alt={imageAlt || title} className="object-contain p-4" priority imageSize={1600} sizes={STAGE_SIZES} />
-        )}
 
         {uniqueImages.length > 1 && (
           <>
@@ -203,12 +204,6 @@ export function ImageGallery({
             </button>
           ))}
         </div>
-      )}
-
-      {!hasImages && (
-        <p className="mt-3 text-sm text-graphite-600">
-          {t("part.noPhotoAsk")}
-        </p>
       )}
 
       {/* Lightbox */}

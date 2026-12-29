@@ -6,6 +6,7 @@ import type { Part } from "@/lib/types";
 import { useEnrichmentReconcile } from "@/lib/use-enrichment-reconcile";
 import { BuyBox, PartIdentity, StickyBuyBar } from "./BuyBox";
 import { ImageGallery } from "./ImageGallery";
+import { NoPhotoStage } from "./NoPhotoStage";
 import { PdpPurchaseProvider } from "./PdpPurchaseContext";
 import { ViewItemTracker } from "./ViewItemTracker";
 
@@ -36,7 +37,7 @@ export function PartDetailLive({ part, imageAlt, isUsed, heading, aside, childre
           <PartIdentity part={livePart} heading={heading} />
         </div>
         <div className="min-w-0 lg:col-span-7 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-          <ImageGallery images={images} title={heading} imageAlt={imageAlt} />
+          <ImageGallery images={images} title={heading} imageAlt={imageAlt} fallback={<NoPhotoStage part={livePart} heading={heading} />} />
           {isUsed && images.length > 1 && (
             <p className="mt-2 text-sm text-graphite-600">{t("part.photosMayShowVehicle")}</p>
           )}

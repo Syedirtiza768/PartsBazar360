@@ -39,7 +39,7 @@ type BlockingShippingStatus = Extract<
  * and asks the buyer to acknowledge unconfirmed fitment before payment.
  */
 export function selectPurchaseActionPolicy(input: {
-  /** The chosen offer is sold, or its listing contradicts itself. */
+  /** Sold, or a listing that contradicts itself. */
   offerProblem?: "SOLD_OUT" | "CONFLICT" | null;
   askHref: string;
   fitment: FitmentState | null;

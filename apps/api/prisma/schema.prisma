@@ -1525,6 +1525,24 @@ model PartPhotoChoice {
   updatedAt       DateTime @default(now())
 }
 
+/// A photo buyers may not see, with the reason (photo-block.service.ts).
+/// An empty canonicalPartId means every listing; ALLOWED on one part wins.
+model PhotoBlock {
+  photoKey        String
+  canonicalPartId String   @default("")
+  status          String   @default("BLOCKED")
+  reason          String
+  detail          String?
+  source          String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+  updatedBy       String?
+
+  @@id([photoKey, canonicalPartId])
+  @@index([canonicalPartId])
+  @@index([reason, status])
+}
+
 model AppSetting {
   key       String   @id
   value     Json

@@ -10,6 +10,8 @@
  * A listing with no usable photo anywhere in its gallery is marked
  * `photoUnusable`, which the admin switch hides, and recorded in
  * `PartPhotoChoice` for the part page and sitemaps (photo-choice.util.ts).
+ * One with a brand and a part number is shown as text instead: its photos go to
+ * `PhotoBlock`, and its document keeps none.
  * Photos are never reordered; a document an earlier run reordered is put back
  * in the database's order.
  * With the switch on, a run that would hide over 2% more of the catalogue than
@@ -38,7 +40,13 @@ import { REVIEWED_WEAK_COVERS } from './modules/search/reviewed-weak-covers';
 import {
   importedOrder,
   noUsablePhoto,
+  readsWithoutPhoto,
 } from './modules/search/photo-choice.util';
+import {
+  EVERY_PART,
+  photoKey,
+  type PhotoBlockReason,
+} from './modules/search/photo-block.service';
 import { HIDE_PHOTOS_SETTING_KEY } from './modules/search/photo-hiding.service';
 
 const PAGE = 5000;
@@ -50,6 +58,9 @@ const MAX_NEW_HIDDEN_SHARE = 0.02;
 type Listing = RankInput &
   Partial<BrowseRank> & {
     title?: string;
+    brand?: string | null;
+    manufacturerPartNumber?: string | null;
+    oeNumbers?: string[] | null;
     /** Set on a document an earlier run reordered: its imported first photo. */
     originalCover?: string | null;
     galleryLooks?: CoverLook[];
@@ -74,6 +85,9 @@ async function readAll(client: Client, index: string): Promise<Listing[]> {
         ...(after ? { search_after: after } : {}),
         _source: [
           'title',
+          'brand',
+          'manufacturerPartNumber',
+          'oeNumbers',
           'imageUrls',
           'createdAt',
           'categoryGroup',
@@ -248,6 +262,35 @@ async function heldBack(
     : new Set();
 }
 
+const BLOCK_REASONS: Record<string, PhotoBlockReason> = {
+  missing: 'MISSING',
+  diagram: 'CATALOGUE_PAGE',
+  'drawing or text on a used part': 'CATALOGUE_PAGE',
+};
+
+/** Records why a listing now shown as text lost its photos. */
+async function blockPhotos(
+  prisma: PrismaService,
+  shownAsText: Array<{ id: string; urls: string[]; reason: string }>,
+) {
+  const rows = shownAsText.flatMap(({ id, urls, reason }) =>
+    [...new Set(urls.map(photoKey))].map((key) => ({
+      photoKey: key,
+      canonicalPartId: id,
+      reason: BLOCK_REASONS[reason] ?? 'WRONG_PART',
+      detail: reason,
+      source: 'grade-browse-rank',
+    })),
+  );
+  for (let i = 0; i < rows.length; i += BATCH) {
+    // A decision staff made before stands.
+    await prisma.photoBlock.createMany({
+      data: rows.slice(i, i + BATCH),
+      skipDuplicates: true,
+    });
+  }
+}
+
 async function saveChoices(prisma: PrismaService, choices: Choice[]) {
   await prisma.$transaction(
     async (tx) => {
@@ -289,7 +332,33 @@ async function main(): Promise<void> {
   const held = prisma
     ? await heldBack(prisma, listings, choices)
     : new Set<string>();
-  const kept = choices.filter((c) => !held.has(c.canonicalPartId));
+  // A photo staff allowed on a listing outranks what this run sees in it.
+  const allowed = new Set(
+    (
+      (await prisma?.photoBlock.findMany({
+        where: { status: 'ALLOWED', canonicalPartId: { not: EVERY_PART } },
+        select: { canonicalPartId: true },
+      })) ?? []
+    ).map((row) => row.canonicalPartId),
+  );
+  const accepted = choices.filter(
+    (c) => !held.has(c.canonicalPartId) && !allowed.has(c.canonicalPartId),
+  );
+  const byId = new Map(listings.map((listing) => [listing.id, listing]));
+  const asText = accepted.filter((c) =>
+    readsWithoutPhoto(byId.get(c.canonicalPartId)!),
+  );
+  const textIds = new Set(asText.map((c) => c.canonicalPartId));
+  const kept = accepted.filter((c) => !textIds.has(c.canonicalPartId));
+  const shownAsText = asText.flatMap((c) => {
+    const listing = byId.get(c.canonicalPartId)!;
+    const urls = listing.imageUrls ?? [];
+    if (!urls.length) return [];
+    listing.imageUrls = [];
+    updated.add(listing.id);
+    return [{ id: listing.id, urls, reason: c.reason }];
+  });
+  console.log(`[browse-rank] ${asText.length} shown as text`);
   const unusable = new Set(kept.map((c) => c.canonicalPartId));
   for (const listing of listings) {
     if (unusable.has(listing.id) !== !!listing.photoUnusable) {
@@ -374,6 +443,7 @@ async function main(): Promise<void> {
                 ? { coverLook: listing.coverLook }
                 : {}),
               imageUrls: listing.imageUrls,
+              hasImage: (listing.imageUrls ?? []).length > 0,
               originalCover: listing.originalCover ?? null,
               galleryLooks: listing.galleryLooks ?? [],
               photoUnusable: listing.photoUnusable,
@@ -392,6 +462,7 @@ async function main(): Promise<void> {
     );
   }
   if (prisma) {
+    await blockPhotos(prisma, shownAsText);
     await saveChoices(prisma, kept);
     await prisma.onModuleDestroy();
   }

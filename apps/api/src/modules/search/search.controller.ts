@@ -31,6 +31,7 @@ import { resolvePriceCurrency } from './offer-price.util';
 import { ModuleRef } from '@nestjs/core';
 import { browsePartsReadingQuery } from './reading-browse.util';
 import { PhotoHidingService } from './photo-hiding.service';
+import { PhotoBlockService } from './photo-block.service';
 import type { VehicleLexicon } from './query/vehicle-reading.util';
 import { buildPartShippingSummary } from '../checkout/part-shipping-summary.util';
 import {
@@ -130,6 +131,7 @@ export class SearchController implements OnModuleDestroy {
     private readonly seoSlugs: SeoSlugService,
     private readonly moduleRef: ModuleRef,
     private readonly photoHiding: PhotoHidingService,
+    private readonly photoBlocks: PhotoBlockService,
   ) {
     try {
       this.redis = new Redis({
@@ -944,10 +946,13 @@ export class SearchController implements OnModuleDestroy {
       }
     }
 
-    const photoHidden = await this.photoHiding.isHidden(
+    // Last, so that no source above can bring a blocked photo back.
+    imageUrls = await this.photoBlocks.visible(part.id, imageUrls);
+    const [shownCover] = await this.photoBlocks.visible(
       part.id,
-      part.imageUrls?.[0],
+      part.imageUrls,
     );
+    const photoHidden = await this.photoHiding.isHidden(part.id, shownCover);
 
     const {
       fitments: _privateFitments,
