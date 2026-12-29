@@ -1,6 +1,6 @@
 # SEO Architecture
 
-**Last reviewed:** 2026-12-05
+**Last reviewed:** 2026-12-29
 
 How PartsBazar360 generates SEO. The governing idea: **SEO is a property of the
 domain, not of the page templates.** Nothing about a listing's URL, metadata,
@@ -484,6 +484,8 @@ production.
 | `POST /seo/parts/:id/regenerate-slug` | move a URL, retiring the old slug |
 | `POST /seo/cache/invalidate` | drop cached aggregates after a bulk import |
 | `GET /seo/config` | echo resolved config (verify env in a container) |
+
+The `GET` routes are public. The `POST` routes require an `ADMIN` bearer token.
 
 ---
 

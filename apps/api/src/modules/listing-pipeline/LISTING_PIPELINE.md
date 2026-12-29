@@ -213,6 +213,8 @@ Prices sourced from https://openrouter.ai/models on 2026-07-27. All costs USD pe
 
 ## 5. API Endpoints
 
+Both `POST` routes require an `ADMIN` bearer token (`Authorization: Bearer <token>`).
+
 ### POST /listing-pipeline/enrich
 Run the full enrichment pipeline.
 
