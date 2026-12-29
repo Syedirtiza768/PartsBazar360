@@ -205,7 +205,7 @@ export const FIXTURE_PARTS = [
     imageUrls: ["https://i.ebayimg.com/images/g/preview-missing/s-l1600.jpg"],
     offers: [{ id: "fixture-offer-long", price: 128450.75, currency: "AED", condition: "NEW", partSource: "AFTERMARKET", partType: "AFTERMARKET", moq: 1, inStock: true, __seller: "superior", __stock: 2 }],
   }),
-  // No photo. A new branded part sells on its number; a used one needs a photo first.
+  // No photo. A new branded part sells on its number; a used one also offers to send a photo.
   part("10", "no-photo-new", {
     title: "Preview fixture Brembo Brake Disc 09.C894.13 - New Aftermarket",
     brand: "BREMBO",
@@ -227,6 +227,19 @@ export const FIXTURE_PARTS = [
     partType: "SALVAGE_OEM",
     oeNumbers: ["3W0959793D"],
     offers: [{ id: "fixture-offer-nophoto-used", price: 420, currency: "AED", condition: "USED_GOOD", partSource: "OEM", partType: "SALVAGE_OEM", moq: 1, inStock: true, __seller: "blackline", __stock: 1 }],
+  }),
+  // Used, and the only photo is of the whole car it came from.
+  part("12", "donor-car", {
+    title: "Preview fixture Bentley Flying Spur Window Regulator Motor 8K0959801A OEM Used",
+    brand: "Bentley",
+    category: "Window Motors",
+    categoryGroup: "Electrical",
+    partSource: "OEM",
+    partType: "SALVAGE_OEM",
+    oeNumbers: ["8K0959801A"],
+    imageUrls: ["https://i.ebayimg.com/images/g/bEQAAeSw8iBp4hLr/s-l1600.jpg"],
+    donorCarPhotos: ["https://i.ebayimg.com/images/g/bEQAAeSw8iBp4hLr/s-l1600.jpg"],
+    offers: [{ id: "fixture-offer-donor", price: 310, currency: "AED", condition: "USED_GOOD", partSource: "OEM", partType: "SALVAGE_OEM", moq: 1, inStock: true, __seller: "blackline", __stock: 1 }],
   }),
 ];
 

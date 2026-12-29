@@ -49,6 +49,8 @@ const DEFAULTS = {
   supportFails: false,
   /** Every second listing in a result loses its photos, as if none could be shown. */
   stripPhotos: false,
+  /** Every second listing in a result leads with a photo of its donor car. */
+  donorCarCovers: false,
 };
 let scenario = structuredClone(DEFAULTS);
 
@@ -789,6 +791,10 @@ createServer(async (req, res) => {
       try {
         const data = JSON.parse(body.toString("utf8"));
         for (const part of data.items ?? [data]) rememberPart(part);
+        if (scenario.donorCarCovers && data.items) {
+          data.items = data.items.map((part, i) => (i % 2 ? { ...part, coverIsDonorCar: true } : part));
+          return send(res, 200, data);
+        }
         if (scenario.stripPhotos && data.items) {
           data.items = data.items.map((part, i) => (i % 2 ? { ...part, imageUrls: [] } : part));
           return send(res, 200, data);
