@@ -77,7 +77,8 @@ export function PdpPurchaseProvider({ part, children }: { part: Part; children: 
     : error ? "QUOTE_FAILED"
     : "CHECKING";
 
-  const hasPhoto = shownPhotos(part.imageUrls).length > 0;
+  const donorCar = new Set(part.donorCarPhotos);
+  const hasPhoto = shownPhotos(part.imageUrls).some((url) => !donorCar.has(url));
   const photoHref = view.isUsed && !hasPhoto && offer?.inStock !== false
     ? `/support?partId=${part.id}&category=GENERAL&subject=${encodeURIComponent(`Please send a photo: ${part.title}`)}`
     : null;

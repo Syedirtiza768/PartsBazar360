@@ -1,5 +1,5 @@
 import {
-  allowedPhotos,
+  reviewPhotos,
   photoKey,
   PhotoBlockService,
 } from './photo-block.service';
@@ -20,24 +20,38 @@ describe('photoKey', () => {
   });
 });
 
-describe('allowedPhotos', () => {
+describe('reviewPhotos', () => {
+  const shown = (...input: Parameters<typeof reviewPhotos>) =>
+    reviewPhotos(...input).shown;
   const blocked = (canonicalPartId: string, status = 'BLOCKED') => ({
     photoKey: 'ebay:AbC-1~x',
     canonicalPartId,
     status,
   });
   it('drops a banner everywhere', () => {
-    expect(allowedPhotos('p1', [banner, photo], [blocked('')])).toEqual([
+    expect(shown('p1', [banner, photo], [blocked('')])).toEqual([
       photo,
     ]);
   });
   it('drops another brand only on the part it is wrong for', () => {
-    expect(allowedPhotos('p1', [banner], [blocked('p1')])).toEqual([]);
-    expect(allowedPhotos('p2', [banner], [blocked('p1')])).toEqual([banner]);
+    expect(shown('p1', [banner], [blocked('p1')])).toEqual([]);
+    expect(shown('p2', [banner], [blocked('p1')])).toEqual([banner]);
+  });
+  it('keeps a donor-car photo on show, and names it', () => {
+    expect(
+      reviewPhotos('p1', [banner, photo], [blocked('', 'DONOR_CAR')]),
+    ).toEqual({ shown: [banner, photo], donorCar: [banner] });
+    expect(
+      reviewPhotos(
+        'p1',
+        [banner],
+        [blocked('', 'DONOR_CAR'), blocked('p1', 'ALLOWED')],
+      ).donorCar,
+    ).toEqual([]);
   });
   it('lets staff allow one listing a photo that is blocked everywhere', () => {
     expect(
-      allowedPhotos('p1', [banner], [blocked(''), blocked('p1', 'ALLOWED')]),
+      shown('p1', [banner], [blocked(''), blocked('p1', 'ALLOWED')]),
     ).toEqual([banner]);
   });
 });

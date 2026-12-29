@@ -94,12 +94,28 @@ describe('resolveItemWeight', () => {
     });
     const withGuessedDims = resolveItemWeight({
       weightKg: 8,
-      weightSource: 'SPREADSHEET',
+      weightSource: 'AI',
       partClassKey: 'BUMPER_COVER',
     });
 
     expect(withGuessedDims.dimensionsEstimated).toBe(true);
     expect(withGuessedDims.billableKg).toBeLessThan(withRealDims.billableKg);
+  });
+
+  it('charges a stated weight as it is, with no guess at the box size', () => {
+    // A 10 kg shipping policy on a bumper used to be billed at 46 kg.
+    const result = resolveItemWeight({
+      weightKg: 10,
+      weightSource: 'SELLER',
+      partClassKey: 'BUMPER_COVER',
+    });
+
+    expect(result).toMatchObject({
+      billableKg: 10,
+      basis: 'ACTUAL',
+      volumetricKg: null,
+      dimensionsEstimated: false,
+    });
   });
 
   it('clamps estimated weights to the class envelope but trusts measurements', () => {

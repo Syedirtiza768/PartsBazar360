@@ -2,6 +2,26 @@
 
 **Last reviewed:** 2026-12-29
 
+## 2026-12-29 — Delivery is charged on the shipping-policy weight as stated
+
+**Decision (owner):** every listing should show a delivery price, taken from the weight in its RealTrack shipping policy, not ask the buyer to request a quote. A stated weight (`SELLER`, `SPREADSHEET`, `MEASURED`) with no stated box size is now charged as it is. Before, it was compared with the usual box size of its kind of part, and the larger was charged with a 15% margin. A bumper on a 10 kg policy was billed at 46 kg and asked UAE buyers to request a quote. Real box dimensions still count, and estimated weights still use the box size.
+
+**Weights:** `apply-catalogue-fixes.cli.ts` takes `weight` lines, with undo. The weight is the upper kg limit in the policy name; the larger one when the records disagree.
+
+**Known gap:** listings with no policy in RealTrack still use the estimate for their kind of part. UAE parcels above 25 kg still need a quote until a rate is set.
+
+**Revisit when:** a UAE rate above 25 kg is set, or RealTrack holds a policy for every listing.
+
+## 2026-12-29 — A photo of the donor car is kept, and labelled
+
+**Decision (owner):** about 20,400 used listings lead with a photo of the whole car. It is a true photo, but not of the part. It stays, labelled "The car this part came from", and the part number leads. The part stays on sale, with "Ask for a photo" beside the buy buttons.
+
+**How:** `PhotoBlock.status` can be `DONOR_CAR`. The photo is not hidden; the browse index gets `coverIsDonorCar` and the part page gets `donorCarPhotos`. The label shows on used offers only. `apply-catalogue-fixes.cli.ts` writes the labels from a photo line with `"status": "DONOR_CAR"`, and can undo them.
+
+**Known gap:** the photos are found by an offline pass (image recognition), so new imports are not labelled until the next pass.
+
+**Revisit when:** the yards send photos of the parts themselves.
+
 ## 2026-12-29 — A RealTrack listing keeps the condition it states
 
 **Decision:** the RealTrack import now stores a listing's own condition. It used to store every pulled listing as used, genuine and off a vehicle, so thousands of new Febi, Stellox and Bosch parts were sold as used. A push hint wins, then the condition the listing states, then what is stored; a first listing that states nothing is still taken as a dismantled part. A new part from a parts brand is stored as aftermarket. A new part under a car maker's name is stored as unclassified, because the name alone does not prove who made it.

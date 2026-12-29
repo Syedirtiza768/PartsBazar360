@@ -12,6 +12,12 @@ export type PhotoBlockReason =
   | 'WRONG_PART'
   | 'MISSING';
 
+/**
+ * What a rule says of a photo. DONOR_CAR stays on show, labelled as the car the
+ * part came from: it is a true photo, but not of the part.
+ */
+export type PhotoRuleStatus = 'BLOCKED' | 'ALLOWED' | 'DONOR_CAR';
+
 /** `canonicalPartId` of a rule that holds on every listing. */
 export const EVERY_PART = '';
 
@@ -27,12 +33,18 @@ export function photoKey(url: string): string {
 
 type Rule = { photoKey: string; canonicalPartId: string; status: string };
 
-/** The photos left after the rules. A rule for this part beats one for every part. */
-export function allowedPhotos(
+export interface ReviewedPhotos {
+  shown: string[];
+  /** Those of `shown` that picture the whole car, not the part. */
+  donorCar: string[];
+}
+
+/** Sorts photos by the rules. A rule for this part beats one for every part. */
+export function reviewPhotos(
   partId: string,
   urls: string[],
   rules: Rule[],
-): string[] {
+): ReviewedPhotos {
   const everywhere = new Map<string, string>();
   const here = new Map<string, string>();
   for (const rule of rules) {
@@ -41,10 +53,15 @@ export function allowedPhotos(
     else if (rule.canonicalPartId === partId)
       here.set(rule.photoKey, rule.status);
   }
-  return urls.filter((url) => {
+  const statusOf = (url: string) => {
     const key = photoKey(url);
-    return (here.get(key) ?? everywhere.get(key)) !== 'BLOCKED';
-  });
+    return here.get(key) ?? everywhere.get(key);
+  };
+  const shown = urls.filter((url) => statusOf(url) !== 'BLOCKED');
+  return {
+    shown,
+    donorCar: shown.filter((url) => statusOf(url) === 'DONOR_CAR'),
+  };
 }
 
 /**
@@ -63,8 +80,16 @@ export class PhotoBlockService {
     partId: string,
     urls: string[] | null | undefined,
   ): Promise<string[]> {
+    return (await this.review(partId, urls)).shown;
+  }
+
+  /** As `visible`, and says which of them picture the donor car. */
+  async review(
+    partId: string,
+    urls: string[] | null | undefined,
+  ): Promise<ReviewedPhotos> {
     const all = (urls ?? []).filter(Boolean);
-    if (!all.length) return all;
+    if (!all.length) return { shown: all, donorCar: [] };
     try {
       const rules = await this.prisma.photoBlock.findMany({
         where: {
@@ -73,11 +98,11 @@ export class PhotoBlockService {
         },
         select: { photoKey: true, canonicalPartId: true, status: true },
       });
-      return rules.length ? allowedPhotos(partId, all, rules) : all;
+      return reviewPhotos(partId, all, rules);
     } catch (error) {
       // A listing keeps its photos rather than losing them all to an outage.
       this.logger.error(`Could not read PhotoBlock: ${error}`);
-      return all;
+      return { shown: all, donorCar: [] };
     }
   }
 }

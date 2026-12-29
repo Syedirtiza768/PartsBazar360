@@ -38,7 +38,8 @@ export async function applyFixes(
       continue;
     }
     result.changed++;
-    parts.add(fix.partId);
+    // Search does not hold weights.
+    if (fix.kind !== 'weight') parts.add(fix.partId);
   }
   result.partIds = [...parts];
   if (run.apply) await queueSearch(prisma, result.partIds, run.id);
@@ -58,6 +59,9 @@ async function applyOne(
       qualityTier: true,
       partType: true,
       partSource: true,
+      weight: true,
+      weightSource: true,
+      billableWeightKg: true,
     },
   });
   if (!part) return 'part is gone';
@@ -89,6 +93,7 @@ async function applyOne(
   };
 
   if (fix.kind === 'photo') {
+    const status = fix.status ?? 'BLOCKED';
     const key = {
       photoKey: photoKey(fix.photoUrl),
       canonicalPartId: fix.partId,
@@ -100,7 +105,13 @@ async function applyOne(
     if (existing) return 'photo already decided';
     if (!run.apply) return null;
     await tx.photoBlock.create({
-      data: { ...key, reason: fix.reason, detail: fix.detail, source: run.id },
+      data: {
+        ...key,
+        status,
+        reason: fix.reason,
+        detail: fix.detail,
+        source: run.id,
+      },
     });
     await tx.auditEvent.create({
       data: {
@@ -110,7 +121,7 @@ async function applyOne(
         source: run.id,
         reason: fix.detail,
         canonicalPartId: fix.partId,
-        normalizedValue: { status: 'BLOCKED', reason: fix.reason },
+        normalizedValue: { status, reason: fix.reason },
       },
     });
     return null;
@@ -125,6 +136,26 @@ async function applyOne(
       fix.partId,
       { description: part.description },
       { description },
+      fix.evidence,
+    );
+    return null;
+  }
+
+  if (fix.kind === 'weight') {
+    const { weight, weightSource, billableWeightKg } = part;
+    if (weight === fix.weightKg && weightSource === 'SELLER')
+      return 'already right';
+    if ((weight ?? null) !== fix.before) return 'edited since the review';
+    if (weightSource === 'MEASURED') return 'part was weighed';
+    await write(
+      'CanonicalPart',
+      fix.partId,
+      { weight, weightSource, billableWeightKg },
+      {
+        weight: fix.weightKg,
+        weightSource: 'SELLER',
+        billableWeightKg: fix.weightKg,
+      },
       fix.evidence,
     );
     return null;
@@ -173,7 +204,12 @@ async function applyOne(
     part.description,
     fix.after.partType,
   );
-  const { description: textBefore, ...partBefore } = part;
+  const textBefore = part.description;
+  const partBefore = {
+    qualityTier: part.qualityTier,
+    partType: part.partType,
+    partSource: part.partSource,
+  };
   await write(
     'CanonicalPart',
     fix.partId,
@@ -212,7 +248,7 @@ export async function undoRun(
           photoKey: event.entityId,
           canonicalPartId: event.canonicalPartId ?? '',
           source: runId,
-          status: 'BLOCKED',
+          status: typeof after.status === 'string' ? after.status : 'BLOCKED',
         };
         if (!(await tx.photoBlock.count({ where })))
           return 'edited since the run';

@@ -207,14 +207,19 @@ export function resolveItemWeight(
   }
 
   const realDims = input.dimensionsCm ?? null;
-  const dimensionsEstimated = !realDims;
+  // A stated weight without a stated size is what we charge for: the seller's
+  // shipping policy already allows for the box. Only an estimated weight is
+  // checked against the usual box size of its kind of part.
+  const weightStated = suppliedWeight !== null && isExactWeightSource(source);
+  const dimensionsEstimated = !realDims && !weightStated;
   const dims: DimensionsCm = realDims ?? {
     lengthCm: profile.typicalDimsCm.l,
     widthCm: profile.typicalDimsCm.w,
     heightCm: profile.typicalDimsCm.h,
   };
 
-  const rawVolumetric = volumetricWeightKg(dims, divisor);
+  const rawVolumetric =
+    realDims || dimensionsEstimated ? volumetricWeightKg(dims, divisor) : null;
   const volumetricKg =
     rawVolumetric === null
       ? null

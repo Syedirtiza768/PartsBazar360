@@ -140,6 +140,33 @@ describe('applyFixes', () => {
     expect(result.changed).toBe(0);
   });
 
+  it('takes the policy weight, and puts the old one back', async () => {
+    const db = database();
+    Object.assign(db.parts.p1, { weight: 2, weightSource: 'CLASS_DEFAULT' });
+    const fix: CatalogueFix = {
+      kind: 'weight',
+      partId: 'p1',
+      before: 2,
+      weightKg: 10,
+      evidence: 'BLAP shipping policy 10 KG',
+    };
+    await applyFixes(db.prisma, [fix], run);
+    expect(db.parts.p1).toMatchObject({
+      weight: 10,
+      weightSource: 'SELLER',
+      billableWeightKg: 10,
+    });
+    expect(db.outbox).toEqual([]);
+    expect((await applyFixes(db.prisma, [fix], run)).skipped).toEqual({
+      'already right': 1,
+    });
+    await undoRun(db.prisma, 'run-1', true);
+    expect(db.parts.p1).toMatchObject({
+      weight: 2,
+      weightSource: 'CLASS_DEFAULT',
+    });
+  });
+
   it('respects a photo staff allowed', async () => {
     const db = database();
     db.blocks.push({
@@ -161,6 +188,16 @@ describe('undoRun', () => {
     expect(JSON.stringify([db.offers, db.parts])).toBe(before);
     expect(db.blocks).toEqual([]);
     expect((await undoRun(db.prisma, 'run-1', true)).changed).toBe(0);
+  });
+
+  it('labels a donor-car photo, and takes the label off again', async () => {
+    const db = database();
+    await applyFixes(db.prisma, [{ ...photo, status: 'DONOR_CAR' }], run);
+    expect(db.blocks).toEqual([
+      expect.objectContaining({ status: 'DONOR_CAR' }),
+    ]);
+    expect((await undoRun(db.prisma, 'run-1', true)).changed).toBe(1);
+    expect(db.blocks).toEqual([]);
   });
 
   it('keeps an edit made after the run', async () => {

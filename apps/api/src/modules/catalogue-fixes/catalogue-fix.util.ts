@@ -10,11 +10,22 @@ export type CatalogueFix =
     }
   | { kind: 'description'; partId: string; condition: 'NEW'; evidence: string }
   | {
+      kind: 'weight';
+      partId: string;
+      /** What the part held at the review. */
+      before: number | null;
+      /** The weight its RealTrack shipping policy states. */
+      weightKg: number;
+      evidence: string;
+    }
+  | {
       kind: 'photo';
       partId: string;
       photoUrl: string;
       reason: string;
       detail: string;
+      /** DONOR_CAR labels the photo as the car the part came from. Default: BLOCKED. */
+      status?: 'BLOCKED' | 'DONOR_CAR';
     };
 
 export interface Origin {
@@ -66,7 +77,16 @@ export function parseFixes(text: string): CatalogueFix[] {
           fix.after?.condition &&
           fix.evidence) ||
         (fix.kind === 'description' && fix.partId && fix.evidence) ||
-        (fix.kind === 'photo' && fix.partId && fix.photoUrl && fix.reason);
+        (fix.kind === 'weight' &&
+          fix.partId &&
+          fix.weightKg > 0 &&
+          fix.before !== undefined &&
+          fix.evidence) ||
+        (fix.kind === 'photo' &&
+          fix.partId &&
+          fix.photoUrl &&
+          fix.reason &&
+          ['BLOCKED', 'DONOR_CAR', undefined].includes(fix.status));
       if (!valid) throw new Error(`Line ${index + 1} is not a valid fix`);
       return fix;
     });
