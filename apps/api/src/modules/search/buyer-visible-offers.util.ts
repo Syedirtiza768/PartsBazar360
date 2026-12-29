@@ -189,6 +189,7 @@ const PUBLIC_SEARCH_FIELDS = [
   'listingQuality',
   'popularity',
   'imageUrls',
+  'coverIsDonorCar',
   'createdAt',
   'matchedVia',
   'matchedNumber',
