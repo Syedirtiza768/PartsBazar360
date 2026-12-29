@@ -464,9 +464,9 @@ unsupported destinations. Explicit special-handling flags require review, and
 checkout re-evaluates both shipping and freight eligibility before reservation
 and on payment retry. International quotes extend the EMX rate sheet's 2 kg
 slope linearly for heavier parcels, so they get a freight cost rather than a
-quote (see [[../decisions]], 2026-11-18). The UAE flat tiers stop at their
-explicit 25 kg limit; heavier UAE parcels still receive no estimated charge and
-require manual freight review. Rate, dangerous-goods, origin, packaging, quote expiry and
+quote (see [[../decisions]], 2026-11-18). UAE parcels above the
+25 kg flat tier add AED 3 per started kg and show no delivery time, so no weight
+needs a quote. Rate, dangerous-goods, origin, packaging, quote expiry and
 unknown-restriction profiles still require operations-owned policy and data.
 The legacy search writer now indexes manufacturer/OE identifiers in its
 normalized exact-number field; existing documents require a controlled
