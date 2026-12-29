@@ -2,6 +2,16 @@
 
 **Last reviewed:** 2026-12-29
 
+## 2026-12-29 — A photo of the donor car is kept, and labelled
+
+**Decision (owner):** about 20,400 used listings lead with a photo of the whole car. It is a true photo, but not of the part. It stays, labelled "The car this part came from", and the part number leads. The part stays on sale, with "Ask for a photo" beside the buy buttons.
+
+**How:** `PhotoBlock.status` can be `DONOR_CAR`. The photo is not hidden; the browse index gets `coverIsDonorCar` and the part page gets `donorCarPhotos`. The label shows on used offers only.
+
+**Known gap:** the photos are found by an offline pass (image recognition), so new imports are not labelled until the next pass.
+
+**Revisit when:** the yards send photos of the parts themselves.
+
 ## 2026-12-29 — A RealTrack listing keeps the condition it states
 
 **Decision:** the RealTrack import now stores a listing's own condition. It used to store every pulled listing as used, genuine and off a vehicle, so thousands of new Febi, Stellox and Bosch parts were sold as used. A push hint wins, then the condition the listing states, then what is stored; a first listing that states nothing is still taken as a dismantled part. A new part from a parts brand is stored as aftermarket. A new part under a car maker's name is stored as unclassified, because the name alone does not prove who made it.

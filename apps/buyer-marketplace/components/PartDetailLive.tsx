@@ -28,6 +28,8 @@ export function PartDetailLive({ part, imageAlt, isUsed, heading, aside, childre
   const { shipping, images } = useEnrichmentReconcile(part);
   const actionRef = useRef<HTMLDivElement>(null);
   const livePart: Part = { ...part, shipping, imageUrls: images };
+  const donorCar = new Set(isUsed ? part.donorCarPhotos : []);
+  const donorOnly = images.length > 0 && images.every((image) => donorCar.has(image));
 
   return (
     <PdpPurchaseProvider part={livePart}>
@@ -37,8 +39,9 @@ export function PartDetailLive({ part, imageAlt, isUsed, heading, aside, childre
           <PartIdentity part={livePart} heading={heading} />
         </div>
         <div className="min-w-0 lg:col-span-7 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-          <ImageGallery images={images} title={heading} imageAlt={imageAlt} fallback={<NoPhotoStage part={livePart} heading={heading} />} />
-          {isUsed && images.length > 1 && (
+          {donorOnly && <div className="mb-4"><NoPhotoStage part={livePart} heading={heading} /></div>}
+          <ImageGallery images={images} title={heading} imageAlt={imageAlt} fallback={<NoPhotoStage part={livePart} heading={heading} />} caption={(image) => donorCar.has(image) ? t("part.donorCar") : null} />
+          {isUsed && !donorOnly && images.length > 1 && (
             <p className="mt-2 text-sm text-graphite-600">{t("part.photosMayShowVehicle")}</p>
           )}
         </div>

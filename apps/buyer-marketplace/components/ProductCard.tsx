@@ -73,7 +73,10 @@ export function ProductCard({
       : null;
   const responsive = layout === "responsive";
   const soldOut = best.inStock === false;
-  const photo = shownPhotos(part.imageUrls)[0];
+  const cover = shownPhotos(part.imageUrls)[0];
+  // A photo of the donor car is true but is not the part: the number leads.
+  const donorCar = part.coverIsDonorCar && view.isUsed ? cover : undefined;
+  const photo = donorCar ? undefined : cover;
 
   return (
     <article
@@ -99,7 +102,18 @@ export function ProductCard({
             sizes="(max-width: 640px) 33vw, 25vw"
           />
         ) : (
-          <PartPlate part={part} offer={best} />
+          <PartPlate
+            part={part}
+            offer={best}
+            footer={donorCar && (
+              <div className="flex items-center gap-3 border-t border-slate-300 pt-3">
+                <div className="relative h-16 w-20 shrink-0 overflow-hidden rounded-md">
+                  <PartImage src={donorCar} alt="" className="object-cover" sizes="80px" />
+                </div>
+                <p className="text-sm text-graphite-600">{t("part.donorCar")}</p>
+              </div>
+            )}
+          />
         )}
         <WatchlistButton
           part={part}
@@ -125,7 +139,16 @@ export function ProductCard({
             <CopyNumber value={number.value} className={photo ? "text-sm" : "text-lg font-semibold sm:hidden"} />
           )}
           {view.summary && <p className="text-sm text-graphite-700 sm:mt-1.5">{view.summary}</p>}
-          {!photo && responsive && <p className="w-full text-sm text-graphite-600 sm:hidden">{t("part.noPhotoYet")}</p>}
+          {donorCar && responsive ? (
+            <div className="mt-1.5 flex w-full items-center gap-2.5 sm:hidden">
+              <div className="relative h-12 w-16 shrink-0 overflow-hidden rounded-md">
+                <PartImage src={donorCar} alt="" className="object-cover" sizes="64px" />
+              </div>
+              <p className="text-sm text-graphite-600">{t("part.donorCar")}</p>
+            </div>
+          ) : (
+            !photo && responsive && <p className="w-full text-sm text-graphite-600 sm:hidden">{t("part.noPhotoYet")}</p>
+          )}
         </div>
         {part.matchedVia === "interchange" && (
           <p className="mt-1 text-sm text-graphite-600">

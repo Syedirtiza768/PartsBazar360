@@ -482,6 +482,7 @@ export class OpenSearchService implements OnModuleInit {
       // projection of it, and is what lets browse float imaged listings to
       // the top of every result set.
       hasImage: { type: 'boolean' },
+      coverIsDonorCar: { type: 'boolean' },
       // Set over the whole catalogue by grade-browse-rank.cli.ts.
       coverGrade: { type: 'byte' },
       browseSlot: { type: 'integer' },
@@ -587,11 +588,11 @@ export class OpenSearchService implements OnModuleInit {
           : undefined;
 
       // Lists show only photos that passed the photo rules.
+      let coverIsDonorCar = false;
       if (this.photoBlocks) {
-        part = {
-          ...part,
-          imageUrls: await this.photoBlocks.visible(part.id, part.imageUrls),
-        };
+        const photos = await this.photoBlocks.review(part.id, part.imageUrls);
+        part = { ...part, imageUrls: photos.shown };
+        coverIsDonorCar = photos.donorCar.includes(photos.shown[0]);
       }
       const rank = await this.currentBrowseRank(part, opts);
 
@@ -659,6 +660,8 @@ export class OpenSearchService implements OnModuleInit {
             .filter(Boolean),
           imageUrls: part.imageUrls || [],
           hasImage: Array.isArray(part.imageUrls) && part.imageUrls.length > 0,
+          // The card says so, and leads with the part number.
+          coverIsDonorCar,
           listingUrl: part.listingUrl || null,
           ebayItemId: part.ebayItemId || null,
           compatibility: Array.isArray(part.compatibility)

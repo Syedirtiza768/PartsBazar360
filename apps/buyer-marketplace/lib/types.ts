@@ -198,6 +198,10 @@ export interface Part {
   oeNumbers?: string[];
   fitmentFlags?: string[];
   imageUrls?: string[];
+  /** On a list result: the first photo shows the donor car, not the part. */
+  coverIsDonorCar?: boolean;
+  /** On a part page: those of `imageUrls` that show the donor car. */
+  donorCarPhotos?: string[];
   media?: PartMedia[];
   /**
    * Generated spec card for high-value parts, served as SVG from the API and

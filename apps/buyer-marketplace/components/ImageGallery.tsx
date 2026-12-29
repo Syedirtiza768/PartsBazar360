@@ -50,12 +50,15 @@ export function ImageGallery({
   title,
   imageAlt,
   fallback,
+  caption,
 }: {
   images: string[];
   title: string;
   imageAlt?: string;
   /** Shown in place of the gallery when there is no photo to show. */
   fallback: ReactNode;
+  /** What to say under the photo on screen, when it needs saying. */
+  caption?: (image: string) => string | null;
 }) {
   const t = useT();
   // Deduplicate by normalized URL ignoring eBay size variants and query-param
@@ -185,6 +188,8 @@ export function ImageGallery({
           </>
         )}
       </div>
+
+      {active && caption?.(active) && <p className="mt-2 text-sm text-graphite-700">{caption(active)}</p>}
 
       {uniqueImages.length > 1 && (
         <div className="scroll-rail mt-2 gap-2 pb-1 sm:mt-3" role="group" aria-label={t("part.photos")}>

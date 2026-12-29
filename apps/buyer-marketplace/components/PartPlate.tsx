@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { isMeaningfulBrand, meaningfulBrand, titleCase } from "@repo/catalog-contracts";
 import { cn } from "@repo/ui/cn";
 import { useT } from "@/lib/i18n/client";
@@ -19,10 +20,12 @@ function numberSize(value: string, large: boolean): string {
  * a buyer matches. It says plainly that there is no photo, and never stands in
  * a picture of something else.
  */
-export function PartPlate({ part, offer, size = "card", className }: {
+export function PartPlate({ part, offer, size = "card", footer, className }: {
   part: Part;
   offer?: Offer | null;
   size?: "card" | "stage";
+  /** In place of the line that says there is no photo. */
+  footer?: ReactNode;
   className?: string;
 }) {
   const t = useT();
@@ -49,7 +52,7 @@ export function PartPlate({ part, offer, size = "card", className }: {
         )}
         {facts.length > 0 && <p className={cn("mt-1.5 line-clamp-3 text-graphite-700", large ? "text-base" : "text-sm")}>{facts.join(" · ")}</p>}
       </div>
-      <p className="border-t border-slate-300 pt-2 text-sm text-graphite-600">{t("part.noPhotoYet")}</p>
+      {footer ?? <p className="border-t border-slate-300 pt-2 text-sm text-graphite-600">{t("part.noPhotoYet")}</p>}
     </div>
   );
 }

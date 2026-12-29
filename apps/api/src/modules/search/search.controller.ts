@@ -947,7 +947,8 @@ export class SearchController implements OnModuleDestroy {
     }
 
     // Last, so that no source above can bring a blocked photo back.
-    imageUrls = await this.photoBlocks.visible(part.id, imageUrls);
+    const photos = await this.photoBlocks.review(part.id, imageUrls);
+    imageUrls = photos.shown;
     const [shownCover] = await this.photoBlocks.visible(
       part.id,
       part.imageUrls,
@@ -1077,6 +1078,8 @@ export class SearchController implements OnModuleDestroy {
       // paint instead of waiting on background enrichment.
       shipping: buildPartShippingSummary(part),
       imageUrls,
+      // Photos of the whole car a used part came from, to be labelled as such.
+      donorCarPhotos: photos.donorCar,
       // Hidden for its photos: a direct link still opens, outside Google.
       ...(photoHidden ? { seo: { robots: 'noindex' as const } } : {}),
       locationDiagramUrl: locationDiagram?.url ?? null,
