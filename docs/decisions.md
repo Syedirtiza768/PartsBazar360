@@ -16,7 +16,7 @@
 
 **Decision (owner):** about 20,400 used listings lead with a photo of the whole car. It is a true photo, but not of the part. It stays, labelled "The car this part came from", and the part number leads. The part stays on sale, with "Ask for a photo" beside the buy buttons.
 
-**How:** `PhotoBlock.status` can be `DONOR_CAR`. The photo is not hidden; the browse index gets `coverIsDonorCar` and the part page gets `donorCarPhotos`. The label shows on used offers only. `apply-catalogue-fixes.cli.ts` writes the labels from a photo line with `"status": "DONOR_CAR"`, and can undo them.
+**How:** `PhotoBlock.status` can be `DONOR_CAR`. The photo is not hidden; the browse index gets `coverIsDonorCar` (also in the public field list in `buyer-visible-offers.util.ts`, or cards never see it) and the part page gets `donorCarPhotos`. The label shows on used offers only. `apply-catalogue-fixes.cli.ts` writes the labels from a photo line with `"status": "DONOR_CAR"`, and can undo them.
 
 **Known gap:** the photos are found by an offline pass (image recognition), so new imports are not labelled until the next pass.
 

@@ -11,6 +11,23 @@ import {
 } from './buyer-visible-offers.util';
 
 describe('buyer-visible-offers', () => {
+  it('tells the card when the cover photo is the donor car', () => {
+    const item = sanitizeSearchItem<SearchItemLike>({
+      id: 'p-donor',
+      title: 'Audi A4 Sensor',
+      coverIsDonorCar: true,
+      imageUrls: ['https://example.test/car.jpg'],
+      offers: [
+        {
+          sellerId: 'seller-blackline',
+          sellerName: 'Blackline Auto Parts',
+          price: 9,
+        },
+      ],
+    });
+    expect(item).toMatchObject({ coverIsDonorCar: true });
+  });
+
   it('hides legacy FEBEST Inventory Supplier offers', () => {
     expect(
       isBuyerVisibleIndexedOffer({
