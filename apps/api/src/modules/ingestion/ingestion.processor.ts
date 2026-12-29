@@ -52,6 +52,7 @@ import {
   extractEnglishTitle,
   looksLikeEnglishTitle,
 } from './listing-title.util';
+import { listingProvenance } from './listing-condition.util';
 import { MvlFitmentService } from './mvl-fitment.service';
 import {
   feedOfferPriceFields,
@@ -708,7 +709,7 @@ export class IngestionProcessor extends WorkerHost {
        * canonical part through the existing offer instead of creating a new one.
        */
       push?: boolean;
-      /** Provenance overrides; unset keeps the salvage-OEM pull defaults. */
+      /** Provenance overrides; unset uses the listing's own condition. */
       partType?: string;
       partSource?: string;
       qualityTier?: string;
@@ -725,11 +726,6 @@ export class IngestionProcessor extends WorkerHost {
     | 'skipped_duplicate'
     | 'skipped_excluded_brand'
   > {
-    const provenance = {
-      partType: options?.partType ?? 'SALVAGE_OEM',
-      partSource: options?.partSource ?? 'OEM',
-      qualityTier: options?.qualityTier ?? 'USED',
-    };
     const listingStoreId = listing.storeId || expectedStoreId;
     if (listing.storeId && listing.storeId !== expectedStoreId) {
       this.logger.warn(
@@ -923,6 +919,12 @@ export class IngestionProcessor extends WorkerHost {
       }
     }
 
+    const provenance = listingProvenance(listing, brand, canonicalPart, {
+      partType: options?.partType,
+      partSource: options?.partSource,
+      qualityTier: options?.qualityTier,
+    });
+
     if (canonicalPart) {
       // The pull sync only ever adds photos. A push carries the seller's full,
       // current gallery, so it replaces the list — otherwise photos the seller
@@ -1026,7 +1028,7 @@ export class IngestionProcessor extends WorkerHost {
           partType: provenance.partType,
           partSource: provenance.partSource,
           qualityTier: provenance.qualityTier,
-          ...(options?.qualityTier ? { condition: options.qualityTier } : {}),
+          condition: provenance.qualityTier,
           sourceTag:
             options?.sourceTagOverride ?? tagFromStoreId(expectedStoreId),
         },

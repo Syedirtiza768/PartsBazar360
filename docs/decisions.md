@@ -2,6 +2,16 @@
 
 **Last reviewed:** 2026-12-29
 
+## 2026-12-29 — A RealTrack listing keeps the condition it states
+
+**Decision:** the RealTrack import now stores a listing's own condition. It used to store every pulled listing as used, genuine and off a vehicle, so thousands of new Febi, Stellox and Bosch parts were sold as used. A push hint wins, then the condition the listing states, then what is stored; a first listing that states nothing is still taken as a dismantled part. A new part from a parts brand is stored as aftermarket. A new part under a car maker's name is stored as unclassified, because the name alone does not prove who made it.
+
+**Correcting what is stored:** `apply-catalogue-fixes.cli.ts` applies a reviewed file of corrections. It counts only, unless given `--apply`; it leaves out any row edited since the review; it writes one `AuditEvent` per changed row; and `--undo <run>` puts a run back, except for later edits. It also corrects the sentence "Condition: Used. Salvaged OEM part." that an earlier import wrote into the descriptions, and blocks photos that show a different part.
+
+**Deploy order:** the worker with the new import must be live before the corrections are applied. The old import would turn them back to used.
+
+**Revisit when:** RealTrack states a condition on every listing; most pulled ones state none today.
+
 ## 2026-12-29 — Photos must match the part's brand; no banners; text label when nothing is left
 
 **Decision (owner):** a photo with a brand or watermark is shown only on that brand's own part. Another shop's watermark, another brand's mark, an advertising banner (our own Salvage and Blackline ones too), a logo on its own, a blank or a screenshot of a catalogue page is not shown. Two exceptions: a FEBEST watermark is fine on any listing, and a genuine used part keeps photos showing the original maker's mark (a Bosch mark on a BMW part). A listing with no photo left is shown as text, with the part number leading. A used one then offers "Ask for a photo" in place of the buy buttons; a new one can be bought.
